@@ -341,8 +341,8 @@ namespace ChartAnalysis
             }
 
             // With a ChartAnalysis.json entry present, load the selected provider's models.
-            // The catalog can be empty (no built-ins defined, nothing saved yet), so
-            // check Count before indexing All[0].
+            // With only the blank Custom entry (nothing saved yet) there is nothing to load,
+            // so check the count/URL before indexing All[0].
             if (AiProviderCatalog.All.Count > 0
                 && (AiProviderCatalog.All.Count > 1 || AiProviderCatalog.All[0].ApiBaseUrl.Length > 0))
             {
@@ -2994,8 +2994,8 @@ namespace ChartAnalysis
                     .FirstOrDefault(item => string.Equals(item.Tag as string, currentTag,
                         StringComparison.OrdinalIgnoreCase));
 
-                // The catalog can be empty (no built-ins, nothing saved yet), so
-                // there is no item 0 to fall back to.
+                // All always ends with Custom, but keep the count guard so there is
+                // never an item-0 fallback when the list is somehow empty.
                 if (match is not null)
                 {
                     ProviderComboBox.SelectedItem = match;

@@ -7,7 +7,7 @@
 |  |  |
 |---|---|
 | 🎯 **Target** | A window showing a chart for a major index |
-| 🤖 **Provider** | Gemini by default; Custom / Nvidia / OpenRouter also supported |
+| 🤖 **Provider** | **Custom** only by default — enter any OpenAI-compatible endpoint; named providers you save appear alongside it |
 | 📊 **Output** | Trend + reversal badges, prediction scenarios, support/resistance, evidence, recommendation |
 
 ---
@@ -21,33 +21,29 @@
 - Alphabetical list of 12 major indices: CAC 40 · DAX · Dow Jones · FTSE 100 · Hang Seng · KOSPI · Nasdaq 100 · Nikkei 225 · S&P 500 · S&P/ASX 200 · Sensex · Shanghai Composite
 - A browser window/tab whose title contains the index keyword is auto-selected — or pick manually with **Refresh**
 
-### 2 · Pick the AI provider
+### 2 · Enter your AI provider (Custom)
 
-`☰` menu → **Settings → Provider** (default: **Gemini (free tier)**)
+`☰` menu → **Settings → Provider**. No provider ships with the app, so the dropdown starts with a single blank entry: **Custom**.
 
-| Provider | Base URL | API key | Default model |
-|---|---|---|---|
-| **Gemini (free tier)** ⭐ default | auto-filled | auto-filled | `gemini-flash-lite-latest` |
-| **Nvidia** | auto-filled (`https://integrate.api.nvidia.com/v1`) | auto-filled | `nvidia/nemotron-3.5-super-vl-120b-a12b` |
-| **OpenRouter (free models)** | auto-filled | auto-filled | `openrouter/free` |
-| **Custom** | you enter it | you enter it (may be blank locally) | you enter it |
+| Field | What to enter |
+|---|---|
+| **Provider** | Keep **Custom**, or type a name (e.g. `My Server`) to save this setup under that name later |
+| **API base URL** | Any OpenAI-compatible base URL, e.g. `http://localhost:11434/v1` for Ollama, or a hosted provider's URL |
+| **API key** | Your key — may be left blank for a local server |
+| **Models** | Pick from **Refresh**, or type a model name directly (see step 3) |
 
-- Switching provider resets the model to that provider's default above.
-- **Custom** clears all fields first — use it for any OpenAI-compatible endpoint, e.g. Ollama at `http://localhost:11434/v1`.
-- ⚠️ Built-in keys live in `Services/AiProviderService.cs` and are visible in the published EXE — treat them as **non-secret**.
+- To keep the setup: type a provider name, fill in URL / key / model, then **Save** (step 4). Saved providers appear in the dropdown from then on; **Custom** always stays last.
+- Saved providers are stored in `ChartAnalysis.json` beside the EXE — don't share that file if it holds a key.
 
 ### 3 · Pick the model
 
-- The **Models** dropdown lists only free vision models verified to work with the built-in keys (e.g. Gemini 2.5 is excluded — it 404s with this key).
-- **Refresh** re-queries the provider's live model list and keeps only the verified entries.
-- With **Custom**, Refresh queries `{base}/models` with the URL + key typed below and shows every chat model (free or paid, audio/text-only excluded). You can also type a model name directly.
+- Click **Refresh**: queries `{base URL}/models` using the URL + key typed above and lists every chat model returned (free or paid; obvious audio/text-only entries excluded). You can also type a model name directly.
 - Versioned base URLs work: `https://api.z.ai/api/paas/v4/` → models from `/models`, chat at `/chat/completions`.
 
 ### 4 · Save
 
-- **Save** is enabled only after changing something in the AI settings section.
-- **Delete** is unavailable while **Custom** is selected.
-- `Request JSON mode` auto-disables for Gemini (its endpoint can reject `response_format`); it stays on for OpenRouter/NVIDIA. Either way the prompt asks for JSON and plain responses parse fine.
+- **Save** is enabled only after changing something in the AI settings section, and writes the provider to `ChartAnalysis.json`. **Delete** is unavailable while **Custom** is selected.
+- Requests ask the provider for JSON (`response_format: json_object`); the prompt also asks for JSON and plain JSON responses parse fine either way.
 
 ---
 

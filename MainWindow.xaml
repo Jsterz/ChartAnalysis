@@ -1643,10 +1643,10 @@
                                                       KeyDown="ProviderComboBox_KeyDown"
                                                       DropDownClosed="ProviderComboBox_DropDownClosed"
                                                       PreviewMouseLeftButtonDown="ProviderComboBox_PreviewMouseDown"
-                                                      ToolTip="Pick a provider or type a name such as Rename: gemini." />
+                                                      ToolTip="Pick a saved provider, or choose Custom and type a name to save a new one." />
 
                                             <TextBlock Text="API base URL" Style="{StaticResource FieldLabel}" />
-                                            <TextBox x:Name="ApiBaseUrlTextBox" Text="https://generativelanguage.googleapis.com/v1beta/openai"
+                                            <TextBox x:Name="ApiBaseUrlTextBox" Text=""
                                                      TabIndex="2" TextChanged="AiSettingsField_Changed" />
 
                                             <TextBlock Text="API key" Style="{StaticResource FieldLabel}" />

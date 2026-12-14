@@ -38,41 +38,13 @@ public sealed class AiProviderDefinition
 }
 
 /// <summary>
-/// The providers shown in the dropdown. Saved providers are loaded from ChartAnalysis.json.
-/// Built-in names (Gemini, Nvidia, OpenRouter) are available for resolution and auto-fill
-/// but only appear in the dropdown once a ChartAnalysis.json file exists. "Custom" is always last.
+/// The providers shown in the dropdown. No provider ships with the app: the list is the
+/// saved providers loaded from ChartAnalysis.json, plus the blank "Custom" entry pinned
+/// last. On first launch (no file yet) "Custom" is the only entry.
 /// </summary>
 public static class AiProviderCatalog
 {
     private const string ProviderNamePrefix = "name:";
-
-    private static readonly IReadOnlyList<AiProviderDefinition> BuiltIn = new[]
-    {
-        new AiProviderDefinition(
-            "gemini",
-            "Gemini",
-            "https://generativelanguage.googleapis.com/v1beta/openai",
-            string.Empty,
-            string.Empty,
-            Array.Empty<string>(),
-            requestJsonMode: true),
-        new AiProviderDefinition(
-            "nvidia",
-            "Nvidia",
-            "https://integrate.api.nvidia.com/v1",
-            string.Empty,
-            string.Empty,
-            Array.Empty<string>(),
-            requestJsonMode: true),
-        new AiProviderDefinition(
-            "openrouter",
-            "OpenRouter",
-            "https://openrouter.ai/api/v1",
-            string.Empty,
-            string.Empty,
-            Array.Empty<string>(),
-            requestJsonMode: true),
-    };
 
     // Guard for _savedProviders: settings load/save and UI dropdown reads can run on
     // different threads, so the snapshot swap and every read go through this lock.
@@ -80,8 +52,8 @@ public static class AiProviderCatalog
 
     private static IReadOnlyList<AiProviderDefinition> _savedProviders = Array.Empty<AiProviderDefinition>();
 
-    /// <summary>Saved providers plus "Custom" at the end. Built-in entries are excluded until
-    /// a provider is saved — on first launch the dropdown shows just "Custom".</summary>
+    /// <summary>Saved providers plus "Custom" at the end. With nothing saved yet the
+    /// dropdown shows just "Custom".</summary>
     public static IReadOnlyList<AiProviderDefinition> All
     {
         get
@@ -122,12 +94,11 @@ public static class AiProviderCatalog
                ?? Custom;
     }
 
-    /// <summary>All known definitions: saved, built-in, and Custom (for resolution).</summary>
+    /// <summary>All known definitions: saved providers and Custom (for resolution).</summary>
     private static IReadOnlyList<AiProviderDefinition> AllForResolution
     {
         get
         {
-            // Saved providers come first so they override a built-in with the same name.
             IReadOnlyList<AiProviderDefinition> saved;
             lock (SavedProvidersGate)
             {
@@ -136,7 +107,7 @@ public static class AiProviderCatalog
 
             var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             var list = new List<AiProviderDefinition>();
-            foreach (var p in saved.Concat(BuiltIn))
+            foreach (var p in saved)
             {
                 if (seen.Add(p.DisplayName)) list.Add(p);
             }
@@ -180,8 +151,8 @@ public static class AiProviderCatalog
     }
 
     /// <summary>
-    /// Replaces the providers loaded from ChartAnalysis.json. The built-in providers and Custom are
-    /// always available; this only changes the saved-provider list.
+    /// Replaces the providers loaded from ChartAnalysis.json. "Custom" is always available
+    /// on top of the saved list; this only changes the saved-provider list.
     /// </summary>
     public static void SetSavedProviders(IEnumerable<AiProviderDefinition>? providers)
     {
@@ -213,7 +184,7 @@ public static class AiProviderCatalog
             source.PreferredModel);
     }
 
-    /// <summary>Marks a text value as a display name so "Gemini Pro" is not parsed as a command.</summary>
+    /// <summary>Marks a text value as a display name so "My Provider" is not parsed as a command.</summary>
     public static string NamedSelection(string displayName) => ProviderNamePrefix + displayName;
 }
 
