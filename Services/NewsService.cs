@@ -89,7 +89,7 @@ public static class NewsService {
 
   // Only failures that can heal on their own are retried: request timeouts,
   // the entire 5xx server range and connection-level faults. A 404 or any
-  // other permanent status code fails the feed immediately — retrying just
+  // other permanent status code fails the feed immediately - retrying just
   // burns the cycle's time budget.
   private static bool IsTransientStatus (HttpStatusCode statusCode) =>
     statusCode == HttpStatusCode.RequestTimeout
@@ -102,7 +102,7 @@ public static class NewsService {
       try {
         // HttpClient.Timeout does not cover a streamed body read, so the read
         // gets its own hard 30s deadline through a linked token. That token is
-        // applied to the network copy — the only await that can actually block
+        // applied to the network copy - the only await that can actually block
         // on a stalled feed; the parse afterwards works on an in-memory copy,
         // so the deadline cannot be outrun by parsing.
         using var readCts = CancellationTokenSource.CreateLinkedTokenSource (cancellationToken);
@@ -114,7 +114,7 @@ public static class NewsService {
 
         if (!response.IsSuccessStatusCode) {
           if (!IsTransientStatus (response.StatusCode)) {
-            // Permanent status (404, 410, …): retrying cannot help — fail now.
+            // Permanent status (404, 410, …): retrying cannot help - fail now.
             return ([], $"{feedName}: HTTP {(int)response.StatusCode} {response.ReasonPhrase}");
           }
           // Transient status: fall through to the single retry below.
@@ -152,7 +152,7 @@ public static class NewsService {
       }
       catch (Exception ex) {
         // Anything else (malformed XML, unexpected parse/programming errors)
-        // is permanent for this feed: report immediately — no retry, no delay.
+        // is permanent for this feed: report immediately - no retry, no delay.
         return ([], $"{feedName}: {ex.Message}");
       }
       if (attempt == 0) {

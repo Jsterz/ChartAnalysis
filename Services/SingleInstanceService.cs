@@ -71,7 +71,7 @@ internal sealed class SingleInstanceService : IDisposable
         }
 
         // Created only by the primary, after acquiring the mutex, and before
-        // its window exists — so a second launch that can open this event
+        // its window exists - so a second launch that can open this event
         // knows a listener-capable primary is starting up (AutoReset latches
         // the signal until the listener consumes it).
         _showEvent = new EventWaitHandle(false, EventResetMode.AutoReset, ShowEventName);
@@ -80,7 +80,7 @@ internal sealed class SingleInstanceService : IDisposable
 
     /// <summary>
     /// Starts a background listener that invokes <paramref name="showRequested"/>
-    /// (on whatever thread this callback marshals to — the app passes a
+    /// (on whatever thread this callback marshals to - the app passes a
     /// Dispatcher.BeginInvoke) each time a later launch asks to be shown.
     /// </summary>
     public void StartListening(Action showRequested)
@@ -154,7 +154,7 @@ internal sealed class SingleInstanceService : IDisposable
             }
             catch (WaitHandleCannotBeOpenedException)
             {
-                // No listener-capable primary (yet) — try the window fallback.
+                // No listener-capable primary (yet) - try the window fallback.
             }
             catch (UnauthorizedAccessException)
             {
@@ -173,7 +173,7 @@ internal sealed class SingleInstanceService : IDisposable
     /// <summary>
     /// Best-effort foregrounding after the show event was set: waits briefly
     /// for the primary to restore a tray-hidden/minimized window, then focuses
-    /// it if visible. Never shows a hidden window itself — visibility stays
+    /// it if visible. Never shows a hidden window itself - visibility stays
     /// the primary's job (WPF Show/Hide state) via the event.
     /// </summary>
     private static void TryFocusExistingWindowAfterSignal()
@@ -248,7 +248,7 @@ internal sealed class SingleInstanceService : IDisposable
                 }
                 catch (ApplicationException)
                 {
-                    // Not owned (anymore) — nothing to release.
+                    // Not owned (anymore) - nothing to release.
                 }
             }
 

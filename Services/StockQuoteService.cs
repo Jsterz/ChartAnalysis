@@ -126,7 +126,7 @@ public sealed class StockQuoteService
             errors = new[]
             {
                 $"Tencent returned data but none of the {symbols.Count} requested quotes could "
-                + "be parsed — the quote format may have changed."
+                + "be parsed - the quote format may have changed."
             };
         }
 

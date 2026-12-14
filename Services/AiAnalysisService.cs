@@ -80,7 +80,7 @@ public sealed class AiAnalysisService
               confirmation, and nearby support/resistance. Always name the timeframe used in reversalTimeframe.
             - Other possible signals: explicitly check for HIDDEN bullish and bearish divergence, strong bullish or
               bearish momentum/continuation, and failed or weakening signals. Report every visible one in
-              possibleSignals even when it conflicts with the main reversal call — for example, "Bullish reversal
+              possibleSignals even when it conflicts with the main reversal call - for example, "Bullish reversal
               but hidden bearish divergence risk" or "Strong bull continuation". Set signalBias to Bullish, Bearish,
               Mixed, or None. Do not invent signals; if none are visible, return an empty list.
             - Key levels: quote only visible numbers. If labels are unreadable, write "not readable".
@@ -225,7 +225,7 @@ public sealed class AiAnalysisService
         }
 
         // Generic limit markers can be either a permanent cap or a temporary
-        // daily cap — they are only decided once the reset evidence is known.
+        // daily cap - they are only decided once the reset evidence is known.
         var mentionsGenericLimit = text.Contains("quota_exceeded")
             || text.Contains("quota exceeded")
             || text.Contains("quota has been exceeded")
@@ -361,7 +361,7 @@ public sealed class AiAnalysisService
         if (!string.IsNullOrWhiteSpace(marketContext))
         {
             userPrompt += "\n\nAdditional text context is supplied below: background data the app acquires "
-                        + "automatically — the latest percentage changes for the largest constituents of the selected "
+                        + "automatically - the latest percentage changes for the largest constituents of the selected "
                         + "market index (descending index-weight order), recent news headlines, and economic-calendar "
                         + "events around now. Use it as background for overall index bias and to sanity-check "
                         + "bull/bear entry and stop-loss placement: broad heavyweight strength or weakness can confirm "
@@ -430,7 +430,7 @@ public sealed class AiAnalysisService
         // report the same shape so the UI always sees attempts made, elapsed
         // time and the last status code.
         string BudgetExpiredMessage(int attemptsMade) =>
-            $"AI service stayed busy — giving up after {attemptsMade} attempts over "
+            $"AI service stayed busy - giving up after {attemptsMade} attempts over "
             + $"{retryStopwatch.Elapsed.TotalMinutes:0.#} minutes (last status "
             + $"{(int)lastStatus} {lastReasonPhrase}). Try again later.";
 
@@ -491,7 +491,7 @@ public sealed class AiAnalysisService
                     {
                         throw new AiQuotaExceededException(
                             $"AI quota exceeded ({(int)response.StatusCode} {response.ReasonPhrase}). "
-                            + "Retrying will not help — check the provider's plan, credits or billing details. "
+                            + "Retrying will not help - check the provider's plan, credits or billing details. "
                             + Snippet(responseBody));
                     }
 
@@ -518,7 +518,7 @@ public sealed class AiAnalysisService
                             var delaySeconds = RetryDelaySecondsFor(attempt, response);
                             var wait = TimeSpan.FromSeconds(Math.Min(delaySeconds, remainingWait.TotalSeconds));
                             reportStatus?.Invoke(
-                                $"AI service busy ({(int)response.StatusCode}) — attempt {attempt + 1}…");
+                                $"AI service busy ({(int)response.StatusCode}) - attempt {attempt + 1}…");
                             await Task.Delay(wait, cancellationToken);
                         }
                         continue;
@@ -531,8 +531,8 @@ public sealed class AiAnalysisService
             catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested
                                                     && attemptEndsAtBudget)
             {
-                // The budget cap — not the caller, and not the per-attempt timeout,
-                // which is excluded by attemptEndsAtBudget being false — cancelled
+                // The budget cap - not the caller, and not the per-attempt timeout,
+                // which is excluded by attemptEndsAtBudget being false - cancelled
                 // this attempt in flight. Report budget expiry with the same message
                 // as the between-attempts gate instead of a bare cancellation.
                 throw new InvalidOperationException(BudgetExpiredMessage(attempt));

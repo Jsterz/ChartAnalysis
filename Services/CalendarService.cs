@@ -47,7 +47,7 @@ public static class CalendarService {
 
     // The caller passes its bound rows (ObservableCollection contents).
     // InWindow below mutates IsNext/IsFirstOfDay, and this whole method runs
-    // on a background thread — writing those flags straight onto data-bound
+    // on a background thread - writing those flags straight onto data-bound
     // instances raises PropertyChanged off the UI thread. Cloning first
     // keeps every mutation on service-owned copies; NewsfeedMerge.MergeCalendar
     // still matches rows by (Scheduled, Title) and copies the flags into the
@@ -97,7 +97,7 @@ public static class CalendarService {
 
   // Only failures that can heal on their own are retried: request timeouts,
   // the entire 5xx server range and connection-level faults. A 404 or an
-  // empty parse fails the source immediately — retrying just burns time.
+  // empty parse fails the source immediately - retrying just burns time.
   private static bool IsTransientStatus (HttpStatusCode statusCode) =>
     statusCode == HttpStatusCode.RequestTimeout
       || ((int)statusCode >= 500 && (int)statusCode <= 599);
@@ -117,7 +117,7 @@ public static class CalendarService {
 
         if (!response.IsSuccessStatusCode) {
           if (!IsTransientStatus (response.StatusCode)) {
-            // Permanent status (404, 410, …): retrying cannot help — fail
+            // Permanent status (404, 410, …): retrying cannot help - fail
             // this source now. (A parse-empty response is handled in the
             // success branch below and also never retried.)
             return ([], $"{sourceName}: HTTP {(int)response.StatusCode} {response.ReasonPhrase}");
@@ -153,7 +153,7 @@ public static class CalendarService {
       }
       catch (Exception ex) {
         // Anything else (parse/programming errors, malformed page data) is
-        // permanent for this source: report immediately — no retry, no delay.
+        // permanent for this source: report immediately - no retry, no delay.
         return ([], $"{sourceName}: {ex.Message}");
       }
       if (attempt == 0) {
@@ -274,8 +274,8 @@ public static class CalendarService {
   };
 
   /// <summary>Keep events in the previous-day-to-Sunday window, sort chronologically, flag the next upcoming one.
-  /// Writes the IsNext/IsFirstOfDay flags, so it must only ever receive service-owned clones —
-  /// never the caller's data-bound instances — because it runs on a background thread.</summary>
+  /// Writes the IsNext/IsFirstOfDay flags, so it must only ever receive service-owned clones -
+  /// never the caller's data-bound instances - because it runs on a background thread.</summary>
   private static List<CalendarItem> InWindow (List<CalendarItem> items, DateTimeOffset now) {
     var window = items
       .Where (item => InCalendarWindow (item, now))

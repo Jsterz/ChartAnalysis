@@ -563,7 +563,7 @@
                             VerticalAlignment="Center"
                             Click="NewsfeedButton_Click"
                             AutomationProperties.Name="Open newsfeed"
-                            ToolTip="Newsfeed — headlines, economic calendar &amp; heavyweights">
+                            ToolTip="Newsfeed - headlines, economic calendar &amp; heavyweights">
                         <Image Source="/Assets/NewsIconWhite.png" Width="16" Height="16" Stretch="Uniform" />
                     </Button>
                     <!-- Menu button moved to the far right (where Auto mode was). -->
@@ -584,7 +584,7 @@
         <Border Grid.Row="1" Background="{StaticResource CardBackgroundBrush}" BorderBrush="{StaticResource CardBorderBrush}" BorderThickness="1"
                 CornerRadius="8" Padding="12,8" Margin="0,0,0,12">
             <DockPanel>
-                <TextBlock x:Name="NextRunText" DockPanel.Dock="Right" Text="Next run: —"
+                <TextBlock x:Name="NextRunText" DockPanel.Dock="Right" Text="Next run: -"
                            Style="{StaticResource MutedText}" HorizontalAlignment="Right" />
                 <TextBlock x:Name="AnalysisTimeoutText" DockPanel.Dock="Right" Margin="0,0,18,0"
                            Foreground="{StaticResource MutedTextBrush}" FontSize="12"
@@ -646,10 +646,10 @@
                                             <Border Style="{StaticResource SubtleBorder}" Height="220" Padding="0">
                                                 <Grid>
                                                     <Image x:Name="PreviewImage" Stretch="Uniform" Cursor="Hand"
-                                                           ToolTip="Click to enlarge — copy or save the snapshot"
+                                                           ToolTip="Click to enlarge - copy or save the snapshot"
                                                            MouseLeftButtonDown="PreviewImage_MouseLeftButtonDown" />
                                                     <TextBlock x:Name="PreviewPlaceholder"
-                                                               Text="No capture yet — click Capture &amp; Analyze."
+                                                               Text="No capture yet - click Capture &amp; Analyze."
                                                                Style="{StaticResource MutedText}"
                                                                HorizontalAlignment="Center" VerticalAlignment="Center"
                                                                IsHitTestVisible="False" />
@@ -723,19 +723,19 @@
                                             <TextBlock x:Name="TrendText" Text="No analysis yet" FontWeight="SemiBold" />
                                         </Border>
                                         <Border x:Name="ReversalBadge" Style="{StaticResource Badge}">
-                                            <TextBlock x:Name="ReversalText" Text="—" FontWeight="SemiBold" />
+                                            <TextBlock x:Name="ReversalText" Text="-" FontWeight="SemiBold" />
                                         </Border>
                                         <Border Style="{StaticResource Badge}">
-                                            <TextBlock x:Name="SwingTimeframeText" Text="Reversal TF: —" FontWeight="SemiBold" />
+                                            <TextBlock x:Name="SwingTimeframeText" Text="Reversal TF: -" FontWeight="SemiBold" />
                                         </Border>
                                         <Border Style="{StaticResource Badge}">
-                                            <TextBlock x:Name="TimeframeText" Text="Chart TF: —" FontWeight="SemiBold" />
+                                            <TextBlock x:Name="TimeframeText" Text="Chart TF: -" FontWeight="SemiBold" />
                                         </Border>
                                         <Border Style="{StaticResource Badge}">
-                                            <TextBlock x:Name="SwingHorizonText" Text="Horizon: —" FontWeight="SemiBold" />
+                                            <TextBlock x:Name="SwingHorizonText" Text="Horizon: -" FontWeight="SemiBold" />
                                         </Border>
                                         <Border Style="{StaticResource Badge}">
-                                            <TextBlock x:Name="PriceText" Text="Price: —" FontWeight="SemiBold" />
+                                            <TextBlock x:Name="PriceText" Text="Price: -" FontWeight="SemiBold" />
                                         </Border>
                                     </WrapPanel>
                                     <TextBlock x:Name="SignalsLabel" Text="Other possible signals (incl. hidden)"
@@ -1354,7 +1354,7 @@
                                                                 <StackPanel>
                                                                     <TextBlock x:Name="IndexDrawerTitleText" Text="HSI heavyweights"
                                                                                Style="{StaticResource SectionTitle}" Margin="0,0,0,2" />
-                                                                    <TextBlock x:Name="IndexDrawerSubtitle" Text="Constituents — highest weight first"
+                                                                    <TextBlock x:Name="IndexDrawerSubtitle" Text="Constituents - highest weight first"
                                                                                Style="{StaticResource MutedText}" TextWrapping="Wrap" />
                                                                 </StackPanel>
                                                             </DockPanel>
@@ -1674,7 +1674,7 @@
                                                         Style="{StaticResource RefreshButton}" Margin="0,0,8,0" Width="80"
                                                         IsEnabled="False"
                                                         Click="DeleteProviderButton_Click" TabIndex="6"
-                                                        ToolTip="Remove the entered provider from ChartAnalysis.json (unavailable for Custom)" />
+                                                        ToolTip="Remove the saved provider from ChartAnalysis.json (enabled once saved)" />
                                                 <TextBlock x:Name="ProviderFileStatusText" Grid.Column="1"
                                                            Style="{StaticResource MutedText}"
                                                            VerticalAlignment="Center" Margin="0,0,8,0"
@@ -1704,7 +1704,7 @@
                                             <CheckBox x:Name="AutoStartCheckBox"
                                                       Content="Automatically start app on Windows startup"
                                                       Click="NewsfeedSettingCheckBox_Click" />
-                                            <TextBlock Text="The tray icon is always available — right-click it for Open ChartAnalysis, Capture &amp; Analyze and Exit."
+                                            <TextBlock Text="The tray icon is always available - right-click it for Open ChartAnalysis, Capture &amp; Analyze and Exit."
                                                        Style="{StaticResource MutedText}" Margin="0,2,0,8" />
                                             <TextBlock Text="Automatic refresh" Style="{StaticResource FieldLabel}" Margin="0" />
                                             <StackPanel Orientation="Horizontal" Margin="0,3,0,0">

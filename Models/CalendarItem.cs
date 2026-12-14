@@ -190,9 +190,9 @@ public sealed class CalendarItem : INotifyPropertyChanged {
 
   public string DateText => Scheduled.ToString ("ddd MMM d", CultureInfo.InvariantCulture);
 
-  public string ActualDisplay => string.IsNullOrWhiteSpace (Actual) ? "—" : Actual.Trim ();
-  public string ExpectedDisplay => string.IsNullOrWhiteSpace (Forecast) ? "—" : Forecast.Trim ();
-  public string PriorDisplay => string.IsNullOrWhiteSpace (Previous) ? "—" : Previous.Trim ();
+  public string ActualDisplay => string.IsNullOrWhiteSpace (Actual) ? "-" : Actual.Trim ();
+  public string ExpectedDisplay => string.IsNullOrWhiteSpace (Forecast) ? "-" : Forecast.Trim ();
+  public string PriorDisplay => string.IsNullOrWhiteSpace (Previous) ? "-" : Previous.Trim ();
 
   public string ScheduledFullText => AllDay
     ? $"{Scheduled.UtcDateTime.ToString ("ddd d MMM yyyy", CultureInfo.InvariantCulture)} · All day"

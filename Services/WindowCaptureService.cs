@@ -93,7 +93,7 @@ public sealed class WindowCaptureService
         {
             cancellationToken.ThrowIfCancellationRequested();
             throw new TimeoutException(
-                "Listing windows timed out — a window or browser did not respond. The existing list was kept.");
+                "Listing windows timed out - a window or browser did not respond. The existing list was kept.");
         }
 
         return await enumerateTask;
@@ -310,7 +310,7 @@ public sealed class WindowCaptureService
             !cancellationToken.IsCancellationRequested && timeoutCts.IsCancellationRequested)
         {
             throw new TimeoutException(
-                $"Capture timed out after {CaptureTimeoutMs / 1000}s — '{target.Title}' did not respond. " +
+                $"Capture timed out after {CaptureTimeoutMs / 1000}s - '{target.Title}' did not respond. " +
                 "Close or reload that window/tab and try again.");
         }
         finally
@@ -450,7 +450,7 @@ public sealed class WindowCaptureService
             !cancellationToken.IsCancellationRequested && timeoutCts.IsCancellationRequested)
         {
             throw new TimeoutException(
-                $"Capture timed out after {CaptureTimeoutMs / 1000}s — '{target.Title}' did not respond. " +
+                $"Capture timed out after {CaptureTimeoutMs / 1000}s - '{target.Title}' did not respond. " +
                 "Close or reload that window/tab and try again.");
         }
         finally
@@ -572,7 +572,7 @@ public sealed class WindowCaptureService
     /// <summary>
     /// True when the window sits at the desktop's right edge with only the parked
     /// sliver on screen (the position <see cref="ParkAtDesktopEdgeNoActivate"/>
-    /// leaves it in) — as opposed to a window a user deliberately placed there,
+    /// leaves it in) - as opposed to a window a user deliberately placed there,
     /// which is at most a sliver wide.
     /// </summary>
     private static bool IsAtParkedEdge(IntPtr handle, out NativeMethods.Rect rect)
@@ -1118,7 +1118,7 @@ public sealed class WindowCaptureService
         }
         else
         {
-            // Placement unavailable — fall back to explicit show commands.
+            // Placement unavailable - fall back to explicit show commands.
             if (wasMinimized)
             {
                 NativeMethods.ShowWindow(handle, NativeMethods.SwMinimize);

@@ -38,13 +38,92 @@ public sealed class AiProviderDefinition
 }
 
 /// <summary>
-/// The providers shown in the dropdown. No provider ships with the app: the list is the
-/// saved providers loaded from ChartAnalysis.json, plus the blank "Custom" entry pinned
-/// last. On first launch (no file yet) "Custom" is the only entry.
+/// The providers shown in the dropdown. Commonly used providers are prefilled with their
+/// API base URL and a suggested vision model, so the user only has to enter an API key.
+/// Saved providers from ChartAnalysis.json override a prefilled entry with the same name,
+/// and the blank "Custom" entry is always pinned last for any other endpoint.
 /// </summary>
 public static class AiProviderCatalog
 {
     private const string ProviderNamePrefix = "name:";
+
+    // Prefilled providers, in alphabetical order. ApiKey is always empty here: the user
+    // pastes their own key, and Save persists it in ChartAnalysis.json as a saved override.
+    private static readonly IReadOnlyList<AiProviderDefinition> BuiltIn = new[]
+    {
+        new AiProviderDefinition(
+            "anthropic",
+            "Anthropic",
+            "https://api.anthropic.com/v1",
+            string.Empty,
+            string.Empty,
+            Array.Empty<string>(),
+            requestJsonMode: true,
+            preferredModel: "claude-sonnet-4-5"),
+        new AiProviderDefinition(
+            "gemini",
+            "Gemini",
+            "https://generativelanguage.googleapis.com/v1beta/openai",
+            string.Empty,
+            string.Empty,
+            Array.Empty<string>(),
+            requestJsonMode: true,
+            preferredModel: "gemini-2.5-flash"),
+        new AiProviderDefinition(
+            "groq",
+            "Groq",
+            "https://api.groq.com/openai/v1",
+            string.Empty,
+            string.Empty,
+            Array.Empty<string>(),
+            requestJsonMode: true,
+            preferredModel: "meta-llama/llama-4-scout-17b-16e-instruct"),
+        new AiProviderDefinition(
+            "mistral",
+            "Mistral",
+            "https://api.mistral.ai/v1",
+            string.Empty,
+            string.Empty,
+            Array.Empty<string>(),
+            requestJsonMode: true,
+            preferredModel: "mistral-small-latest"),
+        new AiProviderDefinition(
+            "nvidia",
+            "Nvidia",
+            "https://integrate.api.nvidia.com/v1",
+            string.Empty,
+            string.Empty,
+            Array.Empty<string>(),
+            requestJsonMode: true,
+            preferredModel: "meta/llama-3.2-11b-vision-instruct"),
+        new AiProviderDefinition(
+            "openai",
+            "OpenAI",
+            "https://api.openai.com/v1",
+            string.Empty,
+            string.Empty,
+            Array.Empty<string>(),
+            requestJsonMode: true,
+            preferredModel: "gpt-4o-mini"),
+        new AiProviderDefinition(
+            "openrouter",
+            "OpenRouter",
+            "https://openrouter.ai/api/v1",
+            string.Empty,
+            string.Empty,
+            Array.Empty<string>(),
+            requestJsonMode: true,
+            preferredModel: "openrouter/free"),
+        new AiProviderDefinition(
+            "together",
+            "Together",
+            "https://api.together.xyz/v1",
+            string.Empty,
+            string.Empty,
+            Array.Empty<string>(),
+            requestJsonMode: true,
+            preferredModel: "meta-llama/Llama-3.2-11B-Vision-Instruct"),
+    };
 
     // Guard for _savedProviders: settings load/save and UI dropdown reads can run on
     // different threads, so the snapshot swap and every read go through this lock.
@@ -52,8 +131,9 @@ public static class AiProviderCatalog
 
     private static IReadOnlyList<AiProviderDefinition> _savedProviders = Array.Empty<AiProviderDefinition>();
 
-    /// <summary>Saved providers plus "Custom" at the end. With nothing saved yet the
-    /// dropdown shows just "Custom".</summary>
+    /// <summary>Prefilled providers first (a saved entry with the same name replaces the
+    /// prefilled one in place, keeping the user's key/model), then any other saved
+    /// providers, then "Custom" last.</summary>
     public static IReadOnlyList<AiProviderDefinition> All
     {
         get
@@ -65,12 +145,30 @@ public static class AiProviderCatalog
                 saved = new List<AiProviderDefinition>(_savedProviders);
             }
 
-            // Deduplicate by DisplayName in a single pass (first occurrence wins),
-            // instead of the old O(n²) copy-then-Remove walk.
-            var list = saved
-                .DistinctBy(p => p.DisplayName, StringComparer.OrdinalIgnoreCase)
-                .ToList();
-            list.Add(Custom);
+            var list = new List<AiProviderDefinition>(BuiltIn);
+            var extras = new List<AiProviderDefinition>();
+            var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+            // Saved providers come first conceptually: they override a prefilled entry
+            // with the same display name instead of showing up as a duplicate.
+            foreach (var provider in saved.DistinctBy(p => p.DisplayName, StringComparer.OrdinalIgnoreCase))
+            {
+                if (!seen.Add(provider.DisplayName)) continue;
+
+                var index = list.FindIndex(p =>
+                    p.DisplayName.Equals(provider.DisplayName, StringComparison.OrdinalIgnoreCase));
+                if (index >= 0)
+                {
+                    list[index] = provider;
+                }
+                else
+                {
+                    extras.Add(provider);
+                }
+            }
+
+            list.AddRange(extras);
+            if (seen.Add("Custom")) list.Add(Custom);
             return list;
         }
     }
@@ -85,36 +183,35 @@ public static class AiProviderCatalog
         Array.Empty<string>(),
         requestJsonMode: true);
 
-    /// <summary>What the dropdown starts with: just Custom and no endpoint or key.</summary>
-    public static IReadOnlyList<AiProviderDefinition> Default => new[] { Custom };
+    /// <summary>The default dropdown contents: the prefilled providers plus Custom.</summary>
+    public static IReadOnlyList<AiProviderDefinition> Default => All;
+
+    /// <summary>True when the id belongs to a provider saved in ChartAnalysis.json
+    /// (as opposed to a prefilled entry the user has not saved yet).</summary>
+    public static bool IsSaved(string? id)
+    {
+        if (string.IsNullOrWhiteSpace(id)) return false;
+
+        lock (SavedProvidersGate)
+        {
+            return _savedProviders.Any(p =>
+                p.Id.Equals(id, StringComparison.OrdinalIgnoreCase)
+                || p.DisplayName.Equals(id, StringComparison.OrdinalIgnoreCase));
+        }
+    }
 
     public static AiProviderDefinition Get(string? id)
     {
-        return AllForResolution.FirstOrDefault(p => p.Id.Equals(id, StringComparison.OrdinalIgnoreCase))
+        return AllForResolution.FirstOrDefault(p =>
+                   p.Id.Equals(id, StringComparison.OrdinalIgnoreCase)
+                   || p.DisplayName.Equals(id, StringComparison.OrdinalIgnoreCase))
                ?? Custom;
     }
 
-    /// <summary>All known definitions: saved providers and Custom (for resolution).</summary>
-    private static IReadOnlyList<AiProviderDefinition> AllForResolution
-    {
-        get
-        {
-            IReadOnlyList<AiProviderDefinition> saved;
-            lock (SavedProvidersGate)
-            {
-                saved = _savedProviders;
-            }
-
-            var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-            var list = new List<AiProviderDefinition>();
-            foreach (var p in saved)
-            {
-                if (seen.Add(p.DisplayName)) list.Add(p);
-            }
-            list.Add(Custom);
-            return list;
-        }
-    }
+    /// <summary>All known definitions: prefilled and saved providers, plus Custom.
+    /// Resolution uses the same merged list as the dropdown so a saved entry with a
+    /// provider's name wins over the prefilled definition.</summary>
+    private static IReadOnlyList<AiProviderDefinition> AllForResolution => All;
 
     /// <summary>
     /// Resolves a dropdown or saved-file selection. Typed names resolve either as a saved
@@ -151,8 +248,9 @@ public static class AiProviderCatalog
     }
 
     /// <summary>
-    /// Replaces the providers loaded from ChartAnalysis.json. "Custom" is always available
-    /// on top of the saved list; this only changes the saved-provider list.
+    /// Replaces the providers loaded from ChartAnalysis.json. The prefilled providers and
+    /// Custom are always available on top of the saved list; this only changes the
+    /// saved-provider list.
     /// </summary>
     public static void SetSavedProviders(IEnumerable<AiProviderDefinition>? providers)
     {

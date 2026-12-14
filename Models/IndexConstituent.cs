@@ -94,7 +94,7 @@ public sealed class IndexConstituent : INotifyPropertyChanged
 
     public string ChangeText => ChangePercent is { } value && double.IsFinite(value)
         ? value.ToString("+0.00;-0.00;0.00", CultureInfo.InvariantCulture) + "%"
-        : "—";
+        : "-";
 
     /// <summary>
     /// Bucket used by the drawer colours: strong green at +2% or more, dull green

@@ -145,7 +145,7 @@ namespace ChartAnalysis
             }
             catch
             {
-                // Not JSON — keep the body exactly as it arrived.
+                // Not JSON - keep the body exactly as it arrived.
             }
 
             return text

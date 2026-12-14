@@ -207,7 +207,7 @@ internal static class BrowserTabService
     {
         if (TitlesLikelyMatch(windowTitle, tabTitle)) return true;
 
-        // Firefox appends " — Mozilla Firefox" and browsers may append a profile name to the active tab title.
+        // Firefox appends " - Mozilla Firefox" and browsers may append a profile name to the active tab title.
         var normalizedWindow = LettersOnly(windowTitle);
         var normalizedTab = LettersOnly(tabTitle);
 

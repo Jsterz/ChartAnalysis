@@ -108,7 +108,7 @@ namespace ChartAnalysis
         private const int MaxAnalysisHistory = 100;
 
         // History (screenshots + prompt/response payloads) is kept in RAM only for the
-        // session — never written to disk — so this byte budget bounds memory use.
+        // session - never written to disk - so this byte budget bounds memory use.
         private const long MaxHistoryBytes = 128L * 1024 * 1024;
 
         // Full-screen previews are decoded at display width instead of native resolution;
@@ -156,7 +156,7 @@ namespace ChartAnalysis
 
         // Intended X offsets for the drawer slide (see SetNewsfeedOpen).
         // Reading TranslateTransform.X mid-animation returns an in-between
-        // frame — or, after an interrupt, the stale base value — so a
+        // frame - or, after an interrupt, the stale base value - so a
         // mid-flight toggle restarted the slide from the wrong place. The
         // fields hold where each panel is heading (or last came to rest);
         // _newsfeedSlideX is NaN while the drawer is fully collapsed, which
@@ -224,7 +224,7 @@ namespace ChartAnalysis
             ResetVerdict();
             UpdateScheduleUi();
             UpdateHistoryNavButtons();
-            SetStatus("Ready — select a target window and capture or analyze.");
+            SetStatus("Ready - select a target window and capture or analyze.");
 
             // Load all background information right away (news feed, economic calendar
             // and heavyweight quotes) so opening the newsfeed view later is instant.
@@ -340,15 +340,16 @@ namespace ChartAnalysis
                 TargetWindowCombo.SelectedIndex = 0;
             }
 
-            // With a ChartAnalysis.json entry present, load the selected provider's models.
-            // With only the blank Custom entry (nothing saved yet) there is nothing to load,
-            // so check the count/URL before indexing All[0].
-            if (AiProviderCatalog.All.Count > 0
-                && (AiProviderCatalog.All.Count > 1 || AiProviderCatalog.All[0].ApiBaseUrl.Length > 0))
+            // Fill the selected provider's fields (URL, key, model). Only fetch the live
+            // model list when there is a URL and either a key or a keyless local endpoint:
+            // a prefilled provider with no key yet would just 401 and show an error.
+            var provider = AiProviderCatalog.Get(
+                (ProviderComboBox.SelectedItem as ComboBoxItem)?.Tag as string);
+            if (provider.ApiBaseUrl.Length > 0)
             {
-                var provider = AiProviderCatalog.Get(
-                    (ProviderComboBox.SelectedItem as ComboBoxItem)?.Tag as string);
-                await ApplyProviderAsync(provider, forceRefresh: true, preserveModel: _settings.Model);
+                var canFetchModels = !string.IsNullOrWhiteSpace(provider.ApiKey)
+                    || !AiAnalysisService.RequiresApiKey(provider.ApiBaseUrl);
+                await ApplyProviderAsync(provider, forceRefresh: canFetchModels, preserveModel: _settings.Model);
 
                 // The window may have been closed while the model list loaded;
                 // nothing left to touch here in that case.
@@ -359,8 +360,8 @@ namespace ChartAnalysis
         private void MainWindow_Closing(object? sender, System.ComponentModel.CancelEventArgs e)
         {
             // Merged Newsfeed behaviour: closing hides to the tray instead of exiting
-            // (unless Exit was chosen from the tray menu). The window — and any running
-            // auto mode — stays alive behind the tray icon.
+            // (unless Exit was chosen from the tray menu). The window - and any running
+            // auto mode - stays alive behind the tray icon.
             if (!_newsfeedExitRequested && _newsfeedSettings.CloseToTray)
             {
                 e.Cancel = true;
@@ -577,20 +578,20 @@ namespace ChartAnalysis
                 var response = _aiService.LastResponseText;
                 if (string.IsNullOrWhiteSpace(prompt) && string.IsNullOrWhiteSpace(response))
                 {
-                    SetStatus("No AI request has been sent yet — run an analysis first.", true);
+                    SetStatus("No AI request has been sent yet - run an analysis first.", true);
                     return;
                 }
 
                 viewer = new PromptResponseWindow(prompt, response, _lastImageBytes)
                 {
                     Owner = this,
-                    Title = "AI request & response — latest attempt"
+                    Title = "AI request & response - latest attempt"
                 };
             }
             else
             {
                 // The position can be stale (history cleared on exit, eviction
-                // edge cases) — never index the list blindly.
+                // edge cases) - never index the list blindly.
                 if (_historyPosition < 0 || _historyPosition >= _analysisHistory.Count) return;
 
                 var entry = _analysisHistory[_historyPosition];
@@ -614,7 +615,7 @@ namespace ChartAnalysis
         /// </summary>
         private void CopyAnalysisButton_Click(object sender, RoutedEventArgs e)
         {
-            // The position can be stale (history cleared on exit, eviction edge cases) —
+            // The position can be stale (history cleared on exit, eviction edge cases) -
             // never index the list blindly; the same guard the raw viewer uses.
             if (_historyPosition < 0 || _historyPosition >= _analysisHistory.Count) return;
 
@@ -626,7 +627,7 @@ namespace ChartAnalysis
             }
             catch (Exception ex)
             {
-                // The clipboard is shared OS state — another process can hold it open
+                // The clipboard is shared OS state - another process can hold it open
                 // (OLE_E_CLIPLOCK / OpenClipboard failures). Report, never crash.
                 SetStatus("Could not copy the analysis: " + ex.Message, true);
             }
@@ -638,7 +639,7 @@ namespace ChartAnalysis
         /// Saves the displayed analysis through a Save dialog: the TXT option writes the
         /// same formatted text as Copy analysis; the JSON option writes the raw AI JSON
         /// verbatim and nothing else. User-chosen save locations get plain File.WriteAllText
-        /// (the snapshot save dialog already writes PNGs this way) — a failure is a status
+        /// (the snapshot save dialog already writes PNGs this way) - a failure is a status
         /// message, never a crash.
         /// </summary>
         private void SaveReportButton_Click(object sender, RoutedEventArgs e)
@@ -663,7 +664,7 @@ namespace ChartAnalysis
             if (dialog.ShowDialog(this) != true) return;
 
             // Honour an explicitly typed .json extension even if the TXT filter was
-            // still selected — the extension is the user's real intent.
+            // still selected - the extension is the user's real intent.
             var asJson = dialog.FilterIndex == 2
                 || dialog.FileName.EndsWith(".json", StringComparison.OrdinalIgnoreCase);
 
@@ -677,7 +678,7 @@ namespace ChartAnalysis
             catch (Exception ex)
             {
                 // Read-only folders, full drives, a USB stick pulled between the dialog
-                // and the write — all arrive here as one status line.
+                // and the write - all arrive here as one status line.
                 SetStatus("Could not save the report: " + ex.Message, true);
             }
 
@@ -714,7 +715,7 @@ namespace ChartAnalysis
         /// <summary>
         /// Shows the selected history entry on the main screen only: captured images,
         /// AI verdict and analysis details (plus its chart screenshot). The
-        /// heavyweight column in the newsfeed view is deliberately not touched — it
+        /// heavyweight column in the newsfeed view is deliberately not touched - it
         /// always shows the live quotes. An open request/response viewer follows along.
         /// </summary>
         private void ShowHistoryEntryAtPosition()
@@ -751,14 +752,14 @@ namespace ChartAnalysis
         private void ApplyViewerCaption(PromptResponseWindow viewer)
         {
             var entry = _analysisHistory[_historyPosition];
-            viewer.Title = $"AI request & response — analysis {_historyPosition + 1} of "
+            viewer.Title = $"AI request & response - analysis {_historyPosition + 1} of "
                 + $"{_analysisHistory.Count} · {entry.Timestamp:HH:mm:ss}";
         }
 
         /// <summary>
         /// Left arrow is dead at the oldest entry, right arrow at the newest. The copy/save
         /// report buttons follow the same position: they act on the entry currently
-        /// displayed, so they stay dead until one exists — and stay usable while an analysis
+        /// displayed, so they stay dead until one exists - and stay usable while an analysis
         /// runs in the background, exactly like the arrows (history browsing never locks).
         /// </summary>
         private void UpdateHistoryNavButtons()
@@ -927,7 +928,7 @@ namespace ChartAnalysis
         {
             if (!_menuOpen) return;
 
-            // Clicking the locked item again releases the lock — and must also
+            // Clicking the locked item again releases the lock - and must also
             // clear the visible-section state, drop the highlight and retract
             // the panel, otherwise the menu stays consistent only on the next
             // hover/leave.
@@ -1092,7 +1093,7 @@ namespace ChartAnalysis
         /// Swaps the results area between the main cards (Captured images / AI verdict /
         /// Analysis details) and the newsfeed view. Opening slides the main cards out to
         /// the left (clipped by the results host) while the newsfeed panel slides in from
-        /// the right; closing reverses it — the newsfeed slides back out to the right and
+        /// the right; closing reverses it - the newsfeed slides back out to the right and
         /// the main cards slide back in from the left.
         /// </summary>
         private void SetNewsfeedOpen(bool open)
@@ -1126,8 +1127,8 @@ namespace ChartAnalysis
 
                 // Restart from the intended offsets (the fields), not from
                 // TranslateTransform.X: a mid-flight toggle would otherwise
-                // read an in-between frame — or a stale base after an
-                // interrupt — and jump. A collapsed newsfeed panel (NaN)
+                // read an in-between frame - or a stale base after an
+                // interrupt - and jump. A collapsed newsfeed panel (NaN)
                 // always enters from offscreen.
                 var resultsFrom = _resultsSlideX;
                 _resultsSlideX = -width;
@@ -1142,7 +1143,7 @@ namespace ChartAnalysis
                     ResultsScrollViewer.Visibility = Visibility.Collapsed;
 
                     // If this open interrupted a close, the close's completion
-                    // handler — which restores hit-testing — never ran; heal it
+                    // handler - which restores hit-testing - never ran; heal it
                     // here. The panel is collapsed now, so the flag is inert
                     // until the next close reuses it.
                     ResultsScrollViewer.IsHitTestVisible = true;
@@ -1192,9 +1193,9 @@ namespace ChartAnalysis
 
         /// <summary>
         /// Rearranges the newsfeed sections for the available width (by results-host width):
-        /// full width — Calendar | News Feed | Heavyweights; medium — reordered to
-        /// Heavyweights | Calendar | News Feed; narrow — Heavyweights stacked over
-        /// Calendar in one column beside a full-height News Feed; smallest — one
+        /// full width - Calendar | News Feed | Heavyweights; medium - reordered to
+        /// Heavyweights | Calendar | News Feed; narrow - Heavyweights stacked over
+        /// Calendar in one column beside a full-height News Feed; smallest - one
         /// section per row (Heavyweights, Calendar, News Feed), no columns.
         /// The grid is the fixed 5x5 definition set declared in XAML: a level only
         /// reassigns column/row definitions and each section's row/column/span.
@@ -1403,8 +1404,8 @@ namespace ChartAnalysis
 
         /// <summary>
         /// Realizes the hidden newsfeed panel's containers once, offscreen to the
-        /// right (clipped by the results host) and collapsed again synchronously —
-        /// before any frame is drawn — so the first time the newsfeed button is
+        /// right (clipped by the results host) and collapsed again synchronously -
+        /// before any frame is drawn - so the first time the newsfeed button is
         /// pressed there is no layout/virtualization hitch, and the calendar is
         /// already positioned at the current time. The forced layout pass runs at
         /// Background priority: doing it synchronously (from Loaded or the first
@@ -1429,7 +1430,7 @@ namespace ChartAnalysis
                 // The window may really have exited before this deferred pass
                 // ran, or the user may have opened the drawer (or toggled it
                 // and be mid-slide): the close path owns the UI from here,
-                // and the open path performs its own layout — touching the
+                // and the open path performs its own layout - touching the
                 // transform during a slide would cancel the animation.
                 // Nothing left to prewarm.
                 if (_closed || _newsfeedOpen || !double.IsNaN(_newsfeedSlideX)) return;
@@ -1526,7 +1527,7 @@ namespace ChartAnalysis
             _newsfeedImportantOnly = !_newsfeedImportantOnly;
             SetToggleButtonPressed(NewsfeedImportantButton, pressed: _newsfeedImportantOnly);
             NewsfeedImportantButton.ToolTip = _newsfeedImportantOnly
-                ? "Showing only important headlines and important economic calendar events — click again to show all"
+                ? "Showing only important headlines and important economic calendar events - click again to show all"
                 : "Show only important headlines and important economic calendar events";
 
             ApplyNewsfeedImportantFilter();
@@ -1653,7 +1654,7 @@ namespace ChartAnalysis
             // open; mirror the outcome in the main status bar so changing the
             // settings from the ☰ menu is acknowledged when the drawer is
             // closed. (ApplyCommonRefreshInterval above may have written the
-            // interval line there first — this is the more specific message.)
+            // interval line there first - this is the more specific message.)
             if (!_newsfeedOpen) SetStatus(status);
         }
 
@@ -1720,7 +1721,7 @@ namespace ChartAnalysis
 
             Hide();
             _newsfeedTrayIcon?.SetToolTip(
-                $"ChartAnalysis — {_news.Count} headlines · {_calendar.Count} events (double-click to open)");
+                $"ChartAnalysis - {_news.Count} headlines · {_calendar.Count} events (double-click to open)");
         }
 
         /// <summary>Show/activate the window (tray double-click, tray menu, second launch).</summary>
@@ -1732,7 +1733,7 @@ namespace ChartAnalysis
 
             // Bring the request/response viewer back only when it was visible
             // when the app went to the tray (it may also have been closed while
-            // hidden — the IsLoaded check covers that).
+            // hidden - the IsLoaded check covers that).
             if (_promptViewerWasVisible)
             {
                 _promptViewerWasVisible = false;
@@ -1886,7 +1887,7 @@ namespace ChartAnalysis
         /// walk runs on every refresh and every expired countdown tick, so the found
         /// scroller is kept per list. A re-applied template builds a new ScrollViewer
         /// instance, and Loaded refires when the visual tree is rebuilt, so the
-        /// entry is dropped there — never hand out a scroller from a dead tree.
+        /// entry is dropped there - never hand out a scroller from a dead tree.
         /// </summary>
         private ScrollViewer? GetListScrollViewer(ItemsControl list)
         {
@@ -2021,7 +2022,7 @@ namespace ChartAnalysis
                 // today). Periodic refreshes instead restore the previously
                 // first-visible row so the reading position is not lost.
                 // Scrolling only makes sense while the newsfeed view is open.
-                // The Cast enumerables are lazy — no list copies here either.
+                // The Cast enumerables are lazy - no list copies here either.
                 object? newsScrollTarget = !_newsfeedOpen ? null : resetScroll
                     ? NewsList.Items.Cast<NewsItem>().FirstOrDefault()
                     : newsAnchorKey is null ? null : _news.FirstOrDefault(item => NewsKey(item) == newsAnchorKey);
@@ -2060,18 +2061,18 @@ namespace ChartAnalysis
                         }
                     }, DispatcherPriority.Loaded);
                 }
-                _newsfeedTrayIcon?.SetToolTip($"ChartAnalysis — {_news.Count} headlines · {_calendar.Count} events");
+                _newsfeedTrayIcon?.SetToolTip($"ChartAnalysis - {_news.Count} headlines · {_calendar.Count} events");
 
                 var status = $"Updated {DateTime.Now:HH:mm:ss} · {_news.Count} headlines · {_calendar.Count} events";
                 if (newsResult.Errors.Count > 0)
                 {
                     status += newsResult.SuccessfulFeeds == 0
-                        ? $" — couldn't fetch news ({newsResult.Errors[0]})"
+                        ? $" - couldn't fetch news ({newsResult.Errors[0]})"
                         : $" ({newsResult.Errors.Count} feed(s) failed)";
                 }
                 if (calendarResult.Error is not null)
                 {
-                    status += " — calendar unavailable";
+                    status += " - calendar unavailable";
                 }
                 NewsfeedStatusText.Text = status;
             }
@@ -2084,7 +2085,7 @@ namespace ChartAnalysis
             }
             finally
             {
-                // Always release the refresh lock, even after a real exit —
+                // Always release the refresh lock, even after a real exit -
                 // otherwise every later call would early-return forever.
                 _newsfeedRefreshing = false;
 
@@ -2120,16 +2121,16 @@ namespace ChartAnalysis
         {
             if (_nextCalendarEvent is null)
             {
-                // Render the idle state once — including the very first call,
+                // Render the idle state once - including the very first call,
                 // when no coming-up state (not even an event) has ever been
-                // painted — then skip the repeat work at 1 Hz.
+                // painted - then skip the repeat work at 1 Hz.
                 if (_lastComingUpEvent is not null || !_comingUpRendered)
                 {
                     _lastComingUpEvent = null;
                     _lastComingUpDisplayValue = 0;
                     _comingUpRendered = true;
                     ComingUpPanel.Visibility = Visibility.Collapsed;
-                    NextEventText.Text = "Next: —";
+                    NextEventText.Text = "Next: -";
                     NextEventText.Foreground = NewsfeedGrayBrush;
                 }
                 return;
@@ -2177,7 +2178,7 @@ namespace ChartAnalysis
         /// <summary>Key of the first (partially) visible news row, for restoring scroll position.</summary>
         private string? FirstVisibleNewsKey()
         {
-            // Index the live Items collection directly — no copy needed, the
+            // Index the live Items collection directly - no copy needed, the
             // containers are looked up by the same index.
             var items = NewsList.Items;
             for (var i = 0; i < items.Count; i++)
@@ -2602,7 +2603,7 @@ namespace ChartAnalysis
         /// <summary>
         /// Replaces the heavyweight column with a stored analysis-time snapshot. Used
         /// when a fresh analysis completes, so the list matches the chart and verdict
-        /// just displayed. History navigation deliberately does not use this — stepping
+        /// just displayed. History navigation deliberately does not use this - stepping
         /// through older analyses only changes the main screen.
         /// </summary>
         private void ApplyIndexSnapshot(IndexSnapshot snapshot)
@@ -3014,7 +3015,7 @@ namespace ChartAnalysis
         /// <summary>
         /// Any edit in the AI settings section re-evaluates the Save/Delete buttons:
         /// Save is enabled only while the fields differ from the last-saved snapshot,
-        /// and Delete is unavailable while the Custom provider is selected.
+        /// and Delete is enabled only for a provider saved in ChartAnalysis.json.
         /// </summary>
         private void AiSettingsField_Changed(object sender, RoutedEventArgs e)
         {
@@ -3026,7 +3027,7 @@ namespace ChartAnalysis
         /// inside the provider/model combos to dirty-track typed (not just selected)
         /// values. The ComboBox template can be re-applied (theme change, template
         /// swap), which hands the editor a NEW TextBox instance and silently drops
-        /// the hook — so re-run the lookup every time the combos load and attach
+        /// the hook - so re-run the lookup every time the combos load and attach
         /// only when the instance actually changed (single-subscription guard).
         /// </summary>
         private void HookAiComboBoxEditors()
@@ -3084,8 +3085,10 @@ namespace ChartAnalysis
                 || !string.Equals(ModelComboBox.Text.Trim(), _savedAiModel, StringComparison.OrdinalIgnoreCase);
 
             SaveProviderButton.IsEnabled = dirty && !locked;
+            // Delete only removes a saved entry: a prefilled provider the user has not
+            // saved yet (or blank Custom) has nothing to delete.
             DeleteProviderButton.IsEnabled = !locked
-                && !string.Equals(GetSelectedProviderId(), "custom", StringComparison.OrdinalIgnoreCase);
+                && AiProviderCatalog.IsSaved(GetSelectedProviderId());
         }
 
         private void SaveProviderButton_Click(object sender, RoutedEventArgs e)
@@ -3324,7 +3327,7 @@ namespace ChartAnalysis
             {
                 // The current run owns the UI; fire the next one as soon as it finishes.
                 _autoRunNowRequested = true;
-                SetStatus("Auto mode — capture queued for the moment the current analysis finishes.");
+                SetStatus("Auto mode - capture queued for the moment the current analysis finishes.");
                 return;
             }
 
@@ -3333,7 +3336,7 @@ namespace ChartAnalysis
             _autoTimer.Interval = TimeSpan.FromMilliseconds(1);
             _nextRunAt = DateTime.Now;
             UpdateScheduleUi();
-            SetStatus("Auto mode — capturing now…");
+            SetStatus("Auto mode - capturing now…");
         }
 
         private void StopCurrentRun()
@@ -3380,21 +3383,21 @@ namespace ChartAnalysis
                     // put any parked windows back and cleared the next-run marker
                     // (UpdateScheduleUi above leaves the icon unpressed). Say what
                     // is missing instead of counting down to a run that will
-                    // never happen — no first capture either, since auto mode
+                    // never happen - no first capture either, since auto mode
                     // itself never started.
-                    SetStatus("Auto mode needs a refresh interval — set one in General settings.", true);
+                    SetStatus("Auto mode needs a refresh interval - set one in General settings.", true);
                     return;
                 }
 
                 if (MarketTimeService.IsMarketOpen(_selectedIndex))
                 {
-                    SetStatus("Auto mode started — running the first analysis…");
+                    SetStatus("Auto mode started - running the first analysis…");
                     await RunCaptureAndAnalyzeAsync();
                 }
                 else
                 {
                     SetStatus(
-                        $"Auto mode started — waiting for the {_selectedIndex.MarketName} market to open "
+                        $"Auto mode started - waiting for the {_selectedIndex.MarketName} market to open "
                         + $"({_selectedIndex.SessionDescription}).");
                 }
             }
@@ -3437,7 +3440,7 @@ namespace ChartAnalysis
         /// Points the auto timer at the next allowed capture: the common refresh
         /// interval (General settings) while the market is open, or the next market
         /// open while it is closed. Returns false when automatic refresh is off and
-        /// the market is open — then there is no next run and the timer (and its
+        /// the market is open - then there is no next run and the timer (and its
         /// countdown) is stopped. Reaching that from the end of a run keeps the run
         /// that just finished on screen; reaching it from the auto-mode button means
         /// the mode never started (see AutoModeButton_Click's status message).
@@ -3469,7 +3472,7 @@ namespace ChartAnalysis
                 _nextRunAt = null;
 
                 // Auto mode effectively ends here without StopAuto being called, so
-                // put any parked windows back ourselves — and stop the countdown
+                // put any parked windows back ourselves - and stop the countdown
                 // timer too, otherwise it keeps ticking against a "pending" run
                 // that will never come.
                 WindowCaptureService.EndAutoModeSession();
@@ -3520,7 +3523,7 @@ namespace ChartAnalysis
             AnalysisTimeoutText.Visibility = Visibility.Visible;
             AnalysisTimeoutText.Foreground = CountdownActiveBrush;
             AnalysisTimeoutText.Text = seconds <= 0
-                ? "AI timeout — stopping…"
+                ? "AI timeout - stopping…"
                 : $"AI timeout in {seconds:0}s";
         }
 
@@ -3565,7 +3568,7 @@ namespace ChartAnalysis
 
             if (_isBusy)
             {
-                SetStatus("A capture/analysis is already running — skipping this run.");
+                SetStatus("A capture/analysis is already running - skipping this run.");
                 return;
             }
 
@@ -3640,7 +3643,7 @@ namespace ChartAnalysis
                     png, _settings, token, backgroundContext, OnAiRetryStatus);
 
                 // Real exit while the AI was thinking: the history is already
-                // cleared and the window gone — dropping the result here is the
+                // cleared and the window gone - dropping the result here is the
                 // only safe move.
                 if (_closed) return;
 
@@ -3659,7 +3662,7 @@ namespace ChartAnalysis
                 }
 
                 _analysisCount++;
-                SetStatus($"Analysis {_analysisCount} complete — {result.TrendNormalized}, {result.ReversalNormalized}.");
+                SetStatus($"Analysis {_analysisCount} complete - {result.TrendNormalized}, {result.ReversalNormalized}.");
             }
             catch (OperationCanceledException) when (cts.IsCancellationRequested)
             {
@@ -3668,7 +3671,7 @@ namespace ChartAnalysis
                 // window is still alive.
                 if (!_closed)
                 {
-                    SetStatus(_autoStoppedOnCancel ? "Analysis stopped — auto mode off." : "Analysis stopped.");
+                    SetStatus(_autoStoppedOnCancel ? "Analysis stopped - auto mode off." : "Analysis stopped.");
                 }
             }
             catch (OperationCanceledException)
@@ -3691,7 +3694,7 @@ namespace ChartAnalysis
                     if (wasAuto) StopAuto();
 
                     SetStatus(
-                        "AI quota exceeded — "
+                        "AI quota exceeded - "
                         + (wasAuto ? "auto mode stopped. " : string.Empty)
                         + "Check the provider's plan, credits or billing details.",
                         true);
@@ -3713,7 +3716,7 @@ namespace ChartAnalysis
                 _analysisDeadline = null;
                 _analysisCts = null;
 
-                // Real exit: no UI work from here — no timeout label, no busy
+                // Real exit: no UI work from here - no timeout label, no busy
                 // reset, no verdict placeholders, no auto-rescheduling, no
                 // schedule text. The closing path owns all of that now, and
                 // the _closed early returns above land here too.
@@ -3729,7 +3732,7 @@ namespace ChartAnalysis
                     {
                         ResetVerdict();
                         PreviewImage.Source = null;
-                        PreviewPlaceholder.Text = "No capture yet — click Capture & Analyze.";
+                        PreviewPlaceholder.Text = "No capture yet - click Capture & Analyze.";
                         PreviewPlaceholder.Visibility = Visibility.Visible;
                     }
                     if (_autoTimer.IsEnabled)
@@ -3883,7 +3886,7 @@ namespace ChartAnalysis
                     _isRefreshingWindows = false;
 
                     // Recompute button/combo enablement (busy/auto locks still
-                    // apply) and clear the wait cursor set above — except after
+                    // apply) and clear the wait cursor set above - except after
                     // a real exit, when the closing path owns the UI and SetBusy
                     // would touch cursors and inputs of a closed window.
                     if (!_closed)
@@ -4254,7 +4257,7 @@ namespace ChartAnalysis
         {
             _isBusy = busy;
             // A run happens in the background, so keep the normal pointer and leave history
-            // browsing usable instead of showing a wait cursor over the whole window —
+            // browsing usable instead of showing a wait cursor over the whole window -
             // except while a window enumeration is in progress: it set the Wait cursor,
             // and an analysis starting mid-refresh must not wipe it before the list
             // finishes (the refresh's own SetBusy restores the arrow when it ends).
@@ -4273,7 +4276,7 @@ namespace ChartAnalysis
             // the next capture forward to now.
             AnalyzeNowButton.IsEnabled = true;
             AnalyzeNowButton.ToolTip = autoOn
-                ? (_isBusy ? "Capture now — queued after the current analysis" : "Capture now")
+                ? (_isBusy ? "Capture now - queued after the current analysis" : "Capture now")
                 : manualStop ? "Stop analysis" : "Capture & Analyze";
             RefreshWindowsButton.IsEnabled = !lockInputs && !_isRefreshingWindows;
             TargetWindowCombo.IsEnabled = !lockInputs;
@@ -4299,7 +4302,7 @@ namespace ChartAnalysis
 
         /// <summary>
         /// Pressed look for toggle icon buttons (auto mode, newsfeed, menu): the glyph
-        /// never changes — an active button's whole face is highlighted (light gray
+        /// never changes - an active button's whole face is highlighted (light gray
         /// fill, white border, nudged down 1px) and pressing it again releases it.
         /// </summary>
         private static void SetToggleButtonPressed(Button button, bool pressed)
@@ -4370,7 +4373,7 @@ namespace ChartAnalysis
 
             if (!_autoTimer.IsEnabled)
             {
-                NextRunText.Text = "Next run: —";
+                NextRunText.Text = "Next run: -";
                 NextRunText.Foreground = CountdownIdleBrush;
                 return;
             }
@@ -4481,7 +4484,7 @@ namespace ChartAnalysis
             var backgroundCapture = _settings.CaptureMode == CaptureMode.PrintWindow;
             SetStatus(backgroundCapture
                 ? $"Capturing {target.Title} from its window buffer…"
-                : $"Capturing {target.Title} — waiting for it to finish painting…");
+                : $"Capturing {target.Title} - waiting for it to finish painting…");
 
             return await _captureService.CaptureAsync(
                 target,
@@ -4524,7 +4527,7 @@ namespace ChartAnalysis
             SwingTimeframeText.Text = "Reversal TF: 1H";
             TimeframeText.Text = "Working…";
             SwingHorizonText.Text = "Horizon…";
-            PriceText.Text = "Price: —";
+            PriceText.Text = "Price: -";
             SummaryText.Text = "Capturing the chart and waiting for the AI analysis…";
             RecommendationText.Text = string.Empty;
             NewsContextText.Text = "…";
@@ -4545,11 +4548,11 @@ namespace ChartAnalysis
         {
             RenderSignals(Array.Empty<string>(), null);
             TrendText.Text = "No analysis yet";
-            ReversalText.Text = "—";
+            ReversalText.Text = "-";
             SwingTimeframeText.Text = "Reversal TF: 1H";
-            TimeframeText.Text = "Chart TF: —";
-            SwingHorizonText.Text = "Horizon: —";
-            PriceText.Text = "Price: —";
+            TimeframeText.Text = "Chart TF: -";
+            SwingHorizonText.Text = "Horizon: -";
+            PriceText.Text = "Price: -";
             SummaryText.Text = "Capture a chart to begin.";
             RecommendationText.Text = string.Empty;
             NewsContextText.Text = string.Empty;
@@ -4581,14 +4584,14 @@ namespace ChartAnalysis
 
             ReversalText.Text = result.ReversalNormalized;
             TimeframeText.Text = string.IsNullOrWhiteSpace(result.Timeframe)
-                ? "Chart TF: —"
+                ? "Chart TF: -"
                 : $"Chart TF: {result.Timeframe}";
             SwingHorizonText.Text = string.IsNullOrWhiteSpace(result.SwingHorizon)
-                ? "Horizon: —"
+                ? "Horizon: -"
                 : $"Horizon: {result.SwingHorizon}";
             PriceText.Text = result.CurrentPrice.HasValue
                 ? $"Price: {result.CurrentPrice.Value:0.##}"
-                : "Price: —";
+                : "Price: -";
 
             if (!string.IsNullOrWhiteSpace(result.ReversalProbability))
             {
@@ -5207,7 +5210,7 @@ namespace ChartAnalysis
 
             var trimmed = value.Trim();
             return !trimmed.Equals("not readable", StringComparison.OrdinalIgnoreCase)
-                   && !trimmed.Equals("—", StringComparison.Ordinal);
+                   && !trimmed.Equals("-", StringComparison.Ordinal);
         }
 
         private static decimal? TryParsePrice(string? value)
@@ -5280,7 +5283,7 @@ namespace ChartAnalysis
             var extra = hits.Count > 1 ? $" (+{hits.Count - 1} more)" : string.Empty;
             SetStatus(
                 $"{best.Side} target at {best.Probability:0.#}% probability (alert {threshold}%+){extra}"
-                + " — ChartAnalysis highlighted in the taskbar.");
+                + " - ChartAnalysis highlighted in the taskbar.");
         }
 
         /// <summary>
@@ -5364,7 +5367,7 @@ namespace ChartAnalysis
             }
         }
 
-        private static string OrDash(string? value) => string.IsNullOrWhiteSpace(value) ? "—" : value.Trim();
+        private static string OrDash(string? value) => string.IsNullOrWhiteSpace(value) ? "-" : value.Trim();
 
         private static IEnumerable<string> WithPlaceholder(List<string> values, string placeholder)
         {
@@ -5375,7 +5378,7 @@ namespace ChartAnalysis
         /// Renders one history entry as the plain-text report used by Copy analysis and the
         /// TXT save option: the same fields the verdict and details cards show, laid out with
         /// section headers, ending on the standing not-financial-advice line. Static like the
-        /// other render helpers so it cannot touch UI state — the caller picks the entry.
+        /// other render helpers so it cannot touch UI state - the caller picks the entry.
         /// </summary>
         private static string BuildAnalysisReportText(AnalysisHistoryEntry entry)
         {
@@ -5407,7 +5410,7 @@ namespace ChartAnalysis
             {
                 reversal += $" ({result.ReversalProbability.Trim()})";
             }
-            AppendReportSection(builder, "REVERSAL SIGNAL", $"{reversal} — assessed on {reversalTf}");
+            AppendReportSection(builder, "REVERSAL SIGNAL", $"{reversal} - assessed on {reversalTf}");
 
             AppendReportSection(builder, "SIGNAL BIAS", OrDash(result.SignalBias));
             AppendReportList(builder, "OTHER POSSIBLE SIGNALS", result.PossibleSignals, "(none returned)");
@@ -5418,13 +5421,13 @@ namespace ChartAnalysis
                 .ToList();
             AppendReportSection(builder, "TIMEFRAMES",
                 visibleTimeframes.Count == 0
-                    ? $"Visible: — · Decision: {reversalTf}"
+                    ? $"Visible: - · Decision: {reversalTf}"
                     : $"Visible: {string.Join(", ", visibleTimeframes)} · Decision: {reversalTf}");
 
             AppendReportSection(builder, "CURRENT PRICE",
                 result.CurrentPrice.HasValue
                     ? result.CurrentPrice.Value.ToString("0.##", CultureInfo.InvariantCulture)
-                    : "—");
+                    : "-");
 
             AppendReportList(builder, "INDICATORS", result.Indicators, "(none identified)");
             AppendReportList(builder, "SUPPORT", result.SupportLevels, "(not visible)");
@@ -5443,7 +5446,7 @@ namespace ChartAnalysis
                 foreach (var scenario in scenarios)
                 {
                     var probability = Math.Clamp(scenario.Probability ?? 0m, 0m, 100m);
-                    builder.AppendLine($"  {NormalizePredictionLabel(scenario.Label)} — {probability:0.#}%");
+                    builder.AppendLine($"  {NormalizePredictionLabel(scenario.Label)} - {probability:0.#}%");
                     AppendReportTarget(builder, "Target 1", scenario.Target1, scenario.Target1Probability, scenario.Target1Reason);
                     AppendReportTarget(builder, "Target 2", scenario.Target2, scenario.Target2Probability, scenario.Target2Reason);
                 }
@@ -5505,13 +5508,13 @@ namespace ChartAnalysis
             var line = $"    {name}: {price}";
             if (probability.HasValue)
             {
-                line += $" — {probability.Value:0.#}% probability";
+                line += $" - {probability.Value:0.#}% probability";
             }
 
             var cleanReason = CleanTargetReason(reason);
             if (cleanReason.Length > 0)
             {
-                line += $" — {cleanReason}";
+                line += $" - {cleanReason}";
             }
 
             builder.AppendLine(line);

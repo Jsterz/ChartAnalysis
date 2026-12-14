@@ -43,10 +43,10 @@ public sealed class WindowInfo
             var name = IsTab
                 ? string.IsNullOrWhiteSpace(ProcessName)
                     ? $"Tab {TabIndex + 1}: {TabTitle}"
-                    : $"{ProcessName} — tab {TabIndex + 1}: {TabTitle}"
+                    : $"{ProcessName} - tab {TabIndex + 1}: {TabTitle}"
                 : string.IsNullOrWhiteSpace(ProcessName)
                     ? Title
-                    : $"{ProcessName} — {Title}";
+                    : $"{ProcessName} - {Title}";
 
             return name + (IsMinimized ? " (minimized)" : string.Empty);
         }
