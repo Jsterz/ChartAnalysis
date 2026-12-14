@@ -464,6 +464,11 @@
             </Setter>
         </Style>
 
+        <!-- Every other ScrollBar in this window (combo popups, text inputs, list inners)
+             gets the same unified overlay look. The App-level implicit style already does
+             this; stating it here as well keeps template-generated bars matched. -->
+        <Style TargetType="ScrollBar" BasedOn="{StaticResource OverlayScrollBarStyle}" />
+
         <Style x:Key="Badge" TargetType="Border">
             <Setter Property="CornerRadius" Value="12" />
             <Setter Property="Padding" Value="10,4" />
@@ -540,13 +545,10 @@
             <Setter Property="Foreground" Value="{StaticResource NewsfeedMutedBrush}" />
         </Style>
 
-        <!-- Thin overlay scrollbar shared by both newsfeed lists: the common pair lives in
-             App.xaml; this override only darkens the thumb and slims its inset. -->
-        <Style x:Key="NewsfeedScrollBarStyle" TargetType="ScrollBar"
-               BasedOn="{StaticResource OverlayScrollBarStyle}">
-            <Setter Property="Foreground" Value="#4A4A4A" />
-            <Setter Property="Padding" Value="1,0" />
-        </Style>
+        <!-- Scrollbars are unified in App.xaml (OverlayScrollBarStyle, applied implicitly
+             to every ScrollBar). The newsfeed lists reference that same style explicitly
+             in their own resources so their template-generated bars match the results
+             panel, the heavyweights list and the text viewers exactly. -->
 
         <!-- ListView rows in the drawer: the default template's selection trigger
              (system blue) would override a style trigger, so use a custom template. -->
@@ -986,9 +988,9 @@
                             <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center">
                                 <Button x:Name="NewsfeedImportantButton" Content="Important"
                                         Style="{StaticResource RefreshButton}" Width="96" Margin="0,0,8,0"
-                                        ToolTip="Show only important headlines and important economic calendar events"
+                                        ToolTip="Show only important headlines"
                                         Click="NewsfeedImportantButton_Click"
-                                        AutomationProperties.Name="Show only important news and calendar events" />
+                                        AutomationProperties.Name="Show only important headlines" />
                                 <Button x:Name="NewsfeedRefreshButton" Content="Refresh"
                                         Style="{StaticResource RefreshButton}" Margin="0"
                                         ToolTip="Refresh the economic calendar, news feed and heavyweights now"
@@ -1098,7 +1100,7 @@
                                                                                           SelectionMode="Single"
                                                                                           KeyDown="CalendarList_KeyDown">
                                                                                     <ListView.Resources>
-                                                                                        <Style TargetType="ScrollBar" BasedOn="{StaticResource NewsfeedScrollBarStyle}" />
+                                                                                        <Style TargetType="ScrollBar" BasedOn="{StaticResource OverlayScrollBarStyle}" />
                                                                                     </ListView.Resources>
                                                                                     <ListView.ItemTemplate>
                                                                                         <DataTemplate>
@@ -1108,10 +1110,6 @@
                                                                                                                                                                                                                 <Setter Property="Background" Value="Transparent" />
                                                                                                         <Setter Property="BorderBrush" Value="Transparent" />
                                                                                                         <Style.Triggers>
-                                                                                                            <DataTrigger Binding="{Binding IsImportant}" Value="True">
-                                                                                                                <Setter Property="BorderBrush" Value="{StaticResource NewsfeedLightBrush}" />
-                                                                                                                <Setter Property="Background" Value="{StaticResource ControlBorderBrush}" />
-                                                                                                            </DataTrigger>
                                                                                                             <DataTrigger Binding="{Binding IsNext}" Value="True">
                                                                                                                 <Setter Property="BorderBrush" Value="{StaticResource NewsAlertBrush}" />
                                                                                                                 <Setter Property="Background" Value="#2A1518" />
@@ -1322,7 +1320,7 @@
                                                                                           SelectionMode="Single"
                                                                                           KeyDown="NewsList_KeyDown">
                                                                                     <ListView.Resources>
-                                                                                        <Style TargetType="ScrollBar" BasedOn="{StaticResource NewsfeedScrollBarStyle}" />
+                                                                                        <Style TargetType="ScrollBar" BasedOn="{StaticResource OverlayScrollBarStyle}" />
                                                                                     </ListView.Resources>
                                                                                     <ListView.ItemTemplate>
                                                                                         <DataTemplate>
@@ -1508,6 +1506,9 @@
                                                                           ScrollViewer.HorizontalScrollBarVisibility="Disabled"
                                                                           ScrollViewer.CanContentScroll="True"
                                                                           VirtualizingPanel.VirtualizationMode="Recycling">
+                                                                    <ListBox.Resources>
+                                                                        <Style TargetType="ScrollBar" BasedOn="{StaticResource OverlayScrollBarStyle}" />
+                                                                    </ListBox.Resources>
                                                                     <ListBox.ItemContainerStyle>
                                                                         <Style TargetType="ListBoxItem">
                                                                             <Setter Property="FocusVisualStyle" Value="{x:Null}" />

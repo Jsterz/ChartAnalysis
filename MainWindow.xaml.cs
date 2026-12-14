@@ -1517,18 +1517,19 @@ namespace ChartAnalysis
         }
 
         /// <summary>
-        /// The newsfeed header Important button toggles a filter over both lists:
+        /// The newsfeed header Important button toggles a filter over the headlines:
         /// while pressed, only important headlines (<see cref="NewsItem.IsImportant"/>)
-        /// and important calendar events (<see cref="CalendarItem.IsImportant"/>) are
-        /// shown. Heavyweights are not filtered.
+        /// are shown. The economic calendar always shows only important G20-country
+        /// events (<see cref="CalendarItem.IsImportantG20"/>), so the toggle does not
+        /// affect it. Heavyweights are not filtered.
         /// </summary>
         private void NewsfeedImportantButton_Click(object sender, RoutedEventArgs e)
         {
             _newsfeedImportantOnly = !_newsfeedImportantOnly;
             SetToggleButtonPressed(NewsfeedImportantButton, pressed: _newsfeedImportantOnly);
             NewsfeedImportantButton.ToolTip = _newsfeedImportantOnly
-                ? "Showing only important headlines and important economic calendar events - click again to show all"
-                : "Show only important headlines and important economic calendar events";
+                ? "Showing only important headlines - click again to show all"
+                : "Show only important headlines";
 
             ApplyNewsfeedImportantFilter();
 
@@ -1543,11 +1544,11 @@ namespace ChartAnalysis
         }
 
         /// <summary>
-        /// Applies the Important toggle to the news/calendar collection views. The
-        /// views filter the master <see cref="_news"/>/<see cref="_calendar"/>
-        /// collections in place, so periodic refreshes keep respecting the toggle;
-        /// use the lists' live <c>Items</c> collections for anything that needs
-        /// view indices (scrolling, first-visible row).
+        /// Applies the Important toggle to the news collection view. The calendar view
+        /// always filters to important G20-country events. The views filter the master
+        /// <see cref="_news"/>/<see cref="_calendar"/> collections in place, so periodic
+        /// refreshes keep respecting the filters; use the lists' live <c>Items</c>
+        /// collections for anything that needs view indices (scrolling, first-visible row).
         /// </summary>
         private void ApplyNewsfeedImportantFilter()
         {
@@ -1557,8 +1558,8 @@ namespace ChartAnalysis
             newsView.Refresh();
 
             var calendarView = CollectionViewSource.GetDefaultView(_calendar);
-            calendarView.Filter = item => !_newsfeedImportantOnly
-                || item is CalendarItem calendarItem && calendarItem.IsImportant;
+            calendarView.Filter = item => item is CalendarItem calendarItem
+                && calendarItem.IsImportantG20;
             calendarView.Refresh();
 
             UpdateNewsfeedCounts();
@@ -2010,8 +2011,10 @@ namespace ChartAnalysis
                 NewsfeedMerge.MergeNews(_news, newsResult.Items);
                 NewsfeedMerge.MergeCalendar(_calendar, calendarResult.Items);
 
-                _nextCalendarEvent = _calendar.FirstOrDefault(item => item.IsNext)
-                                     ?? _calendar.FirstOrDefault(item => item.Scheduled > DateTimeOffset.Now);
+                // The next-event banner/status follow the displayed (important G20)
+                // list, so they never name an event the calendar does not show.
+                _nextCalendarEvent = CalendarList.Items.Cast<CalendarItem>().FirstOrDefault(item => item.IsNext)
+                                     ?? CalendarList.Items.Cast<CalendarItem>().FirstOrDefault(item => item.Scheduled > DateTimeOffset.Now);
 
                 UpdateNewsfeedCounts();
                 UpdateNewsfeedComingUp();
@@ -2221,9 +2224,7 @@ namespace ChartAnalysis
             NewsCountPillText.Text = _newsfeedImportantOnly
                 ? $"{displayedNewsCount} of {_news.Count} headlines"
                 : $"{_news.Count} headlines";
-            CalendarCountPillText.Text = _newsfeedImportantOnly
-                ? $"{displayedCalendarCount} of {_calendar.Count} events"
-                : $"{_calendar.Count} events";
+            CalendarCountPillText.Text = $"{displayedCalendarCount} events";
 
             NewsEmptyText.Visibility = displayedNewsCount == 0 ? Visibility.Visible : Visibility.Collapsed;
             if (displayedNewsCount == 0)
@@ -2238,7 +2239,7 @@ namespace ChartAnalysis
             {
                 CalendarEmptyText.Text = _calendar.Count == 0
                     ? "No events scheduled from yesterday through Sunday."
-                    : "No important events scheduled from yesterday through Sunday.";
+                    : "No important G20 events scheduled from yesterday through Sunday.";
             }
         }
 

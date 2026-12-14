@@ -127,12 +127,12 @@ Newspaper icon (top right) slides the results out and the newsfeed in; click aga
 
 **The three columns**
 
-- 🗓️ **Economic calendar** - previous day → Sunday this week (FXEmpire/MQL5). **COMING UP** countdown banner; click an event to expand actual/expected/prior. Opens on the most recent past event (next upcoming right below) and auto-jumps as events pass. Once an actual is reported it shows **green** when it beats the expected value and **red** when it falls short (neutral when equal or unparseable).
+- 🗓️ **Economic calendar** - previous day → Sunday this week (FXEmpire/MQL5), showing only important events from G20 countries (High impact, or a major release such as CPI/rate decisions/GDP/payrolls when only an unknown impact is supplied); rows are not highlighted since everything shown is important. **COMING UP** countdown banner; click an event to expand actual/expected/prior. Opens on the most recent past shown event (next upcoming right below) and auto-jumps as events pass. Once an actual is reported it shows **green** when it beats the expected value and **red** when it falls short (neutral when equal or unparseable).
 - 📰 **News Feed** - merged RSS (CNBC, MarketWatch, NYT Business, Al Jazeera), last 24 h. Click a headline to expand + open the article.
 - 🏆 **Index heavyweights** - see next section.
 
 - **Refresh** reloads all three columns and resets scroll (news/heavyweights to top, calendar to next event).
-- **Important** toggle filters news + calendar to important items only (highlighted light grey while pressed).
+- **Important** toggle filters the headlines to important items only (highlighted light grey while pressed). The calendar is always important-G20 only, so the toggle does not affect it.
 - While open, the main status bar shows newsfeed status (updated time · headline/event counts · next event · interval) instead of app status.
 - **One shared interval** - `Refresh interval` in Settings → General (default 60 s; `0` = off; otherwise ≥ 10 s) drives auto-mode captures, heavyweight quotes, news and calendar, and applies immediately. Persisted to `%AppData%\Newsfeed\settings.json` (the same file the standalone Newsfeed app used). The General card also holds minimise/close-to-tray and Windows autostart.
 - Tray icon: right-click → Open ChartAnalysis / Capture & Analyze / Exit. Minimising hides to tray by default.

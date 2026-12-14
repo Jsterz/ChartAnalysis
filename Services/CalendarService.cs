@@ -273,7 +273,8 @@ public static class CalendarService {
     IsFirstOfDay = item.IsFirstOfDay,
   };
 
-  /// <summary>Keep events in the previous-day-to-Sunday window, sort chronologically, flag the next upcoming one.
+  /// <summary>Keep events in the previous-day-to-Sunday window, sort chronologically, flag the next
+  /// upcoming shown (important G20) event and the first shown event of each local day.
   /// Writes the IsNext/IsFirstOfDay flags, so it must only ever receive service-owned clones -
   /// never the caller's data-bound instances - because it runs on a background thread.</summary>
   private static List<CalendarItem> InWindow (List<CalendarItem> items, DateTimeOffset now) {
@@ -290,11 +291,15 @@ public static class CalendarService {
     // Flag the first event of each local day (midnight-crossing date separator).
     DateTime? currentDate = null;
     foreach (var item in window) {
+      if (!item.IsImportantG20) {
+        item.IsFirstOfDay = false;
+        continue;
+      }
       var date = item.Scheduled.Date;
       item.IsFirstOfDay = date != currentDate;
       currentDate = date;
     }
-    var next = window.FirstOrDefault (item => item.Scheduled > now);
+    var next = window.FirstOrDefault (item => item.Scheduled > now && item.IsImportantG20);
     if (next is not null) {
       next.IsNext = true;
     }

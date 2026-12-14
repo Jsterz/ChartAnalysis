@@ -154,11 +154,14 @@
             </Setter>
         </Style>
 
-        <!-- ===== Slim overlay scrollbar shared by the results panel and the newsfeed lists.
+        <!-- ===== Slim overlay scrollbar shared by every scrollable surface in the app.
              The scrollbar floats on top of the content instead of reserving width, so
              showing it never changes the card widths or shifts the right edge of the
              blocks. The thumb colour and inset travel on the ScrollBar's Foreground and
-             Padding so per-site styles (BasedOn) can vary them with plain setters. -->
+             Padding so per-site styles (BasedOn) can vary them with plain setters.
+             The implicit ScrollBar style below applies this look to every otherwise
+             unstyled bar (list inners, text viewers, combo popups), so all scrollbars
+             in the app render the same: transparent track, #555 thumb, 10px wide. -->
         <Style x:Key="OverlayThumbStyle" TargetType="Thumb">
             <Setter Property="FocusVisualStyle" Value="{x:Null}" />
             <Setter Property="Template">
@@ -195,9 +198,22 @@
                                 </Track.IncreaseRepeatButton>
                             </Track>
                         </Grid>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="Orientation" Value="Horizontal">
+                                <Setter TargetName="PART_Track" Property="IsDirectionReversed" Value="False" />
+                            </Trigger>
+                        </ControlTemplate.Triggers>
                     </ControlTemplate>
                 </Setter.Value>
             </Setter>
+            <Style.Triggers>
+                <Trigger Property="Orientation" Value="Horizontal">
+                    <Setter Property="Width" Value="Auto" />
+                    <Setter Property="Height" Value="10" />
+                </Trigger>
+            </Style.Triggers>
         </Style>
+
+        <Style TargetType="ScrollBar" BasedOn="{StaticResource OverlayScrollBarStyle}" />
     </Application.Resources>
 </Application>

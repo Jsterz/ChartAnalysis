@@ -10,6 +10,11 @@
     <Window.Resources>
         <!-- Default TextBlock and Button looks come from App.xaml. -->
 
+        <!-- Same slim dark scrollbar as everywhere else in the app (the implicit App-level
+             style also applies; this keeps the text viewers matching even if it does not
+             reach their template-generated bars). -->
+        <Style TargetType="ScrollBar" BasedOn="{StaticResource OverlayScrollBarStyle}" />
+
         <!-- Read-only, selectable text viewer used by both sections. -->
         <Style x:Key="ViewerTextBox" TargetType="TextBox">
             <Setter Property="Background" Value="Transparent" />

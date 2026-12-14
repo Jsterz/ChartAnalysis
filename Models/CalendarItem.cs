@@ -119,7 +119,7 @@ public sealed class CalendarItem : INotifyPropertyChanged {
     set => SetField (ref _isPast, value, nameof (IsPast));
   }
 
-  /// <summary>Set by the calendar service for the next upcoming event.</summary>
+  /// <summary>Set by the calendar service for the next upcoming shown (important G20) event.</summary>
   public bool IsNext {
     get => _isNext;
     set => SetField (ref _isNext, value, nameof (IsNext));
@@ -157,7 +157,7 @@ public sealed class CalendarItem : INotifyPropertyChanged {
 
   /// <summary>
   /// True for important events: FXEmpire "High" impact, or an unknown-impact
-  /// (MQL5-only) event whose title is a major release. The row is highlighted.
+  /// (MQL5-only) event whose title is a major release.
   /// </summary>
   public bool IsImportant => _isImportant ??= ComputeIsImportant ();
 
@@ -165,6 +165,35 @@ public sealed class CalendarItem : INotifyPropertyChanged {
     string.Equals (Impact, "High", StringComparison.OrdinalIgnoreCase)
     || (string.Equals (Impact, "Unknown", StringComparison.OrdinalIgnoreCase)
         && ImportantTitlePattern.IsMatch (Title));
+
+  // G20 member countries (plus the EU as Euro Zone/EUR), keyed both by display country
+  // name (FXEmpire, e.g. "UNITED STATES", "EURO ZONE") and by currency code (MQL5,
+  // e.g. "USD", "EUR", "JPY"). Keys are stored normalized, see NormalizeCountry.
+  private static readonly HashSet<string> G20CountryKeys = new (StringComparer.Ordinal) {
+    "UNITED STATES", "USA", "US", "UNITED KINGDOM", "UK", "BRITAIN", "GREAT BRITAIN",
+    "EURO ZONE", "EUROZONE", "EUROPEAN UNION", "EU",
+    "JAPAN", "GERMANY", "FRANCE", "ITALY", "CANADA", "MEXICO", "BRAZIL", "ARGENTINA",
+    "CHINA", "INDIA", "INDONESIA", "SOUTH KOREA", "KOREA SOUTH", "SAUDI ARABIA",
+    "SOUTH AFRICA", "AUSTRALIA", "RUSSIA", "RUSSIAN FEDERATION", "TURKEY", "TURKIYE",
+    "USD", "EUR", "GBP", "JPY", "CAD", "MXN", "BRL", "CNY", "INR", "KRW", "IDR",
+    "SAR", "TRY", "ZAR", "AUD",
+  };
+
+  /// <summary>True when the event's country is a G20 member (or the Euro Zone).</summary>
+  public bool IsG20Country => G20CountryKeys.Contains (NormalizeCountry (CountryDisplay));
+
+  /// <summary>
+  /// True for the events the calendar shows: important G20-country events. The calendar
+  /// lists only these by default, so shown rows are not highlighted as important.
+  /// </summary>
+  public bool IsImportantG20 => IsG20Country && IsImportant;
+
+  private static string NormalizeCountry (string? value) {
+    if (string.IsNullOrWhiteSpace (value)) return "";
+    var upper = value.Trim ().ToUpperInvariant ().Replace (".", "")
+      .Replace ('-', ' ').Replace ('_', ' ');
+    return string.Join (" ", upper.Split ((char[]?)null, StringSplitOptions.RemoveEmptyEntries));
+  }
 
   /// <summary>Whether the full-info detail area under this event is shown.</summary>
   public bool IsExpanded {
