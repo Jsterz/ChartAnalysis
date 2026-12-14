@@ -55,24 +55,6 @@
 
 ## Usage
 
-### The main screen
-
-```
-┌──────────────────────────────┬──────────────────────────────┐
-│  Captured images             │  AI verdict                  │
-│  (chart screenshot)          │  [trend] [reversal] [TF …]   │
-│                              │  summary text                │
-├──────────────────────────────┴──────────────────────────────┤
-│  Analysis details                                            │
-│  Evidence · Indicators & levels · Prediction · News/rec.     │
-└──────────────────────────────────────────────────────────────┘
-```
-
-- Wide window: **Captured images** and **AI verdict** sit side by side; narrow/portrait: verdict stacks below.
-- 12 px gaps throughout; scrollbars overlay the content (never shift card widths).
-- Click a captured image → full-screen preview (copy to clipboard / save PNG; Esc or click background to close).
-- All settings live in the far-right `☰` **Settings** menu (General → Capture & Analyze → News → Options → AI), a wide two-column panel opening left.
-
 ### Capture & Analyze 📷
 
 |  |  |
@@ -115,15 +97,6 @@
 ### Newsfeed 📰
 
 Newspaper icon (top right) slides the results out and the newsfeed in; click again to slide back.
-
-**Layout adapts to width** (splitters draggable at every level):
-
-| Width | Order |
-|---|---|
-| Full | Economic calendar \| News Feed \| Heavyweights |
-| Medium | Heavyweights \| Calendar \| News Feed |
-| Narrow | Heavyweights stacked over Calendar, beside full-height News Feed |
-| Smallest | One sector per row (each list scrolls inside its row) |
 
 **The three columns**
 
