@@ -1,0 +1,96 @@
+﻿<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net10.0-windows</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <UseWPF>true</UseWPF>
+    <ApplicationIcon>Assets\icon.ico</ApplicationIcon>
+
+    <!-- Match the Lottery layout: normal build output goes into bin\<Configuration>\<TargetFramework>,
+         while the published single-file EXE is placed directly in bin\<Configuration>. -->
+    <AppendTargetFrameworkToOutputPath>true</AppendTargetFrameworkToOutputPath>
+    <AppendRuntimeIdentifierToOutputPath>false</AppendRuntimeIdentifierToOutputPath>
+
+    <BinDir>$(MSBuildProjectDirectory)\bin\</BinDir>
+    <ConfigOutDir>$(BinDir)$(Configuration)\</ConfigOutDir>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <!-- The test runner lives in a subfolder; keep its sources and generated
+         obj files out of this project's default globs. -->
+    <Compile Remove="ChartAnalysis.Tests\**\*.cs" />
+    <None Remove="ChartAnalysis.Tests\**\*" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- Header/drawer artwork: the ChartAnalysis app icon and the merged Newsfeed icon. -->
+    <Resource Include="Assets\icon.png" />
+    <Resource Include="Assets\NewsIcon.png" />
+    <Resource Include="Assets\NewsIconWhite.png" />
+    <!-- Tray NotifyIcon only (Services/NewsfeedTrayIconService.cs). Referenced
+         directly instead of <UseWindowsForms> so System.Windows.Forms does
+         not leak into the global usings and clash with the WPF types. -->
+    <FrameworkReference Include="Microsoft.WindowsDesktop.App.WindowsForms" />
+  </ItemGroup>
+
+  <!-- Release builds publish a single self-contained EXE directly into bin\<Configuration>.
+       Debug builds stay framework-dependent with symbols and PDBs so the debugger keeps line
+       numbers, and a normal Debug build never republishes, kills or relaunches the app.
+       To produce the single-file EXE from any configuration, publish explicitly, e.g.
+       'dotnet publish -c Release' (any PropertyGroup override still applies). -->
+  <PropertyGroup Condition="'$(Configuration)' == 'Release'">
+    <RuntimeIdentifier>win-x64</RuntimeIdentifier>
+    <SelfContained>true</SelfContained>
+    <PublishSingleFile>true</PublishSingleFile>
+    <IncludeNativeLibrariesForSelfExtract>true</IncludeNativeLibrariesForSelfExtract>
+    <EnableCompressionInSingleFile>true</EnableCompressionInSingleFile>
+    <!-- Release builds do not launch the finished exe (see README); set to
+         true locally if you want the old auto-run behaviour. -->
+    <AutoRunReleaseExe Condition="'$(AutoRunReleaseExe)' == ''">false</AutoRunReleaseExe>
+    <DebugType>none</DebugType>
+    <DebugSymbols>false</DebugSymbols>
+
+    <SingleExeOutputDir>$(ConfigOutDir)</SingleExeOutputDir>
+    <PublishDir>$(SingleExeOutputDir)</PublishDir>
+  </PropertyGroup>
+
+  <!-- Close an instance launched by an earlier build so the EXE can be overwritten. -->
+  <Target Name="StopRunningExeBeforePublish"
+          BeforeTargets="PublishSingleExeAfterBuild"
+          Condition="'$(Configuration)' == 'Release' and '$(BuildingSingleExe)' != 'true' and '$(DesignTimeBuild)' != 'true'">
+    <Exec Command="taskkill /IM ChartAnalysis.exe /F >nul 2>&amp;1" IgnoreExitCode="true" />
+  </Target>
+
+  <Target Name="PublishSingleExeAfterBuild"
+          AfterTargets="Build"
+          Condition="'$(Configuration)' == 'Release' and '$(BuildingSingleExe)' != 'true' and '$(DesignTimeBuild)' != 'true'">
+    <Message Text="Publishing single-file EXE to $(SingleExeOutputDir)" Importance="high" />
+    <MSBuild Projects="$(MSBuildProjectFullPath)"
+             Targets="Publish"
+             Properties="Configuration=$(Configuration);RuntimeIdentifier=win-x64;AppendTargetFrameworkToOutputPath=true;AppendRuntimeIdentifierToOutputPath=false;SelfContained=true;PublishSingleFile=true;IncludeNativeLibrariesForSelfExtract=true;EnableCompressionInSingleFile=true;DebugType=none;DebugSymbols=false;PublishDir=$(SingleExeOutputDir);BuildingSingleExe=true" />
+
+    <!-- Builds leave all created files in place; nothing is deleted here. -->
+  </Target>
+
+  <!-- Release only: after a successful build and publish, launch the single-file EXE
+       only when AutoRunReleaseExe is true. This is OFF by default: a successful Release
+       build never launches the app. Start-Process returns immediately so Visual Studio
+       does not wait for the app to close. -->
+  <Target Name="RunReleaseExeAfterBuild"
+          AfterTargets="PublishSingleExeAfterBuild"
+          Condition="'$(Configuration)' == 'Release' and '$(BuildingSingleExe)' != 'true' and '$(DesignTimeBuild)' != 'true' and '$(AutoRunReleaseExe)' == 'true' and Exists('$(SingleExeOutputDir)ChartAnalysis.exe')">
+    <Message Text="Launching $(SingleExeOutputDir)ChartAnalysis.exe" Importance="high" />
+    <Exec Command="powershell.exe -NoProfile -Command &quot;Start-Process -FilePath '$(SingleExeOutputDir)ChartAnalysis.exe'&quot;" />
+  </Target>
+
+  <!-- Clean empties bin\Debug and bin\Release but keeps those folders. -->
+  <Target Name="CleanBinOutput" AfterTargets="Clean">
+    <Exec Command="powershell.exe -NoProfile -Command &quot;Get-ChildItem -LiteralPath '$(BinDir)Debug' -Force -ErrorAction SilentlyContinue | Remove-Item -Recurse -Force; Get-ChildItem -LiteralPath '$(BinDir)Release' -Force -ErrorAction SilentlyContinue | Remove-Item -Recurse -Force&quot;"
+          ContinueOnError="true" />
+    <RemoveDir Directories="$(MSBuildProjectDirectory)\obj\Debug\$(TargetFramework)\win-x64\publish;$(MSBuildProjectDirectory)\obj\Release\$(TargetFramework)\win-x64\publish"
+               ContinueOnError="true" />
+  </Target>
+
+</Project>

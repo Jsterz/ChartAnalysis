@@ -1,0 +1,54 @@
+namespace ChartAnalysis.Models;
+
+/// <summary>
+/// One continuous trading session, expressed in the exchange's local time.
+/// </summary>
+public readonly record struct MarketSession(TimeSpan Open, TimeSpan Close)
+{
+    public bool Contains(TimeSpan time) => time >= Open && time < Close;
+}
+
+/// <summary>
+/// A market index the app can capture and analyze, together with its heavyweight
+/// constituents and cash-market trading schedule.
+/// </summary>
+public sealed class MarketIndex
+{
+    public string Id { get; init; } = string.Empty;
+    public string Name { get; init; } = string.Empty;
+    public string ShortName { get; init; } = string.Empty;
+
+    /// <summary>Text used to auto-select a browser window or tab showing this index.</summary>
+    public string WindowKeyword { get; init; } = string.Empty;
+
+    public string MarketName { get; init; } = string.Empty;
+    public string TimeZoneId { get; init; } = "UTC";
+    public string TimeZoneAbbreviation { get; init; } = "UTC";
+    public IReadOnlyList<MarketSession> Sessions { get; init; } = Array.Empty<MarketSession>();
+
+    /// <summary>Heavyweights sorted highest index weight first, with ranks already assigned.</summary>
+    public IReadOnlyList<IndexConstituent> Heavyweights { get; init; } = Array.Empty<IndexConstituent>();
+
+    public bool HasQuoteData => Heavyweights.Any(
+        constituent => !string.IsNullOrWhiteSpace(constituent.QuoteSymbol));
+
+    public string DisplayName => string.Equals(Name, ShortName, StringComparison.OrdinalIgnoreCase)
+        ? Name
+        : $"{Name} ({ShortName})";
+
+    public string SessionDescription
+    {
+        get
+        {
+            if (Sessions.Count == 0) return TimeZoneAbbreviation;
+
+            var sessions = string.Join(
+                " / ",
+                Sessions.Select(session => $"{FormatTime(session.Open)}–{FormatTime(session.Close)}"));
+            return $"{sessions} {TimeZoneAbbreviation}";
+        }
+    }
+
+    private static string FormatTime(TimeSpan time) =>
+        $"{time.Hours:00}:{time.Minutes:00}";
+}

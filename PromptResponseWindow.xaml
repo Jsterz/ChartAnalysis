@@ -1,0 +1,95 @@
+<Window x:Class="ChartAnalysis.PromptResponseWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="AI request &amp; response"
+        Width="900" Height="600" MinWidth="560" MinHeight="360"
+        WindowStartupLocation="CenterOwner"
+        Icon="/ChartAnalysis;component/Assets/icon.png"
+        Background="{StaticResource BlackBrush}"
+        PreviewKeyDown="PromptResponseWindow_PreviewKeyDown">
+    <Window.Resources>
+        <!-- Default TextBlock and Button looks come from App.xaml. -->
+
+        <!-- Read-only, selectable text viewer used by both sections. -->
+        <Style x:Key="ViewerTextBox" TargetType="TextBox">
+            <Setter Property="Background" Value="Transparent" />
+            <Setter Property="Foreground" Value="{StaticResource LightTextBrush}" />
+            <Setter Property="BorderThickness" Value="0" />
+            <Setter Property="IsReadOnly" Value="True" />
+            <Setter Property="IsReadOnlyCaretVisible" Value="True" />
+            <Setter Property="FontFamily" Value="Consolas" />
+            <Setter Property="FontSize" Value="12" />
+            <Setter Property="Padding" Value="10,8" />
+            <Setter Property="Margin" Value="0" />
+            <Setter Property="CaretBrush" Value="{StaticResource LightTextBrush}" />
+            <Setter Property="SelectionBrush" Value="{StaticResource MidGreyBrush}" />
+            <Setter Property="TextWrapping" Value="Wrap" />
+            <Setter Property="VerticalScrollBarVisibility" Value="Auto" />
+            <Setter Property="HorizontalScrollBarVisibility" Value="Disabled" />
+            <Setter Property="VerticalContentAlignment" Value="Top" />
+        </Style>
+    </Window.Resources>
+
+    <Grid Margin="16">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="*" />
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="*" />
+        </Grid.RowDefinitions>
+
+        <!-- Section 1: the full prompt that was sent to the AI. -->
+        <Grid Grid.Row="0">
+            <Grid.RowDefinitions>
+                <RowDefinition Height="Auto" />
+                <RowDefinition Height="*" />
+            </Grid.RowDefinitions>
+            <DockPanel Grid.Row="0" Margin="0,0,0,8">
+                <Button x:Name="CopyPromptButton" DockPanel.Dock="Right"
+                        Content="Copy" VerticalAlignment="Center"
+                        Click="CopyPromptButton_Click"
+                        AutomationProperties.Name="Copy the full input prompt" />
+                <Button x:Name="CopyChartButton" DockPanel.Dock="Right"
+                        Content="Copy chart" VerticalAlignment="Center" Margin="0,0,6,0"
+                        Click="CopyChartButton_Click"
+                        ToolTip="Copy the chart screenshot used in this prompt."
+                        AutomationProperties.Name="Copy the chart screenshot" />
+                <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                    <TextBlock Text="Input prompt" FontSize="13" FontWeight="SemiBold" Foreground="{StaticResource WhiteBrush}" />
+                    <TextBlock Text="(exactly what was sent to the AI)" FontSize="11" Foreground="{StaticResource MutedTextBrush}"
+                               Margin="8,1,0,0" VerticalAlignment="Center" />
+                </StackPanel>
+            </DockPanel>
+            <Border Grid.Row="1" Background="{StaticResource CardBackgroundBrush}" BorderBrush="{StaticResource CardBorderBrush}"
+                    BorderThickness="1" CornerRadius="8">
+                <TextBox x:Name="PromptBox" Style="{StaticResource ViewerTextBox}" />
+            </Border>
+        </Grid>
+
+        <GridSplitter Grid.Row="1" Height="10" HorizontalAlignment="Stretch"
+                      Background="Transparent" VerticalAlignment="Stretch"
+                      ResizeBehavior="PreviousAndNext" ResizeDirection="Rows" />
+
+        <!-- Section 2: the untouched response body returned by the API. -->
+        <Grid Grid.Row="2">
+            <Grid.RowDefinitions>
+                <RowDefinition Height="Auto" />
+                <RowDefinition Height="*" />
+            </Grid.RowDefinitions>
+            <DockPanel Grid.Row="0" Margin="0,0,0,8">
+                <Button x:Name="CopyResponseButton" DockPanel.Dock="Right"
+                        Content="Copy" VerticalAlignment="Center"
+                        Click="CopyResponseButton_Click"
+                        AutomationProperties.Name="Copy the raw API response" />
+                <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                    <TextBlock Text="API response" FontSize="13" FontWeight="SemiBold" Foreground="{StaticResource WhiteBrush}" />
+                    <TextBlock Text="(formatted for readability)" FontSize="11" Foreground="{StaticResource MutedTextBrush}"
+                               Margin="8,1,0,0" VerticalAlignment="Center" />
+                </StackPanel>
+            </DockPanel>
+            <Border Grid.Row="1" Background="{StaticResource CardBackgroundBrush}" BorderBrush="{StaticResource CardBorderBrush}"
+                    BorderThickness="1" CornerRadius="8">
+                <TextBox x:Name="ResponseBox" Style="{StaticResource ViewerTextBox}" />
+            </Border>
+        </Grid>
+    </Grid>
+</Window>

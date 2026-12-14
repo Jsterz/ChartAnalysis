@@ -1,0 +1,227 @@
+using System.ComponentModel;
+using System.Globalization;
+using System.Text.RegularExpressions;
+
+namespace ChartAnalysis.Models;
+
+/// <summary>
+/// One economic-calendar event (time, country, impact, actual/expected/prior).
+/// Clicking expands it to show the full details.
+/// </summary>
+public sealed class CalendarItem : INotifyPropertyChanged {
+  private string _title = "";
+  private string _countryDisplay = "";
+  private string _impact = "Low";
+  private DateTimeOffset _scheduled;
+  private string _actual = "";
+  private string _forecast = "";
+  private string _previous = "";
+  private string _revised = "";
+  private bool _allDay;
+  private bool _isPast;
+  private bool _isNext;
+  private bool _isFirstOfDay;
+  private bool _isExpanded;
+
+  // Cached per (Title, Impact); see NewsItem.IsImportant.
+  private bool? _isImportant;
+
+  public event PropertyChangedEventHandler? PropertyChanged;
+
+  public string Title {
+    get => _title;
+    set {
+      if (!SetField (ref _title, value, nameof (Title))) return;
+      _isImportant = null;
+      Raise (nameof (IsImportant));
+    }
+  }
+
+  public string CountryDisplay {
+    get => _countryDisplay;
+    set => SetField (ref _countryDisplay, value, nameof (CountryDisplay));
+  }
+
+  public string Impact {
+    get => _impact;
+    set {
+      if (!SetField (ref _impact, value, nameof (Impact))) return;
+      _isImportant = null;
+      Raise (nameof (IsImportant));
+    }
+  }
+
+  public DateTimeOffset Scheduled {
+    get => _scheduled;
+    set {
+      if (!SetField (ref _scheduled, value, nameof (Scheduled))) return;
+      Raise (nameof (DateHeaderText));
+      Raise (nameof (TimeText));
+      Raise (nameof (DateText));
+      Raise (nameof (ScheduledFullText));
+      Raise (nameof (DetailTimingText));
+    }
+  }
+
+  public string Actual {
+    get => _actual;
+    set {
+      if (!SetField (ref _actual, value, nameof (Actual))) return;
+      Raise (nameof (ActualDisplay));
+    }
+  }
+
+  public string Forecast {
+    get => _forecast;
+    set {
+      if (!SetField (ref _forecast, value, nameof (Forecast))) return;
+      Raise (nameof (ExpectedDisplay));
+    }
+  }
+
+  public string Previous {
+    get => _previous;
+    set {
+      if (!SetField (ref _previous, value, nameof (Previous))) return;
+      Raise (nameof (PriorDisplay));
+    }
+  }
+
+  public string Revised {
+    get => _revised;
+    set {
+      if (!SetField (ref _revised, value, nameof (Revised))) return;
+      Raise (nameof (HasRevised));
+    }
+  }
+
+  public bool AllDay {
+    get => _allDay;
+    set {
+      if (!SetField (ref _allDay, value, nameof (AllDay))) return;
+      Raise (nameof (TimeText));
+      Raise (nameof (ScheduledFullText));
+      Raise (nameof (DetailTimingText));
+    }
+  }
+
+  public bool IsPast {
+    get => _isPast;
+    set => SetField (ref _isPast, value, nameof (IsPast));
+  }
+
+  /// <summary>Set by the calendar service for the next upcoming event.</summary>
+  public bool IsNext {
+    get => _isNext;
+    set => SetField (ref _isNext, value, nameof (IsNext));
+  }
+
+  /// <summary>True for the first event of its local day (shows the date separator). Set by the service.</summary>
+  public bool IsFirstOfDay {
+    get => _isFirstOfDay;
+    set {
+      if (!SetField (ref _isFirstOfDay, value, nameof (IsFirstOfDay))) return;
+      Raise (nameof (DateHeaderText));
+    }
+  }
+
+  /// <summary>Date separator label, e.g. "Wednesday, 10 December 2026 · Today".</summary>
+  public string DateHeaderText {
+    get {
+      var today = DateTimeOffset.Now.Date;
+      var suffix = Scheduled.Date == today ? " · Today"
+        : Scheduled.Date == today.AddDays (-1) ? " · Yesterday"
+        : Scheduled.Date == today.AddDays (1) ? " · Tomorrow"
+        : "";
+      return $"{Scheduled.ToString ("dddd, d MMMM yyyy", CultureInfo.InvariantCulture)}{suffix}";
+    }
+  }
+
+  public bool HasRevised => !string.IsNullOrWhiteSpace (Revised);
+
+  // Major-release terms used only when the source provides no impact level
+  // (MQL5-only events arrive as "Unknown"): rate decisions, FOMC/central-bank
+  // events, inflation (CPI/PCE), jobs data, GDP and retail sales.
+  private static readonly Regex ImportantTitlePattern = new (
+    @"\b(rate decision|interest rate decision|monetary policy|fomc|federal reserve|central bank|ecb|bank of england|bank of japan|boe|boj|cpi|inflation|pce|nonfarm|payrolls|unemployment|jobless claims|gdp|retail sales)\b",
+    RegexOptions.IgnoreCase | RegexOptions.Compiled, TimeSpan.FromSeconds (1));
+
+  /// <summary>
+  /// True for important events: FXEmpire "High" impact, or an unknown-impact
+  /// (MQL5-only) event whose title is a major release. The row is highlighted.
+  /// </summary>
+  public bool IsImportant => _isImportant ??= ComputeIsImportant ();
+
+  private bool ComputeIsImportant () =>
+    string.Equals (Impact, "High", StringComparison.OrdinalIgnoreCase)
+    || (string.Equals (Impact, "Unknown", StringComparison.OrdinalIgnoreCase)
+        && ImportantTitlePattern.IsMatch (Title));
+
+  /// <summary>Whether the full-info detail area under this event is shown.</summary>
+  public bool IsExpanded {
+    get => _isExpanded;
+    set => SetField (ref _isExpanded, value, nameof (IsExpanded));
+  }
+
+  /// <summary>
+  /// Copies the feed values from <paramref name="fresh"/> into this instance (including
+  /// the service-computed <see cref="IsNext"/>/<see cref="IsFirstOfDay"/> flags), raising
+  /// <see cref="PropertyChanged"/> only for values that changed. Expansion state is kept,
+  /// so a periodic refresh updates the bound row in place.
+  /// </summary>
+  public void UpdateFrom (CalendarItem fresh) {
+    Title = fresh.Title;
+    CountryDisplay = fresh.CountryDisplay;
+    Impact = fresh.Impact;
+    Scheduled = fresh.Scheduled;
+    Actual = fresh.Actual;
+    Forecast = fresh.Forecast;
+    Previous = fresh.Previous;
+    Revised = fresh.Revised;
+    AllDay = fresh.AllDay;
+    IsPast = fresh.IsPast;
+    IsNext = fresh.IsNext;
+    IsFirstOfDay = fresh.IsFirstOfDay;
+  }
+
+  public string TimeText => AllDay
+    ? "All day"
+    : Scheduled.ToString ("HH:mm", CultureInfo.InvariantCulture);
+
+  public string DateText => Scheduled.ToString ("ddd MMM d", CultureInfo.InvariantCulture);
+
+  public string ActualDisplay => string.IsNullOrWhiteSpace (Actual) ? "—" : Actual.Trim ();
+  public string ExpectedDisplay => string.IsNullOrWhiteSpace (Forecast) ? "—" : Forecast.Trim ();
+  public string PriorDisplay => string.IsNullOrWhiteSpace (Previous) ? "—" : Previous.Trim ();
+
+  public string ScheduledFullText => AllDay
+    ? $"{Scheduled.UtcDateTime.ToString ("ddd d MMM yyyy", CultureInfo.InvariantCulture)} · All day"
+    : $"{Scheduled.ToString ("ddd d MMM HH:mm", CultureInfo.InvariantCulture)} local";
+
+  /// <summary>e.g. "in 2h 14m" or "27m ago", evaluated when the detail is shown.</summary>
+  public string DetailTimingText {
+    get {
+      if (AllDay) return "All day event";
+      var diff = Scheduled - DateTimeOffset.Now;
+      if (diff.TotalSeconds >= 0) {
+        return diff.TotalHours >= 1
+          ? $"in {(int)diff.TotalHours}h {diff.Minutes}m"
+          : $"in {(int)diff.TotalMinutes}m {diff.Seconds}s";
+      }
+      var ago = -diff;
+      return ago.TotalHours >= 1
+        ? $"{(int)ago.TotalHours}h {ago.Minutes}m ago"
+        : $"{(int)ago.TotalMinutes}m ago";
+    }
+  }
+
+  private bool SetField<T> (ref T field, T value, string propertyName) {
+    if (EqualityComparer<T>.Default.Equals (field, value)) return false;
+    field = value;
+    Raise (propertyName);
+    return true;
+  }
+
+  private void Raise (string propertyName) =>
+    PropertyChanged?.Invoke (this, new PropertyChangedEventArgs (propertyName));
+}

@@ -1,0 +1,26 @@
+# Visual Studio / .NET build output
+.vs/
+bin/
+obj/
+out/
+TestResults/
+*.user
+*.userosscache
+*.suo
+*.sln.docstates
+
+# Local app settings stored next to the executable / in AppData (machine-specific, may hold API keys)
+ChartAnalysis.json
+ChartAnalysis.json.corrupt-*.bak
+
+# Local-only test project (not needed to build or run the app)
+/ChartAnalysis.Tests/
+
+# Local helper scripts (not part of the project)
+github-*.bat
+
+# OS / editor noise
+Thumbs.db
+Desktop.ini
+.DS_Store
+.vscode/
