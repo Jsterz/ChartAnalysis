@@ -26,6 +26,10 @@ public sealed class CalendarItem : INotifyPropertyChanged {
   // Cached per (Title, Impact); see NewsItem.IsImportant.
   private bool? _isImportant;
 
+  // First number in a calendar value ("-$0.2B" -> "-0.2" with a B suffix, "3.1%" -> "3.1").
+  private static readonly Regex CalendarValuePattern = new (
+    @"[+-]?\d[\d,]*(?:\.\d+)?", RegexOptions.Compiled);
+
   public event PropertyChangedEventHandler? PropertyChanged;
 
   public string Title {
@@ -68,6 +72,9 @@ public sealed class CalendarItem : INotifyPropertyChanged {
     set {
       if (!SetField (ref _actual, value, nameof (Actual))) return;
       Raise (nameof (ActualDisplay));
+      Raise (nameof (HasActual));
+      Raise (nameof (ActualBeatsExpected));
+      Raise (nameof (ActualMissesExpected));
     }
   }
 
@@ -76,6 +83,8 @@ public sealed class CalendarItem : INotifyPropertyChanged {
     set {
       if (!SetField (ref _forecast, value, nameof (Forecast))) return;
       Raise (nameof (ExpectedDisplay));
+      Raise (nameof (ActualBeatsExpected));
+      Raise (nameof (ActualMissesExpected));
     }
   }
 
@@ -193,6 +202,55 @@ public sealed class CalendarItem : INotifyPropertyChanged {
   public string ActualDisplay => string.IsNullOrWhiteSpace (Actual) ? "-" : Actual.Trim ();
   public string ExpectedDisplay => string.IsNullOrWhiteSpace (Forecast) ? "-" : Forecast.Trim ();
   public string PriorDisplay => string.IsNullOrWhiteSpace (Previous) ? "-" : Previous.Trim ();
+
+  /// <summary>True once an actual value has been reported for this event.</summary>
+  public bool HasActual => !string.IsNullOrWhiteSpace (Actual);
+
+  /// <summary>True when the actual value is numerically above the expected (forecast)
+  /// value. Purely directional, as briefed: beat = green, miss = red.</summary>
+  public bool ActualBeatsExpected => CompareActualToExpected () > 0;
+
+  /// <summary>True when the actual value is numerically below the expected value.</summary>
+  public bool ActualMissesExpected => CompareActualToExpected () < 0;
+
+  // 1 when actual beat expected, -1 when it fell short, 0 when equal or when either
+  // side is missing/unparseable (the UI then keeps its neutral colour).
+  private int CompareActualToExpected () {
+    if (!TryParseCalendarValue (Actual, out var actual)
+        || !TryParseCalendarValue (Forecast, out var expected)) return 0;
+
+    var diff = actual - expected;
+    var tolerance = Math.Max (1e-9, Math.Abs (actual) * 1e-9);
+    return Math.Abs (diff) <= tolerance ? 0 : Math.Sign (diff);
+  }
+
+  private static bool TryParseCalendarValue (string? text, out double value) {
+    value = 0;
+    if (string.IsNullOrWhiteSpace (text)) return false;
+
+    var match = CalendarValuePattern.Match (text);
+    if (!match.Success) return false;
+    if (!double.TryParse (match.Value.Replace (",", ""), NumberStyles.Float,
+          CultureInfo.InvariantCulture, out var number)) return false;
+
+    value = number;
+
+    // An attached K/M/B/T suffix scales the value ("1.2B" == "1200M").
+    var end = match.Index + match.Length;
+    while (end < text.Length && text[end] == ' ') end++;
+    if (end < text.Length) {
+      var scale = char.ToUpperInvariant (text[end]) switch {
+        'K' => 1e3,
+        'M' => 1e6,
+        'B' => 1e9,
+        'T' => 1e12,
+        _ => 1d,
+      };
+      value *= scale;
+    }
+
+    return true;
+  }
 
   public string ScheduledFullText => AllDay
     ? $"{Scheduled.UtcDateTime.ToString ("ddd d MMM yyyy", CultureInfo.InvariantCulture)} · All day"

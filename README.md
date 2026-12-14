@@ -127,7 +127,7 @@ Newspaper icon (top right) slides the results out and the newsfeed in; click aga
 
 **The three columns**
 
-- 🗓️ **Economic calendar** - previous day → Sunday this week (FXEmpire/MQL5). **COMING UP** countdown banner; click an event to expand actual/expected/prior. Opens on the most recent past event (next upcoming right below) and auto-jumps as events pass.
+- 🗓️ **Economic calendar** - previous day → Sunday this week (FXEmpire/MQL5). **COMING UP** countdown banner; click an event to expand actual/expected/prior. Opens on the most recent past event (next upcoming right below) and auto-jumps as events pass. Once an actual is reported it shows **green** when it beats the expected value and **red** when it falls short (neutral when equal or unparseable).
 - 📰 **News Feed** - merged RSS (CNBC, MarketWatch, NYT Business, Al Jazeera), last 24 h. Click a headline to expand + open the article.
 - 🏆 **Index heavyweights** - see next section.
 

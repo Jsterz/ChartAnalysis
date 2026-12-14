@@ -4301,14 +4301,24 @@ namespace ChartAnalysis
         }
 
         /// <summary>
-        /// Pressed look for toggle icon buttons (auto mode, newsfeed, menu): the glyph
-        /// never changes - an active button's whole face is highlighted (light gray
-        /// fill, white border, nudged down 1px) and pressing it again releases it.
+        /// Active look for toggle icon buttons (auto mode, newsfeed, menu, important):
+        /// the glyph never changes - an active button's whole face is highlighted
+        /// (bright gray fill, white border, nudged down 1px), clearly lighter than the
+        /// hover and pressed shades in BaseButtonStyle. Releasing clears the local
+        /// colours so the normal rest/hover/pressed style triggers apply again.
         /// </summary>
         private static void SetToggleButtonPressed(Button button, bool pressed)
         {
-            button.Background = BrushFromHex(pressed ? "#555555" : "#1C1C1C");
-            button.BorderBrush = BrushFromHex(pressed ? "#FFFFFF" : "#333333");
+            if (pressed)
+            {
+                button.Background = BrushFromHex("#666666");
+                button.BorderBrush = BrushFromHex("#FFFFFF");
+            }
+            else
+            {
+                button.ClearValue(Control.BackgroundProperty);
+                button.ClearValue(Control.BorderBrushProperty);
+            }
 
             if (button.RenderTransform is not TranslateTransform transform)
             {

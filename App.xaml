@@ -13,6 +13,12 @@
         <SolidColorBrush x:Key="BlackBrush" Color="#000000" />
         <SolidColorBrush x:Key="CardBackgroundBrush" Color="#141414" />
         <SolidColorBrush x:Key="ButtonBackgroundBrush" Color="#1C1C1C" />
+        <SolidColorBrush x:Key="ButtonHoverBrush" Color="#343434" />
+        <SolidColorBrush x:Key="ButtonHoverBorderBrush" Color="#8C8C8C" />
+        <SolidColorBrush x:Key="ButtonPressedBrush" Color="#4F4F4F" />
+        <SolidColorBrush x:Key="ButtonActiveBrush" Color="#666666" />
+        <SolidColorBrush x:Key="ButtonDisabledBrush" Color="#121212" />
+        <SolidColorBrush x:Key="ButtonDisabledBorderBrush" Color="#242424" />
         <SolidColorBrush x:Key="DropdownBackgroundBrush" Color="#242424" />
         <SolidColorBrush x:Key="CardBorderBrush" Color="#2B2B2B" />
         <SolidColorBrush x:Key="ControlBorderBrush" Color="#333333" />
@@ -53,7 +59,17 @@
              takes over the disabled and hover states, turning disabled icon buttons
              into blank light-grey blocks (the glyph disappears with them). Keeping the
              dark chrome here means every window renders the same at rest, hovered,
-             pressed and disabled. -->
+             pressed and disabled.
+
+             State colours live in style triggers (not template triggers) so they set
+             the button's own Background/BorderBrush/Foreground via TemplateBinding.
+             That keeps the ladder obvious and lets a toggled-on button's local active
+             colours (SetToggleButtonPressed) win over hover/pressed:
+               rest      #1C fill, #333 border, white text
+               hover     #343 fill, #8C border, white text
+               pressed   #4F fill, white border, white text (mouse down)
+               active    #666 fill, white border (set locally for toggle buttons)
+               disabled  #121 fill, #242 border, dim grey text, arrow cursor -->
         <Style x:Key="BaseButtonStyle" TargetType="Button">
             <Setter Property="Background" Value="{StaticResource ButtonBackgroundBrush}" />
             <Setter Property="Foreground" Value="{StaticResource WhiteBrush}" />
@@ -81,28 +97,32 @@
                                               RecognizesAccessKey="True"
                                               SnapsToDevicePixels="True" />
                         </Border>
-                        <ControlTemplate.Triggers>
-                            <Trigger Property="IsMouseOver" Value="True">
-                                <Setter TargetName="ButtonChrome" Property="Background" Value="{StaticResource MenuHoverBrush}" />
-                                <Setter TargetName="ButtonChrome" Property="BorderBrush" Value="{StaticResource MidGreyBrush}" />
-                            </Trigger>
-                            <Trigger Property="IsPressed" Value="True">
-                                <Setter TargetName="ButtonChrome" Property="Background" Value="{StaticResource NewsfeedBorderBrush}" />
-                            </Trigger>
-                            <Trigger Property="IsKeyboardFocused" Value="True">
-                                <Setter TargetName="ButtonChrome" Property="BorderBrush" Value="{StaticResource FocusBorderBrush}" />
-                            </Trigger>
-                            <Trigger Property="IsEnabled" Value="False">
-                                <Setter TargetName="ButtonChrome" Property="Background" Value="{StaticResource CardBackgroundBrush}" />
-                                <Setter TargetName="ButtonChrome" Property="BorderBrush" Value="{StaticResource CardBorderBrush}" />
-                                <Setter Property="Foreground" Value="{StaticResource DimGreyBrush}" />
-                                <Setter Property="Opacity" Value="0.75" />
-                                <Setter Property="Cursor" Value="Arrow" />
-                            </Trigger>
-                        </ControlTemplate.Triggers>
                     </ControlTemplate>
                 </Setter.Value>
             </Setter>
+            <Style.Triggers>
+                <Trigger Property="IsKeyboardFocused" Value="True">
+                    <Setter Property="BorderBrush" Value="{StaticResource FocusBorderBrush}" />
+                    <Setter Property="Background" Value="{StaticResource ButtonHoverBrush}" />
+                </Trigger>
+                <Trigger Property="IsMouseOver" Value="True">
+                    <Setter Property="Background" Value="{StaticResource ButtonHoverBrush}" />
+                    <Setter Property="BorderBrush" Value="{StaticResource ButtonHoverBorderBrush}" />
+                    <Setter Property="Foreground" Value="{StaticResource WhiteBrush}" />
+                </Trigger>
+                <Trigger Property="IsPressed" Value="True">
+                    <Setter Property="Background" Value="{StaticResource ButtonPressedBrush}" />
+                    <Setter Property="BorderBrush" Value="{StaticResource WhiteBrush}" />
+                    <Setter Property="Foreground" Value="{StaticResource WhiteBrush}" />
+                </Trigger>
+                <Trigger Property="IsEnabled" Value="False">
+                    <Setter Property="Background" Value="{StaticResource ButtonDisabledBrush}" />
+                    <Setter Property="BorderBrush" Value="{StaticResource ButtonDisabledBorderBrush}" />
+                    <Setter Property="Foreground" Value="{StaticResource DimGreyBrush}" />
+                    <Setter Property="Opacity" Value="0.85" />
+                    <Setter Property="Cursor" Value="Arrow" />
+                </Trigger>
+            </Style.Triggers>
         </Style>
 
         <Style TargetType="Button" BasedOn="{StaticResource BaseButtonStyle}" />

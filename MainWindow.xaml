@@ -272,12 +272,46 @@
             <Setter Property="Background" Value="{StaticResource ControlBorderBrush}" />
             <Setter Property="BorderBrush" Value="{StaticResource WhiteBrush}" />
             <Setter Property="Foreground" Value="{StaticResource WhiteBrush}" />
+            <Style.Triggers>
+                <Trigger Property="IsMouseOver" Value="True">
+                    <Setter Property="Background" Value="{StaticResource ButtonPressedBrush}" />
+                    <Setter Property="BorderBrush" Value="{StaticResource WhiteBrush}" />
+                </Trigger>
+                <Trigger Property="IsPressed" Value="True">
+                    <Setter Property="Background" Value="{StaticResource ButtonActiveBrush}" />
+                    <Setter Property="BorderBrush" Value="{StaticResource WhiteBrush}" />
+                </Trigger>
+                <Trigger Property="IsEnabled" Value="False">
+                    <Setter Property="Background" Value="{StaticResource ButtonDisabledBrush}" />
+                    <Setter Property="BorderBrush" Value="{StaticResource ButtonDisabledBorderBrush}" />
+                    <Setter Property="Foreground" Value="{StaticResource DimGreyBrush}" />
+                    <Setter Property="Opacity" Value="0.85" />
+                    <Setter Property="Cursor" Value="Arrow" />
+                </Trigger>
+            </Style.Triggers>
         </Style>
 
         <Style x:Key="DangerButton" TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
             <Setter Property="Background" Value="{StaticResource BlackBrush}" />
             <Setter Property="BorderBrush" Value="{StaticResource WhiteBrush}" />
             <Setter Property="Foreground" Value="{StaticResource WhiteBrush}" />
+            <Style.Triggers>
+                <Trigger Property="IsMouseOver" Value="True">
+                    <Setter Property="Background" Value="{StaticResource ButtonPressedBrush}" />
+                    <Setter Property="BorderBrush" Value="{StaticResource WhiteBrush}" />
+                </Trigger>
+                <Trigger Property="IsPressed" Value="True">
+                    <Setter Property="Background" Value="{StaticResource ButtonActiveBrush}" />
+                    <Setter Property="BorderBrush" Value="{StaticResource WhiteBrush}" />
+                </Trigger>
+                <Trigger Property="IsEnabled" Value="False">
+                    <Setter Property="Background" Value="{StaticResource ButtonDisabledBrush}" />
+                    <Setter Property="BorderBrush" Value="{StaticResource ButtonDisabledBorderBrush}" />
+                    <Setter Property="Foreground" Value="{StaticResource DimGreyBrush}" />
+                    <Setter Property="Opacity" Value="0.85" />
+                    <Setter Property="Cursor" Value="Arrow" />
+                </Trigger>
+            </Style.Triggers>
         </Style>
 
         <!-- Refresh buttons share one size and sit at the top of the row beside the dropdown. -->
@@ -314,11 +348,17 @@
                         </Border>
                         <ControlTemplate.Triggers>
                             <Trigger Property="IsMouseOver" Value="True">
-                                <Setter TargetName="MenuEntryBorder" Property="Background" Value="{StaticResource MenuHoverBrush}" />
+                                <Setter TargetName="MenuEntryBorder" Property="Background" Value="{StaticResource ButtonHoverBrush}" />
                                 <Setter Property="Foreground" Value="{StaticResource WhiteBrush}" />
                             </Trigger>
                             <Trigger Property="IsPressed" Value="True">
-                                <Setter TargetName="MenuEntryBorder" Property="Background" Value="{StaticResource NewsfeedBorderBrush}" />
+                                <Setter TargetName="MenuEntryBorder" Property="Background" Value="{StaticResource ButtonPressedBrush}" />
+                                <Setter Property="Foreground" Value="{StaticResource WhiteBrush}" />
+                            </Trigger>
+                            <Trigger Property="IsEnabled" Value="False">
+                                <Setter Property="Foreground" Value="{StaticResource DimGreyBrush}" />
+                                <Setter Property="Opacity" Value="0.5" />
+                                <Setter Property="Cursor" Value="Arrow" />
                             </Trigger>
                         </ControlTemplate.Triggers>
                     </ControlTemplate>
@@ -352,6 +392,14 @@
             <Style.Triggers>
                 <Trigger Property="IsMouseOver" Value="True">
                     <Setter Property="Foreground" Value="#60A5FA" />
+                </Trigger>
+                <Trigger Property="IsPressed" Value="True">
+                    <Setter Property="Foreground" Value="{StaticResource WhiteBrush}" />
+                </Trigger>
+                <Trigger Property="IsEnabled" Value="False">
+                    <Setter Property="Foreground" Value="{StaticResource DimGreyBrush}" />
+                    <Setter Property="Opacity" Value="0.6" />
+                    <Setter Property="Cursor" Value="Arrow" />
                 </Trigger>
             </Style.Triggers>
         </Style>
@@ -1142,6 +1190,12 @@
                                                                                                                         <DataTrigger Binding="{Binding IsPast}" Value="True">
                                                                                                                             <Setter Property="Foreground" Value="{StaticResource NewsfeedHeadingBrush}" />
                                                                                                                         </DataTrigger>
+                                                                                                                        <DataTrigger Binding="{Binding ActualBeatsExpected}" Value="True">
+                                                                                                                            <Setter Property="Foreground" Value="{StaticResource UpBrush}" />
+                                                                                                                        </DataTrigger>
+                                                                                                                        <DataTrigger Binding="{Binding ActualMissesExpected}" Value="True">
+                                                                                                                            <Setter Property="Foreground" Value="{StaticResource DownBrush}" />
+                                                                                                                        </DataTrigger>
                                                                                                                     </Style.Triggers>
                                                                                                                 </Style>
                                                                                                             </TextBlock.Style>
@@ -1190,7 +1244,21 @@
                                                                                                             <StackPanel Grid.Column="0">
                                                                                                                 <TextBlock Text="ACTUAL" Style="{StaticResource NewsfeedSectionLabelStyle}" />
                                                                                                                 <TextBlock Text="{Binding ActualDisplay}" FontSize="14"
-                                                                                                                           FontWeight="SemiBold" Foreground="{StaticResource NewsfeedHeadingBrush}" Margin="0,2,0,0" />
+                                                                                                                           FontWeight="SemiBold" Margin="0,2,0,0">
+                                                                                                                    <TextBlock.Style>
+                                                                                                                        <Style TargetType="TextBlock">
+                                                                                                                            <Setter Property="Foreground" Value="{StaticResource NewsfeedHeadingBrush}" />
+                                                                                                                            <Style.Triggers>
+                                                                                                                                <DataTrigger Binding="{Binding ActualBeatsExpected}" Value="True">
+                                                                                                                                    <Setter Property="Foreground" Value="{StaticResource UpBrush}" />
+                                                                                                                                </DataTrigger>
+                                                                                                                                <DataTrigger Binding="{Binding ActualMissesExpected}" Value="True">
+                                                                                                                                    <Setter Property="Foreground" Value="{StaticResource DownBrush}" />
+                                                                                                                                </DataTrigger>
+                                                                                                                            </Style.Triggers>
+                                                                                                                        </Style>
+                                                                                                                    </TextBlock.Style>
+                                                                                                                </TextBlock>
                                                                                                             </StackPanel>
                                                                                                             <StackPanel Grid.Column="1">
                                                                                                                 <TextBlock Text="EXPECTED" Style="{StaticResource NewsfeedSectionLabelStyle}" />
