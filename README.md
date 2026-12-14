@@ -2,48 +2,6 @@
 
 A small WPF app that captures a window (for example Firefox showing a trading chart for a major index), sends the screenshot to an OpenAI-compatible vision API, and displays a structured bull/bear/reversal analysis.
 
-## Build and run
-
-```powershell
-dotnet build
-dotnet run
-```
-
-Or open `ChartAnalysis.slnx` / `ChartAnalysis.csproj` in Visual Studio and press F5.
-
-Requires Windows and .NET 10. No third-party NuGet packages are used.
-
-## Single-file builds and cleanup
-
-Both **Debug** and **Release** builds publish a self-contained single-file executable directly into their configuration folder:
-
-```text
-bin\Debug\ChartAnalysis.exe
-bin\Release\ChartAnalysis.exe
-```
-
-- `bin\Release` is flattened after publishing — only `ChartAnalysis.exe` remains there.
-- `bin\Debug` is also flattened (no subfolders) and keeps the normal debug DLLs so F5 and `dotnet run` still work.
-- Each EXE contains the app plus the .NET runtime and WPF dependencies (`win-x64`, about 65 MB).
-
-Build from Visual Studio or with:
-
-```powershell
-dotnet build -c Debug
-dotnet build -c Release
-```
-
-A **Release** build produces a self-contained, single-file, compressed `bin\Release\ChartAnalysis.exe` (about 65–80 MB, no .NET runtime needed on the target PC) and does **not** launch it. Rebuilding closes any previously launched instance so the EXE can be replaced.
-
-Clean removes the **entire `bin` folder** in either configuration:
-
-```powershell
-dotnet clean -c Debug
-dotnet clean -c Release
-```
-
-**Clean Solution** in Visual Studio does the same. The next build recreates the configuration folder.
-
 ## Setup
 
 1. Open the far-right ☰ menu and choose **Settings**. Under **Capture & Analyze**, choose the **Market index** (default **Hang Seng Index (HSI)**). The list is alphabetical and covers the major global indices: CAC 40, DAX, Dow Jones Industrial Average, FTSE 100, Hang Seng Index, KOSPI, Nasdaq 100, Nikkei 225, S&P 500, S&P/ASX 200, Sensex and Shanghai Composite. A browser window or tab whose title contains the selected index's keyword is chosen first; you can also pick the chart window manually with **Refresh**.
@@ -95,14 +53,5 @@ The app requests a JSON object containing:
 - rationale, practical guidance, and a risk note
 
 All parsed fields are displayed in **Analysis details**; the raw JSON response is no longer shown.
-
-## Files
-
-- Provider settings: beside the running EXE, `ChartAnalysis.json` (read at startup when present; created only when you save a provider in Settings). Newsfeed settings: `%AppData%\Newsfeed\settings.json`.
-- No log or history files are created: the analysis history and captured screenshots are kept in RAM for the session only, and nothing is written under `%LOCALAPPDATA%\ChartAnalysis`. A PNG snapshot or a TXT/JSON analysis report is written only when you explicitly save one through its Save dialog.
-
-For a normal build `ChartAnalysis.json` is in `bin\Debug\` or `bin\Release\`; for the single-file EXE it is in the same folder as `ChartAnalysis.exe`.
-
-The API key is stored in the local settings file when **Remember API key** is checked. Do not share that file.
 
 > This app provides automated chart interpretation, not financial advice. Always verify levels and signals yourself.
