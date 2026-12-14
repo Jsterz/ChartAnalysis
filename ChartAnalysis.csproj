@@ -18,13 +18,6 @@
   </PropertyGroup>
 
   <ItemGroup>
-    <!-- The test runner lives in a subfolder; keep its sources and generated
-         obj files out of this project's default globs. -->
-    <Compile Remove="ChartAnalysis.Tests\**\*.cs" />
-    <None Remove="ChartAnalysis.Tests\**\*" />
-  </ItemGroup>
-
-  <ItemGroup>
     <!-- Header/drawer artwork: the ChartAnalysis app icon and the merged Newsfeed icon. -->
     <Resource Include="Assets\icon.png" />
     <Resource Include="Assets\NewsIcon.png" />
