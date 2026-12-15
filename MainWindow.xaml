@@ -259,33 +259,35 @@
         <Style TargetType="Button" BasedOn="{StaticResource BaseButtonStyle}">
             <Setter Property="Background" Value="{StaticResource ButtonBackgroundBrush}" />
             <Setter Property="Foreground" Value="{StaticResource WhiteBrush}" />
-            <Setter Property="BorderBrush" Value="{StaticResource ControlBorderBrush}" />
+            <Setter Property="BorderBrush" Value="{StaticResource ButtonBorderBrush}" />
             <Setter Property="BorderThickness" Value="1" />
-            <Setter Property="Height" Value="28" />
-            <Setter Property="Padding" Value="8,1" />
-            <Setter Property="Margin" Value="0,3,6,0" />
+            <Setter Property="Height" Value="26" />
+            <Setter Property="Padding" Value="12,2" />
+            <Setter Property="Margin" Value="0,3,8,0" />
             <Setter Property="Cursor" Value="Hand" />
             <Setter Property="FontWeight" Value="SemiBold" />
         </Style>
 
+        <!-- High-emphasis action (Save): light face, dark text, unmistakably enabled. -->
         <Style x:Key="PrimaryButton" TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
-            <Setter Property="Background" Value="{StaticResource ControlBorderBrush}" />
+            <Setter Property="Background" Value="{StaticResource WhiteBrush}" />
             <Setter Property="BorderBrush" Value="{StaticResource WhiteBrush}" />
-            <Setter Property="Foreground" Value="{StaticResource WhiteBrush}" />
+            <Setter Property="Foreground" Value="{StaticResource BlackBrush}" />
             <Style.Triggers>
                 <Trigger Property="IsMouseOver" Value="True">
-                    <Setter Property="Background" Value="{StaticResource ButtonPressedBrush}" />
+                    <Setter Property="Background" Value="{StaticResource ButtonPrimaryHoverBrush}" />
                     <Setter Property="BorderBrush" Value="{StaticResource WhiteBrush}" />
                 </Trigger>
                 <Trigger Property="IsPressed" Value="True">
-                    <Setter Property="Background" Value="{StaticResource ButtonActiveBrush}" />
+                    <Setter Property="Background" Value="{StaticResource ButtonPrimaryPressedBrush}" />
                     <Setter Property="BorderBrush" Value="{StaticResource WhiteBrush}" />
                 </Trigger>
                 <Trigger Property="IsEnabled" Value="False">
                     <Setter Property="Background" Value="{StaticResource ButtonDisabledBrush}" />
                     <Setter Property="BorderBrush" Value="{StaticResource ButtonDisabledBorderBrush}" />
-                    <Setter Property="Foreground" Value="{StaticResource DimGreyBrush}" />
-                    <Setter Property="Opacity" Value="0.85" />
+                    <Setter Property="Foreground" Value="{StaticResource ButtonDisabledTextBrush}" />
+                    <Setter Property="FontWeight" Value="Normal" />
+                    <Setter Property="Opacity" Value="1" />
                     <Setter Property="Cursor" Value="Arrow" />
                 </Trigger>
             </Style.Triggers>
@@ -307,17 +309,18 @@
                 <Trigger Property="IsEnabled" Value="False">
                     <Setter Property="Background" Value="{StaticResource ButtonDisabledBrush}" />
                     <Setter Property="BorderBrush" Value="{StaticResource ButtonDisabledBorderBrush}" />
-                    <Setter Property="Foreground" Value="{StaticResource DimGreyBrush}" />
-                    <Setter Property="Opacity" Value="0.85" />
+                    <Setter Property="Foreground" Value="{StaticResource ButtonDisabledTextBrush}" />
+                    <Setter Property="FontWeight" Value="Normal" />
+                    <Setter Property="Opacity" Value="1" />
                     <Setter Property="Cursor" Value="Arrow" />
                 </Trigger>
             </Style.Triggers>
         </Style>
 
-        <!-- Refresh buttons share one size and sit at the top of the row beside the dropdown. -->
+        <!-- Refresh buttons share one roomy size and sit at the top of the row beside the dropdown. -->
         <Style x:Key="RefreshButton" TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
             <Setter Property="Margin" Value="0,3,8,8" />
-            <Setter Property="Width" Value="64" />
+            <Setter Property="MinWidth" Value="76" />
             <Setter Property="VerticalAlignment" Value="Top" />
         </Style>
 
@@ -332,6 +335,7 @@
             <Setter Property="HorizontalContentAlignment" Value="Left" />
             <Setter Property="Cursor" Value="Hand" />
             <Setter Property="FontWeight" Value="SemiBold" />
+            <Setter Property="FocusVisualStyle" Value="{x:Null}" />
             <Setter Property="Template">
                 <Setter.Value>
                     <ControlTemplate TargetType="Button">
@@ -356,8 +360,9 @@
                                 <Setter Property="Foreground" Value="{StaticResource WhiteBrush}" />
                             </Trigger>
                             <Trigger Property="IsEnabled" Value="False">
-                                <Setter Property="Foreground" Value="{StaticResource DimGreyBrush}" />
-                                <Setter Property="Opacity" Value="0.5" />
+                                <Setter Property="Foreground" Value="{StaticResource ButtonDisabledTextBrush}" />
+                                <Setter Property="FontWeight" Value="Normal" />
+                                <Setter Property="Opacity" Value="1" />
                                 <Setter Property="Cursor" Value="Arrow" />
                             </Trigger>
                         </ControlTemplate.Triggers>
@@ -380,6 +385,7 @@
             <Setter Property="FontFamily" Value="Consolas" />
             <Setter Property="FontSize" Value="13" />
             <Setter Property="FontWeight" Value="SemiBold" />
+            <Setter Property="FocusVisualStyle" Value="{x:Null}" />
             <Setter Property="Template">
                 <Setter.Value>
                     <ControlTemplate TargetType="Button">
@@ -397,8 +403,9 @@
                     <Setter Property="Foreground" Value="{StaticResource WhiteBrush}" />
                 </Trigger>
                 <Trigger Property="IsEnabled" Value="False">
-                    <Setter Property="Foreground" Value="{StaticResource DimGreyBrush}" />
-                    <Setter Property="Opacity" Value="0.6" />
+                    <Setter Property="Foreground" Value="{StaticResource ButtonDisabledTextBrush}" />
+                    <Setter Property="FontWeight" Value="Normal" />
+                    <Setter Property="Opacity" Value="1" />
                     <Setter Property="Cursor" Value="Arrow" />
                 </Trigger>
             </Style.Triggers>
@@ -598,18 +605,18 @@
                 </Border>
                 <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
                     <Button x:Name="AnalyzeNowButton" Content="&#xE722;"
-                            Width="30" Height="30" Padding="0" Margin="0,0,6,0"
+                            Width="28" Height="28" Padding="0" Margin="0,0,6,0"
                             VerticalAlignment="Center" FontFamily="Segoe MDL2 Assets" FontSize="14"
                             Click="AnalyzeNowButton_Click"
                             AutomationProperties.Name="Capture &amp; Analyze"
                             ToolTip="Capture &amp; Analyze" />
                     <Button x:Name="AutoModeButton" Content="&#xE895;"
-                            Width="30" Height="30" Padding="0" Margin="0,0,6,0"
+                            Width="28" Height="28" Padding="0" Margin="0,0,6,0"
                             VerticalAlignment="Center" FontFamily="Segoe MDL2 Assets" FontSize="14"
                             Click="AutoModeButton_Click"
                             AutomationProperties.Name="Auto mode"
                             ToolTip="Auto mode" />
-                    <Button x:Name="NewsfeedButton" Width="30" Height="30" Padding="0" Margin="0,0,6,0"
+                    <Button x:Name="NewsfeedButton" Width="28" Height="28" Padding="0" Margin="0,0,6,0"
                             VerticalAlignment="Center"
                             Click="NewsfeedButton_Click"
                             AutomationProperties.Name="Open newsfeed"
@@ -618,7 +625,7 @@
                     </Button>
                     <!-- Menu button moved to the far right (where Auto mode was). -->
                     <Button x:Name="MainMenuButton" Content="☰"
-                            Width="30" Height="30" Padding="0" Margin="0"
+                            Width="28" Height="28" Padding="0" Margin="0"
                             VerticalAlignment="Center" FontSize="14"
                             Click="MainMenuButton_Click"
                             AutomationProperties.Name="Open menu"
@@ -725,7 +732,7 @@
                                                     VerticalAlignment="Center">
                                             <Button x:Name="PreviousAnalysisButton"
                                                     Content="&#xE76B;"
-                                                    Width="30" Height="30" Padding="0" Margin="0,0,6,0"
+                                                    Width="28" Height="28" Padding="0" Margin="0,0,6,0"
                                                     FontFamily="Segoe MDL2 Assets" FontSize="14"
                                                     VerticalAlignment="Center"
                                                     Click="PreviousAnalysisButton_Click"
@@ -733,7 +740,7 @@
                                                     ToolTip="Show the previous (older) AI analysis." />
                                             <Button x:Name="NextAnalysisButton"
                                                     Content="&#xE76C;"
-                                                    Width="30" Height="30" Padding="0" Margin="0,0,6,0"
+                                                    Width="28" Height="28" Padding="0" Margin="0,0,6,0"
                                                     FontFamily="Segoe MDL2 Assets" FontSize="14"
                                                     VerticalAlignment="Center"
                                                     Click="NextAnalysisButton_Click"
@@ -741,7 +748,7 @@
                                                     ToolTip="Show the next (newer) AI analysis." />
                                             <Button x:Name="ShowRawExchangeButton"
                                                     Content="&#xE8A5;"
-                                                    Width="30" Height="30" Padding="0" Margin="0,0,6,0"
+                                                    Width="28" Height="28" Padding="0" Margin="0,0,6,0"
                                                     FontFamily="Segoe MDL2 Assets" FontSize="14"
                                                     VerticalAlignment="Center"
                                                     Click="ShowRawExchangeButton_Click"
@@ -752,7 +759,7 @@
                                                  Both stay dead until an analysis exists (UpdateHistoryNavButtons). -->
                                             <Button x:Name="CopyAnalysisButton"
                                                     Content="&#xE8C8;"
-                                                    Width="30" Height="30" Padding="0" Margin="0,0,6,0"
+                                                    Width="28" Height="28" Padding="0" Margin="0,0,6,0"
                                                     FontFamily="Segoe MDL2 Assets" FontSize="14"
                                                     VerticalAlignment="Center"
                                                     Click="CopyAnalysisButton_Click"
@@ -760,7 +767,7 @@
                                                     ToolTip="Copy the displayed analysis as formatted text to the clipboard." />
                                             <Button x:Name="SaveReportButton"
                                                     Content="&#xE74E;"
-                                                    Width="30" Height="30" Padding="0" Margin="0"
+                                                    Width="28" Height="28" Padding="0" Margin="0"
                                                     FontFamily="Segoe MDL2 Assets" FontSize="14"
                                                     VerticalAlignment="Center"
                                                     Click="SaveReportButton_Click"
@@ -927,7 +934,7 @@
 
                         <DockPanel Grid.Row="0" Margin="0,0,0,8">
                             <Button x:Name="CloseStockChartButton" DockPanel.Dock="Right"
-                                    Content="✕" Width="28" Height="28" Padding="0" Margin="0"
+                                    Content="✕" Width="26" Height="26" Padding="0" Margin="0"
                                     VerticalAlignment="Top" Click="CloseStockChartButton_Click"
                                     AutomationProperties.Name="Close daily chart"
                                     ToolTip="Close daily chart" />

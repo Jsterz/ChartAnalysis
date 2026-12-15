@@ -12,13 +12,17 @@
              usage sites. -->
         <SolidColorBrush x:Key="BlackBrush" Color="#000000" />
         <SolidColorBrush x:Key="CardBackgroundBrush" Color="#141414" />
-        <SolidColorBrush x:Key="ButtonBackgroundBrush" Color="#1C1C1C" />
-        <SolidColorBrush x:Key="ButtonHoverBrush" Color="#343434" />
-        <SolidColorBrush x:Key="ButtonHoverBorderBrush" Color="#8C8C8C" />
-        <SolidColorBrush x:Key="ButtonPressedBrush" Color="#4F4F4F" />
-        <SolidColorBrush x:Key="ButtonActiveBrush" Color="#666666" />
-        <SolidColorBrush x:Key="ButtonDisabledBrush" Color="#121212" />
-        <SolidColorBrush x:Key="ButtonDisabledBorderBrush" Color="#242424" />
+        <SolidColorBrush x:Key="ButtonBackgroundBrush" Color="#2A2A2A" />
+        <SolidColorBrush x:Key="ButtonBorderBrush" Color="#5C5C5C" />
+        <SolidColorBrush x:Key="ButtonHoverBrush" Color="#3B3B3B" />
+        <SolidColorBrush x:Key="ButtonHoverBorderBrush" Color="#C8C8C8" />
+        <SolidColorBrush x:Key="ButtonPressedBrush" Color="#525252" />
+        <SolidColorBrush x:Key="ButtonActiveBrush" Color="#7C7C7C" />
+        <SolidColorBrush x:Key="ButtonDisabledBrush" Color="#171717" />
+        <SolidColorBrush x:Key="ButtonDisabledBorderBrush" Color="#343434" />
+        <SolidColorBrush x:Key="ButtonDisabledTextBrush" Color="#666666" />
+        <SolidColorBrush x:Key="ButtonPrimaryHoverBrush" Color="#E6E6E6" />
+        <SolidColorBrush x:Key="ButtonPrimaryPressedBrush" Color="#C8C8C8" />
         <SolidColorBrush x:Key="DropdownBackgroundBrush" Color="#242424" />
         <SolidColorBrush x:Key="CardBorderBrush" Color="#2B2B2B" />
         <SolidColorBrush x:Key="ControlBorderBrush" Color="#333333" />
@@ -52,8 +56,8 @@
         <!-- Compact button look shared by every window. The keyed BaseButtonStyle is
              aliased by the implicit Button style right below so windows and derived
              styles (BasedOn="{StaticResource BaseButtonStyle}") inherit it explicitly.
-             MainWindow defines its own implicit Button style (taller rows that line up
-             with the input controls) BasedOn this one, overriding only what differs.
+             MainWindow defines its own implicit Button style (slightly looser row margins
+             that line up with the input controls) BasedOn this one, overriding only what differs.
 
              The template is explicit: without it the system (Aero2) button chrome
              takes over the disabled and hover states, turning disabled icon buttons
@@ -63,24 +67,28 @@
 
              State colours live in style triggers (not template triggers) so they set
              the button's own Background/BorderBrush/Foreground via TemplateBinding.
-             That keeps the ladder obvious and lets a toggled-on button's local active
-             colours (SetToggleButtonPressed) win over hover/pressed:
-               rest      #1C fill, #333 border, white text
-               hover     #343 fill, #8C border, white text
-               pressed   #4F fill, white border, white text (mouse down)
-               active    #666 fill, white border (set locally for toggle buttons)
-               disabled  #121 fill, #242 border, dim grey text, arrow cursor -->
+             That keeps the ladder obvious and lets a toggled-on button's active state
+             (ToggleButtonState.IsActive, set by SetToggleButtonPressed) win over
+             hover/pressed while still yielding to disabled:
+               rest      #2A fill, #5C border, white text
+               hover     #3B fill, #C8 border, white text
+               pressed   #52 fill, white border, white text (mouse down)
+               active    #7C fill, white border, white text (toggle buttons only)
+               disabled  #17 fill, #34 border, #66 text, normal weight, arrow cursor
+             Keyboard focus deliberately adds no background/border highlight, so a
+             clicked button does not stay lit after the mouse is released. -->
         <Style x:Key="BaseButtonStyle" TargetType="Button">
             <Setter Property="Background" Value="{StaticResource ButtonBackgroundBrush}" />
             <Setter Property="Foreground" Value="{StaticResource WhiteBrush}" />
-            <Setter Property="BorderBrush" Value="{StaticResource ControlBorderBrush}" />
+            <Setter Property="BorderBrush" Value="{StaticResource ButtonBorderBrush}" />
             <Setter Property="BorderThickness" Value="1" />
-            <Setter Property="Height" Value="24" />
-            <Setter Property="Padding" Value="8,1" />
+            <Setter Property="Height" Value="26" />
+            <Setter Property="Padding" Value="12,2" />
             <Setter Property="Margin" Value="0" />
-            <Setter Property="MinWidth" Value="48" />
+            <Setter Property="MinWidth" Value="56" />
             <Setter Property="Cursor" Value="Hand" />
             <Setter Property="FontWeight" Value="SemiBold" />
+            <Setter Property="FocusVisualStyle" Value="{x:Null}" />
             <Setter Property="SnapsToDevicePixels" Value="True" />
             <Setter Property="Template">
                 <Setter.Value>
@@ -89,7 +97,7 @@
                                 Background="{TemplateBinding Background}"
                                 BorderBrush="{TemplateBinding BorderBrush}"
                                 BorderThickness="{TemplateBinding BorderThickness}"
-                                CornerRadius="4"
+                                CornerRadius="6"
                                 SnapsToDevicePixels="True">
                             <ContentPresenter Margin="{TemplateBinding Padding}"
                                               HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}"
@@ -101,10 +109,6 @@
                 </Setter.Value>
             </Setter>
             <Style.Triggers>
-                <Trigger Property="IsKeyboardFocused" Value="True">
-                    <Setter Property="BorderBrush" Value="{StaticResource FocusBorderBrush}" />
-                    <Setter Property="Background" Value="{StaticResource ButtonHoverBrush}" />
-                </Trigger>
                 <Trigger Property="IsMouseOver" Value="True">
                     <Setter Property="Background" Value="{StaticResource ButtonHoverBrush}" />
                     <Setter Property="BorderBrush" Value="{StaticResource ButtonHoverBorderBrush}" />
@@ -115,11 +119,17 @@
                     <Setter Property="BorderBrush" Value="{StaticResource WhiteBrush}" />
                     <Setter Property="Foreground" Value="{StaticResource WhiteBrush}" />
                 </Trigger>
+                <Trigger Property="local:ToggleButtonState.IsActive" Value="True">
+                    <Setter Property="Background" Value="{StaticResource ButtonActiveBrush}" />
+                    <Setter Property="BorderBrush" Value="{StaticResource WhiteBrush}" />
+                    <Setter Property="Foreground" Value="{StaticResource WhiteBrush}" />
+                </Trigger>
                 <Trigger Property="IsEnabled" Value="False">
                     <Setter Property="Background" Value="{StaticResource ButtonDisabledBrush}" />
                     <Setter Property="BorderBrush" Value="{StaticResource ButtonDisabledBorderBrush}" />
-                    <Setter Property="Foreground" Value="{StaticResource DimGreyBrush}" />
-                    <Setter Property="Opacity" Value="0.85" />
+                    <Setter Property="Foreground" Value="{StaticResource ButtonDisabledTextBrush}" />
+                    <Setter Property="FontWeight" Value="Normal" />
+                    <Setter Property="Opacity" Value="1" />
                     <Setter Property="Cursor" Value="Arrow" />
                 </Trigger>
             </Style.Triggers>
