@@ -13,6 +13,9 @@ TestResults/
 ChartAnalysis.json
 ChartAnalysis.json.corrupt-*.bak
 
+# Local-only test project (not needed to build or run the app)
+/ChartAnalysis.Tests/
+
 # Local helper scripts (not part of the project)
 github-*.bat
 
