@@ -7,6 +7,7 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <UseWPF>true</UseWPF>
     <ApplicationIcon>Assets\icon.ico</ApplicationIcon>
+    <Version>0.1.0</Version>
 
     <!-- Match the Lottery layout: normal build output goes into bin\<Configuration>\<TargetFramework>,
          while the published single-file EXE is placed directly in bin\<Configuration>. -->

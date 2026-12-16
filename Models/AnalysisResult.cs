@@ -10,6 +10,11 @@ public sealed class AnalysisResult
     public string ReversalProbability { get; set; } = string.Empty;
     public decimal? CurrentPrice { get; set; }
 
+    // Bull/bear probability split for the verdict panel, exactly as the provider returned
+    // it (0-100 percentages). Null when the response omits them.
+    public decimal? BullProbability { get; set; }
+    public decimal? BearProbability { get; set; }
+
     public List<string> PossibleSignals { get; set; } = new();
     public string SignalBias { get; set; } = string.Empty;
     public List<string> VisibleTimeframes { get; set; } = new();
@@ -22,8 +27,18 @@ public sealed class AnalysisResult
     public List<string> Indicators { get; set; } = new();
     public List<string> SupportLevels { get; set; } = new();
     public List<string> ResistanceLevels { get; set; } = new();
+
+    // Structured price ladder parsed from the AI response: the nearest meaningful levels
+    // above and below the current price with their own probabilities. Empty when the
+    // response only carries the legacy support/resistance strings.
+    public List<PriceLadderLevel> PriceLadder { get; set; } = new();
+
     public List<string> Evidence { get; set; } = new();
     public string NewsContext { get; set; } = string.Empty;
+
+    // The single most market-moving supplied news item for the captured chart, or null
+    // when the response contains no relevant news highlight.
+    public NewsHighlight? NewsHighlight { get; set; }
 
     // Swing prediction: each scenario is labelled as a reversal or continuation setup on the
     // bull or bear side, carries its own probability, and exposes its next two targets with

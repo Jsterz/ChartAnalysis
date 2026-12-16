@@ -110,7 +110,9 @@ public sealed class AiAnalysisService
           "trendConfidence": "0-100 or Low/Medium/High",
           "reversalSignal": "None | Bullish reversal | Bearish reversal | Reversal warning",
           "reversalProbability": "0-100 or Low/Medium/High",
-          "currentPrice": "numeric last/current price shown on the chart, or 'not readable'",
+          "currentPrice": "numeric last/current price shown on the chart, or 'not readable' (displayed as PRICE NOW)",
+          "bullProbability": "numeric 0-100; must sum with bearProbability to 100",
+          "bearProbability": "numeric 0-100; must sum with bullProbability to 100",
           "possibleSignals": ["e.g. Hidden bearish divergence", "Strong bullish momentum", "Hidden bullish divergence"],
           "signalBias": "Bullish | Bearish | Mixed | None",
           "visibleTimeframes": ["every readable timeframe label, e.g. '1D', '4h', '1h', '10m'"],
@@ -122,6 +124,15 @@ public sealed class AiAnalysisService
           "indicators": ["visible indicators, e.g. MA20, RSI14, MACD, volume"],
           "supportLevels": ["quoted visible levels or 'not readable'"],
           "resistanceLevels": ["quoted visible levels or 'not readable'"],
+          "priceLadder": [
+            {
+              "price": "numeric level price (never a row equal to currentPrice)",
+              "label": "short level label, e.g. 'Resistance 1' or 'Support 1'",
+              "side": "resistance | support",
+              "probability": "numeric 0-100 or null",
+              "reason": "short reason naming the visible chart feature this level reacts to"
+            }
+          ],
           "predictions": [
             {
               "label": "Reversal Bull | Continuation Bull | Reversal Bear | Continuation Bear",
@@ -134,15 +145,27 @@ public sealed class AiAnalysisService
               "target2Reason": "short reason why target2 matters, e.g. '10m swing low / higher-low zone'"
             }
           ],
-          "evidence": ["concrete observations from the chart"],
+          "evidence": ["concrete observations from the chart (displayed as bullets)"],
           "newsContext": "brief note on relevant background news/calendar items used, or 'not provided' if none were supplied",
-          "rationale": "2-4 sentence explanation of the trend call",
-          "recommendation": "short practical watch/action guidance, not personalised advice",
+          "newsHighlight": {
+            "headline": "headline copied exactly from supplied news context, or null",
+            "source": "source copied exactly from supplied news context, or null",
+            "age": "age copied exactly from supplied news context, or null",
+            "summary": "one-sentence summary of the supplied item, or null"
+          },
+          "rationale": "2-4 sentence explanation of the trend call (displayed as AI Executive Insight)",
+          "recommendation": "short practical watch/action guidance, not personalised advice (displayed as Recommendation)",
           "riskNote": "brief not-financial-advice and false-signal warning"
         }
+
+        Additional rules:
+        - bullProbability and bearProbability must be plain numbers in the 0-100 range and must sum to 100.
+        - priceLadder must list the two nearest meaningful levels above the current price with side "resistance" and the two nearest meaningful levels below it with side "support". Each entry is an object with numeric price, string label, string side ("resistance" or "support"), numeric or null probability, and string reason. Do not duplicate the current price as a ladder row.
+        - newsHighlight is an object with headline, source, age and summary, or null. Copy headline, source and age only from the supplied news context. Use null when no relevant supplied item exists, and never invent headlines, sources, ages or citations.
+        - Display mappings: rationale = AI Executive Insight; recommendation = Recommendation; evidence = bullets; indicators = chips; currentPrice = PRICE NOW; reversalSignal, reversalProbability, reversalTimeframe, swingHorizon, timeframe and decisionTimeframe = verdict badges.
         """;
 
-    private static string BuildJsonInstruction(AnalysisStrategy strategy)
+    internal static string BuildJsonInstruction(AnalysisStrategy strategy)
     {
         var decisionTimeframe = strategy switch
         {
@@ -626,7 +649,12 @@ public sealed class AiAnalysisService
         return string.Empty;
     }
 
-    private static AnalysisResult ParseResult(string content)
+    /// <summary>
+    /// Parses the model's JSON response into an <see cref="AnalysisResult"/>: code-fence
+    /// stripping, a strict read, a sanitizing retry, then a lenient text fallback. Internal
+    /// so the parsing contract can be tested directly.
+    /// </summary>
+    internal static AnalysisResult ParseResult(string content)
     {
         var cleaned = StripCodeFence(content);
         var json = ExtractJsonObject(cleaned);
@@ -653,6 +681,7 @@ public sealed class AiAnalysisService
         using (document)
         {
             var root = document.RootElement;
+            var bullBearSplit = GetBullBearProbabilities(root);
 
             var result = new AnalysisResult
             {
@@ -661,6 +690,8 @@ public sealed class AiAnalysisService
                 ReversalSignal = GetString(root, "reversalSignal", "reversal_signal", "reversal", "reversalDirection", "signal"),
                 ReversalProbability = GetString(root, "reversalProbability", "reversal_probability", "probability"),
                 CurrentPrice = ParsePrice(GetString(root, "currentPrice", "current_price", "lastPrice", "price")),
+                BullProbability = bullBearSplit.Bull,
+                BearProbability = bullBearSplit.Bear,
                 PossibleSignals = GetList(root, "possibleSignals", "possible_signals", "hiddenSignals", "additionalSignals"),
                 SignalBias = GetString(root, "signalBias", "signal_bias", "biasNote"),
                 VisibleTimeframes = GetList(root, "visibleTimeframes", "visible_timeframes", "timeframes"),
@@ -672,9 +703,11 @@ public sealed class AiAnalysisService
                 Indicators = GetList(root, "indicators", "visibleIndicators", "indicatorsObserved"),
                 SupportLevels = GetList(root, "supportLevels", "support_levels", "support", "supports", "keySupport"),
                 ResistanceLevels = GetList(root, "resistanceLevels", "resistance_levels", "resistance", "resistances", "keyResistance"),
+                PriceLadder = GetPriceLadder(root),
                 Predictions = GetPredictions(root),
                 Evidence = GetList(root, "evidence", "observations", "keyObservations", "reasons"),
                 NewsContext = GetString(root, "newsContext", "news_context", "news", "newsSummary"),
+                NewsHighlight = GetNewsHighlight(root),
                 Rationale = GetString(root, "rationale", "analysis", "summary", "explanation", "conclusion"),
                 Recommendation = GetString(root, "recommendation", "action", "tradePlan", "suggestion"),
                 RiskNote = GetString(root, "riskNote", "risk_note", "risk", "risks", "disclaimer")
@@ -818,7 +851,12 @@ public sealed class AiAnalysisService
         return new List<string>();
     }
 
-    private static decimal? ParsePrice(string? value)
+    /// <summary>
+    /// Extracts the first decimal number from text such as "22,354.21" or "22354.21 (last)".
+    /// Internal so the dashboard presentation layer can reuse the exact price parsing the
+    /// AI response fields already go through.
+    /// </summary>
+    internal static decimal? ParsePrice(string? value)
     {
         if (string.IsNullOrWhiteSpace(value)) return null;
 
@@ -948,6 +986,117 @@ public sealed class AiAnalysisService
         }
 
         return predictions;
+    }
+
+    /// <summary>
+    /// Reads the bull/bear probability split. Values go through <see cref="ParsePercent"/> so
+    /// plain numbers and numeric strings ("62.5%", "62.5") are both accepted, and a provider
+    /// that answered with 0-1 fractions gets them scaled to percentages here, matching the
+    /// fraction convention the prediction display applies to scenario probabilities.
+    /// </summary>
+    private static (decimal? Bull, decimal? Bear) GetBullBearProbabilities(JsonElement root)
+    {
+        var bull = ParsePercent(GetString(root, "bullProbability", "bull_probability"));
+        var bear = ParsePercent(GetString(root, "bearProbability", "bear_probability"));
+
+        if (LooksLikeFractionProbabilities(new[] { bull, bear }))
+        {
+            bull *= 100m;
+            bear *= 100m;
+        }
+
+        return (bull, bear);
+    }
+
+    /// <summary>
+    /// True when at least one probability is supplied and every supplied value sits in the
+    /// 0-1 range, i.e. the provider answered with fractions instead of percentages. Absent
+    /// values never disqualify the check.
+    /// </summary>
+    private static bool LooksLikeFractionProbabilities(IEnumerable<decimal?> values)
+    {
+        var supplied = false;
+        foreach (var value in values)
+        {
+            if (!value.HasValue) continue;
+            if (value.Value < 0m || value.Value > 1m) return false;
+            supplied = true;
+        }
+
+        return supplied;
+    }
+
+    /// <summary>
+    /// Reads the structured price ladder. A row survives only when it carries a parseable
+    /// price, and the common field aliases are accepted ("name" for label, "kind"/"type" for
+    /// side, "percent"/"chance" for probability, "rationale" for reason) so a loosely
+    /// conforming model still produces a usable ladder. Ladder probabilities that arrived as
+    /// 0-1 fractions are scaled to percentages like the bull/bear split.
+    /// </summary>
+    private static List<PriceLadderLevel> GetPriceLadder(JsonElement root)
+    {
+        var ladder = new List<PriceLadderLevel>();
+        if (!root.TryGetProperty("priceLadder", out var value) || value.ValueKind != JsonValueKind.Array)
+        {
+            return ladder;
+        }
+
+        foreach (var item in value.EnumerateArray())
+        {
+            if (item.ValueKind != JsonValueKind.Object) continue;
+
+            // Without a price the row cannot be placed anywhere on the ladder, so it is
+            // dropped rather than shown with an invented level.
+            var price = ParsePrice(GetString(item, "price"));
+            if (!price.HasValue) continue;
+
+            ladder.Add(new PriceLadderLevel
+            {
+                Price = price,
+                Label = GetString(item, "label", "name").Trim(),
+                Side = GetString(item, "side", "kind", "type").Trim().ToLowerInvariant(),
+                Probability = ParsePercent(GetString(item, "probability", "percent", "chance")),
+                Reason = GetString(item, "reason", "rationale").Trim()
+            });
+        }
+
+        if (LooksLikeFractionProbabilities(ladder.Select(level => level.Probability)))
+        {
+            foreach (var level in ladder) level.Probability *= 100m;
+        }
+
+        return ladder;
+    }
+
+    /// <summary>
+    /// Reads the single news highlight. A missing, null or non-object value means no
+    /// highlight, and an object whose four fields are all blank is treated the same way so
+    /// no empty highlight card is ever rendered.
+    /// </summary>
+    private static NewsHighlight? GetNewsHighlight(JsonElement root)
+    {
+        if (!root.TryGetProperty("newsHighlight", out var value) || value.ValueKind != JsonValueKind.Object)
+        {
+            return null;
+        }
+
+        var highlight = new NewsHighlight
+        {
+            Headline = GetString(value, "headline").Trim(),
+            Source = GetString(value, "source").Trim(),
+            Age = GetString(value, "age").Trim(),
+            Summary = GetString(value, "summary").Trim()
+        };
+
+        if (string.IsNullOrWhiteSpace(highlight.Headline)
+            && string.IsNullOrWhiteSpace(highlight.Source)
+            && string.IsNullOrWhiteSpace(highlight.Age)
+            && string.IsNullOrWhiteSpace(highlight.Summary))
+        {
+            return null;
+        }
+
+        return highlight;
     }
 
     private static string StripCodeFence(string text)

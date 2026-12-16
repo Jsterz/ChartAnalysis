@@ -5,48 +5,50 @@
     <Application.Resources>
 
         <!-- ===== Shared palette =====
-             Monochrome UI: black surfaces, dark grey for static labels/descriptions,
-             light grey for generated data, white for headings, dropdown selections and
-             button text. Colour is reserved for important market information:
-             green = bull, red = bear / risk. Single-use colours stay inline at their
-             usage sites. -->
-        <SolidColorBrush x:Key="BlackBrush" Color="#000000" />
-        <SolidColorBrush x:Key="CardBackgroundBrush" Color="#141414" />
-        <SolidColorBrush x:Key="ButtonBackgroundBrush" Color="#2A2A2A" />
-        <SolidColorBrush x:Key="ButtonBorderBrush" Color="#5C5C5C" />
-        <SolidColorBrush x:Key="ButtonHoverBrush" Color="#3B3B3B" />
-        <SolidColorBrush x:Key="ButtonHoverBorderBrush" Color="#C8C8C8" />
-        <SolidColorBrush x:Key="ButtonPressedBrush" Color="#525252" />
-        <SolidColorBrush x:Key="ButtonActiveBrush" Color="#7C7C7C" />
-        <SolidColorBrush x:Key="ButtonDisabledBrush" Color="#171717" />
-        <SolidColorBrush x:Key="ButtonDisabledBorderBrush" Color="#343434" />
-        <SolidColorBrush x:Key="ButtonDisabledTextBrush" Color="#666666" />
-        <SolidColorBrush x:Key="ButtonPrimaryHoverBrush" Color="#E6E6E6" />
-        <SolidColorBrush x:Key="ButtonPrimaryPressedBrush" Color="#C8C8C8" />
-        <SolidColorBrush x:Key="DropdownBackgroundBrush" Color="#242424" />
-        <SolidColorBrush x:Key="CardBorderBrush" Color="#2B2B2B" />
-        <SolidColorBrush x:Key="ControlBorderBrush" Color="#333333" />
-        <SolidColorBrush x:Key="MenuHoverBrush" Color="#2A2A2A" />
-        <SolidColorBrush x:Key="NewsfeedBorderBrush" Color="#3A3A3A" />
-        <SolidColorBrush x:Key="MidGreyBrush" Color="#555555" />
-        <SolidColorBrush x:Key="DimGreyBrush" Color="#666666" />
-        <SolidColorBrush x:Key="MutedTextBrush" Color="#888888" />
-        <SolidColorBrush x:Key="FocusBorderBrush" Color="#AAAAAA" />
-        <SolidColorBrush x:Key="LightTextBrush" Color="#E8E8E8" />
+             Dark-navy UI: deep navy app surfaces, navy cards with blue-grey borders,
+             near-white primary text, blue-grey secondary text. Colour is reserved for
+             important market information: green = bull, red = bear / risk, blue = the
+             interactive accent. Single-use colours stay inline at their usage sites. -->
+        <SolidColorBrush x:Key="BlackBrush" Color="#0B1118" />
+        <SolidColorBrush x:Key="CardBackgroundBrush" Color="#111A24" />
+        <SolidColorBrush x:Key="ButtonBackgroundBrush" Color="#1A2636" />
+        <SolidColorBrush x:Key="ButtonBorderBrush" Color="#33465C" />
+        <SolidColorBrush x:Key="ButtonHoverBrush" Color="#243448" />
+        <SolidColorBrush x:Key="ButtonHoverBorderBrush" Color="#8FA8C4" />
+        <SolidColorBrush x:Key="ButtonPressedBrush" Color="#2E4259" />
+        <SolidColorBrush x:Key="ButtonActiveBrush" Color="#4F86E8" />
+        <SolidColorBrush x:Key="ButtonDisabledBrush" Color="#0F161F" />
+        <SolidColorBrush x:Key="ButtonDisabledBorderBrush" Color="#1E2A38" />
+        <SolidColorBrush x:Key="ButtonDisabledTextBrush" Color="#556477" />
+        <SolidColorBrush x:Key="ButtonPrimaryHoverBrush" Color="#DCE6F5" />
+        <SolidColorBrush x:Key="ButtonPrimaryPressedBrush" Color="#C2D1E4" />
+        <SolidColorBrush x:Key="AccentBrush" Color="#4F86E8" />
+        <SolidColorBrush x:Key="AccentHoverBrush" Color="#6D9CF0" />
+        <SolidColorBrush x:Key="AccentPressedBrush" Color="#3A6CD3" />
+        <SolidColorBrush x:Key="DropdownBackgroundBrush" Color="#172230" />
+        <SolidColorBrush x:Key="CardBorderBrush" Color="#233142" />
+        <SolidColorBrush x:Key="ControlBorderBrush" Color="#2B3D52" />
+        <SolidColorBrush x:Key="MenuHoverBrush" Color="#1C2A3A" />
+        <SolidColorBrush x:Key="NewsfeedBorderBrush" Color="#233142" />
+        <SolidColorBrush x:Key="MidGreyBrush" Color="#4E6076" />
+        <SolidColorBrush x:Key="DimGreyBrush" Color="#607288" />
+        <SolidColorBrush x:Key="MutedTextBrush" Color="#93A1B3" />
+        <SolidColorBrush x:Key="FocusBorderBrush" Color="#7FA6E0" />
+        <SolidColorBrush x:Key="LightTextBrush" Color="#F3F6FB" />
         <SolidColorBrush x:Key="WhiteBrush" Color="#FFFFFF" />
-        <SolidColorBrush x:Key="AttentionBrush" Color="#FCA5A5" />
-        <SolidColorBrush x:Key="NewsfeedHeadingBrush" Color="#EEF1F6" />
-        <SolidColorBrush x:Key="NewsfeedLightBrush" Color="#C8CDD4" />
-        <SolidColorBrush x:Key="NewsfeedSecondaryBrush" Color="#9AA0A8" />
-        <SolidColorBrush x:Key="NewsfeedMutedBrush" Color="#7E8796" />
-        <SolidColorBrush x:Key="NewsfeedMutedDarkBrush" Color="#6E7683" />
-        <SolidColorBrush x:Key="ComingUpBrush" Color="#FF6B6B" />
-        <SolidColorBrush x:Key="NewsAlertBrush" Color="#E5484D" />
-        <SolidColorBrush x:Key="InfoBlueBrush" Color="#5B8DEF" />
-        <SolidColorBrush x:Key="UpBrush" Color="#4ADE80" />
-        <SolidColorBrush x:Key="UpDullBrush" Color="#3A8F5B" />
-        <SolidColorBrush x:Key="DownBrush" Color="#F87171" />
-        <SolidColorBrush x:Key="DownDullBrush" Color="#B15B5B" />
+        <SolidColorBrush x:Key="AttentionBrush" Color="#F7A6AE" />
+        <SolidColorBrush x:Key="NewsfeedHeadingBrush" Color="#F3F6FB" />
+        <SolidColorBrush x:Key="NewsfeedLightBrush" Color="#D3DCE8" />
+        <SolidColorBrush x:Key="NewsfeedSecondaryBrush" Color="#93A1B3" />
+        <SolidColorBrush x:Key="NewsfeedMutedBrush" Color="#7F90A5" />
+        <SolidColorBrush x:Key="NewsfeedMutedDarkBrush" Color="#66788C" />
+        <SolidColorBrush x:Key="ComingUpBrush" Color="#FF7A85" />
+        <SolidColorBrush x:Key="NewsAlertBrush" Color="#F26D7D" />
+        <SolidColorBrush x:Key="InfoBlueBrush" Color="#4F86E8" />
+        <SolidColorBrush x:Key="UpBrush" Color="#35C78A" />
+        <SolidColorBrush x:Key="UpDullBrush" Color="#268A66" />
+        <SolidColorBrush x:Key="DownBrush" Color="#F26D7D" />
+        <SolidColorBrush x:Key="DownDullBrush" Color="#A24C5A" />
 
         <!-- Default text colour shared by every window. -->
         <Style TargetType="TextBlock">
@@ -70,11 +72,11 @@
              That keeps the ladder obvious and lets a toggled-on button's active state
              (ToggleButtonState.IsActive, set by SetToggleButtonPressed) win over
              hover/pressed while still yielding to disabled:
-               rest      #2A fill, #5C border, white text
-               hover     #3B fill, #C8 border, white text
-               pressed   #52 fill, white border, white text (mouse down)
-               active    #7C fill, white border, white text (toggle buttons only)
-               disabled  #17 fill, #34 border, #66 text, normal weight, arrow cursor
+               rest      #1A2636 fill, #33465C border, white text
+               hover     #243448 fill, #8FA8C4 border, white text
+               pressed   #2E4259 fill, white border, white text (mouse down)
+               active    #4F86E8 fill (blue accent), white border, white text (toggles only)
+               disabled  #0F161F fill, #1E2A38 border, #556477 text, normal weight, arrow cursor
              Keyboard focus deliberately adds no background/border highlight, so a
              clicked button does not stay lit after the mouse is released. -->
         <Style x:Key="BaseButtonStyle" TargetType="Button">
@@ -136,6 +138,36 @@
         </Style>
 
         <Style TargetType="Button" BasedOn="{StaticResource BaseButtonStyle}" />
+
+        <!-- High-emphasis action: blue accent fill, white text, lighter blue hover,
+             darker blue pressed, and the same clearly muted disabled state as every
+             other button. Inherits the compact dimensions and focus handling of the
+             implicit Button style above. -->
+        <Style x:Key="AccentButton" TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
+            <Setter Property="Background" Value="{StaticResource AccentBrush}" />
+            <Setter Property="BorderBrush" Value="{StaticResource AccentBrush}" />
+            <Setter Property="Foreground" Value="{StaticResource WhiteBrush}" />
+            <Style.Triggers>
+                <Trigger Property="IsMouseOver" Value="True">
+                    <Setter Property="Background" Value="{StaticResource AccentHoverBrush}" />
+                    <Setter Property="BorderBrush" Value="{StaticResource AccentHoverBrush}" />
+                    <Setter Property="Foreground" Value="{StaticResource WhiteBrush}" />
+                </Trigger>
+                <Trigger Property="IsPressed" Value="True">
+                    <Setter Property="Background" Value="{StaticResource AccentPressedBrush}" />
+                    <Setter Property="BorderBrush" Value="{StaticResource AccentPressedBrush}" />
+                    <Setter Property="Foreground" Value="{StaticResource WhiteBrush}" />
+                </Trigger>
+                <Trigger Property="IsEnabled" Value="False">
+                    <Setter Property="Background" Value="{StaticResource ButtonDisabledBrush}" />
+                    <Setter Property="BorderBrush" Value="{StaticResource ButtonDisabledBorderBrush}" />
+                    <Setter Property="Foreground" Value="{StaticResource ButtonDisabledTextBrush}" />
+                    <Setter Property="FontWeight" Value="Normal" />
+                    <Setter Property="Opacity" Value="1" />
+                    <Setter Property="Cursor" Value="Arrow" />
+                </Trigger>
+            </Style.Triggers>
+        </Style>
 
         <!-- Tooltips use the system's light background by default. The app-wide light
              TextBlock foreground then lands on that light surface and the text becomes

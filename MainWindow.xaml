@@ -11,8 +11,8 @@
         PreviewKeyDown="MainWindow_PreviewKeyDown"
         Background="{StaticResource BlackBrush}">
     <Window.Resources>
-        <!-- Monochrome UI: black surfaces, dark grey for static labels/descriptions, light grey for
-             generated data, white for headings, dropdown selections and button text.
+        <!-- Dark-navy UI: deep navy surfaces, blue-grey for static labels/descriptions, near-white
+             for generated data and headings, blue accent for primary actions and active toggles.
              Colour is reserved for important market information: green = bull, red = bear / risk.
              The shared palette, default TextBlock/Button styles and the overlay scrollbar pair
              live in App.xaml; this window keeps its more specific overrides. -->
@@ -299,11 +299,11 @@
             <Setter Property="Foreground" Value="{StaticResource WhiteBrush}" />
             <Style.Triggers>
                 <Trigger Property="IsMouseOver" Value="True">
-                    <Setter Property="Background" Value="{StaticResource ButtonPressedBrush}" />
+                    <Setter Property="Background" Value="{StaticResource ButtonHoverBrush}" />
                     <Setter Property="BorderBrush" Value="{StaticResource WhiteBrush}" />
                 </Trigger>
                 <Trigger Property="IsPressed" Value="True">
-                    <Setter Property="Background" Value="{StaticResource ButtonActiveBrush}" />
+                    <Setter Property="Background" Value="{StaticResource ButtonPressedBrush}" />
                     <Setter Property="BorderBrush" Value="{StaticResource WhiteBrush}" />
                 </Trigger>
                 <Trigger Property="IsEnabled" Value="False">
@@ -324,8 +324,8 @@
             <Setter Property="VerticalAlignment" Value="Top" />
         </Style>
 
-        <!-- Flat menu entry used by the top-right menu. The chevron hints that the entry
-             expands a panel to the left on hover. -->
+        <!-- Flat menu entry used by the right drawer's root page. The chevron on the
+             right hints that the entry swaps the drawer to its page. -->
         <Style x:Key="MenuEntryButton" TargetType="Button">
             <Setter Property="Foreground" Value="{StaticResource LightTextBrush}" />
             <Setter Property="Background" Value="Transparent" />
@@ -344,10 +344,10 @@
                                 CornerRadius="4">
                             <Grid>
                                 <ContentPresenter HorizontalAlignment="Left" VerticalAlignment="Center"
-                                                  Margin="26,0,12,0" />
-                                <TextBlock Text="‹" Foreground="{StaticResource MutedTextBrush}" FontSize="16"
-                                           HorizontalAlignment="Left" VerticalAlignment="Center"
-                                           Margin="10,0,0,0" IsHitTestVisible="False" />
+                                                  Margin="12,0,26,0" />
+                                <TextBlock Text="›" Foreground="{StaticResource MutedTextBrush}" FontSize="16"
+                                           HorizontalAlignment="Right" VerticalAlignment="Center"
+                                           Margin="0,0,10,0" IsHitTestVisible="False" />
                             </Grid>
                         </Border>
                         <ControlTemplate.Triggers>
@@ -397,7 +397,7 @@
             </Setter>
             <Style.Triggers>
                 <Trigger Property="IsMouseOver" Value="True">
-                    <Setter Property="Foreground" Value="#60A5FA" />
+                    <Setter Property="Foreground" Value="{StaticResource AccentHoverBrush}" />
                 </Trigger>
                 <Trigger Property="IsPressed" Value="True">
                     <Setter Property="Foreground" Value="{StaticResource WhiteBrush}" />
@@ -409,6 +409,34 @@
                     <Setter Property="Cursor" Value="Arrow" />
                 </Trigger>
             </Style.Triggers>
+        </Style>
+
+        <!-- Transparent click target wrapping a heavyweight row's sparkline. The
+             template intentionally draws no hover/pressed chrome so only the
+             plotted trend line is visible; the button and the stock-code link
+             share the same selection handler. -->
+        <Style x:Key="TrendButton" TargetType="Button">
+            <Setter Property="Background" Value="Transparent" />
+            <Setter Property="BorderThickness" Value="0" />
+            <Setter Property="Padding" Value="0" />
+            <Setter Property="Margin" Value="0" />
+            <Setter Property="MinWidth" Value="0" />
+            <Setter Property="Height" Value="Auto" />
+            <Setter Property="HorizontalAlignment" Value="Center" />
+            <Setter Property="VerticalAlignment" Value="Center" />
+            <Setter Property="HorizontalContentAlignment" Value="Center" />
+            <Setter Property="VerticalContentAlignment" Value="Center" />
+            <Setter Property="Cursor" Value="Hand" />
+            <Setter Property="FocusVisualStyle" Value="{x:Null}" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border Background="Transparent">
+                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" />
+                        </Border>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
         </Style>
 
         <Style x:Key="Card" TargetType="Border">
@@ -491,56 +519,12 @@
             <Setter Property="Padding" Value="10" />
         </Style>
 
-        <Style x:Key="DetailBlock" TargetType="StackPanel">
-            <Setter Property="Width" Value="340" />
-            <Setter Property="Margin" Value="0,0,14,12" />
-        </Style>
-
-        <Style x:Key="DetailCard" TargetType="Border">
-            <Setter Property="Background" Value="#181818" />
-            <Setter Property="BorderBrush" Value="#303030" />
-            <Setter Property="BorderThickness" Value="1" />
-            <Setter Property="CornerRadius" Value="8" />
-            <Setter Property="Padding" Value="12" />
-            <!-- The trailing 12px margin is cancelled by the details panel's 2px
-                 right/bottom padding so every visible gap and outer edge is 12px. -->
-            <Setter Property="Margin" Value="0,0,12,12" />
-        </Style>
-
-        <Style x:Key="DetailHeader" TargetType="TextBlock">
-            <Setter Property="FontSize" Value="13" />
-            <Setter Property="FontWeight" Value="SemiBold" />
-            <Setter Property="Margin" Value="0,0,0,8" />
-        </Style>
-
-        <Style x:Key="DetailSubHeader" TargetType="TextBlock">
-            <Setter Property="Foreground" Value="{StaticResource MutedTextBrush}" />
-            <Setter Property="FontSize" Value="11" />
-            <Setter Property="FontWeight" Value="SemiBold" />
-            <Setter Property="Margin" Value="0,8,0,2" />
-        </Style>
-
-        <Style x:Key="LightItemsControl" TargetType="ItemsControl">
-            <Setter Property="Foreground" Value="{StaticResource LightTextBrush}" />
-            <Setter Property="TextElement.Foreground" Value="{StaticResource LightTextBrush}" />
-            <Setter Property="ItemTemplate">
-                <Setter.Value>
-                    <DataTemplate>
-                        <TextBlock Text="{Binding}"
-                                   Foreground="{StaticResource LightTextBrush}"
-                                   TextWrapping="Wrap"
-                                   Margin="0,0,0,2" />
-                    </DataTemplate>
-                </Setter.Value>
-            </Setter>
-        </Style>
-
-        <!-- ===== Merged Newsfeed drawer styles (gray #262626 panels, as in the
-             standalone Newsfeed app / System Monitor screenshot) ===== -->
+        <!-- ===== Merged Newsfeed drawer styles (navy card panels matching the
+             main window's dark-navy system) ===== -->
         <BooleanToVisibilityConverter x:Key="BoolToVis" />
 
         <Style x:Key="NewsfeedPanelStyle" TargetType="Border">
-            <Setter Property="Background" Value="#262626" />
+            <Setter Property="Background" Value="{StaticResource CardBackgroundBrush}" />
             <Setter Property="BorderBrush" Value="{StaticResource NewsfeedBorderBrush}" />
             <Setter Property="BorderThickness" Value="1" />
             <Setter Property="CornerRadius" Value="10" />
@@ -591,79 +575,100 @@
     <Grid Margin="16">
         <Grid.RowDefinitions>
             <RowDefinition Height="Auto" />
-            <RowDefinition Height="Auto" />
             <RowDefinition Height="*" />
         </Grid.RowDefinitions>
 
-        <Border Grid.Row="0" Style="{StaticResource Card}" Margin="0,0,0,12">
-            <DockPanel>
-                <!-- App icon takes the old menu button's place at the far left. -->
-                <Border DockPanel.Dock="Left" Margin="0,0,12,0"
-                        Style="{StaticResource IconTileBorder}">
-                    <Image Source="/Assets/icon.png" Margin="3" Stretch="Uniform"
-                           ToolTip="Chart Analysis AI" />
-                </Border>
-                <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
-                    <Button x:Name="AnalyzeNowButton" Content="&#xE722;"
-                            Width="28" Height="28" Padding="0" Margin="0,0,6,0"
-                            VerticalAlignment="Center" FontFamily="Segoe MDL2 Assets" FontSize="14"
-                            Click="AnalyzeNowButton_Click"
-                            AutomationProperties.Name="Capture &amp; Analyze"
-                            ToolTip="Capture &amp; Analyze" />
-                    <Button x:Name="AutoModeButton" Content="&#xE895;"
-                            Width="28" Height="28" Padding="0" Margin="0,0,6,0"
-                            VerticalAlignment="Center" FontFamily="Segoe MDL2 Assets" FontSize="14"
-                            Click="AutoModeButton_Click"
-                            AutomationProperties.Name="Auto mode"
-                            ToolTip="Auto mode" />
-                    <Button x:Name="NewsfeedButton" Width="28" Height="28" Padding="0" Margin="0,0,6,0"
-                            VerticalAlignment="Center"
-                            Click="NewsfeedButton_Click"
-                            AutomationProperties.Name="Open newsfeed"
-                            ToolTip="Newsfeed - headlines, economic calendar &amp; heavyweights">
-                        <Image Source="/Assets/NewsIconWhite.png" Width="16" Height="16" Stretch="Uniform" />
-                    </Button>
-                    <!-- Menu button moved to the far right (where Auto mode was). -->
-                    <Button x:Name="MainMenuButton" Content="☰"
-                            Width="28" Height="28" Padding="0" Margin="0"
-                            VerticalAlignment="Center" FontSize="14"
-                            Click="MainMenuButton_Click"
-                            AutomationProperties.Name="Open menu"
-                            ToolTip="Open menu" />
-                </StackPanel>
-                <StackPanel>
-                    <TextBlock Text="Chart Analysis AI" FontSize="20" FontWeight="Bold" Foreground="{StaticResource WhiteBrush}" />
-                    <TextBlock Text="Screenshot-driven index chart analysis" Style="{StaticResource MutedText}" />
-                </StackPanel>
-            </DockPanel>
-        </Border>
+        <!-- Borderless Analysis header: title and green status dot over the status
+             subtitle on the left, primary actions on the right. -->
+        <Grid Grid.Row="0" Margin="0,0,0,12">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="Auto" />
+            </Grid.ColumnDefinitions>
 
-        <Border Grid.Row="1" Background="{StaticResource CardBackgroundBrush}" BorderBrush="{StaticResource CardBorderBrush}" BorderThickness="1"
-                CornerRadius="8" Padding="12,8" Margin="0,0,0,12">
-            <DockPanel>
-                <TextBlock x:Name="NextRunText" DockPanel.Dock="Right" Text="Next run: -"
-                           Style="{StaticResource MutedText}" HorizontalAlignment="Right" />
-                <TextBlock x:Name="AnalysisTimeoutText" DockPanel.Dock="Right" Margin="0,0,18,0"
-                           Foreground="{StaticResource MutedTextBrush}" FontSize="12"
-                           Visibility="Collapsed" HorizontalAlignment="Right" />
-                <!-- Newsfeed status info lives in the main status bar while the newsfeed view is open. -->
-                <StackPanel x:Name="NewsfeedStatusInfoPanel" DockPanel.Dock="Right" Orientation="Horizontal"
-                            Margin="0,0,18,0" VerticalAlignment="Center" Visibility="Collapsed">
-                    <TextBlock x:Name="NextEventText" FontSize="11.5" Foreground="{StaticResource NewsfeedMutedBrush}"
-                               TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
-                    <TextBlock Text="  ·  " FontSize="11.5" Foreground="#454B54" VerticalAlignment="Center" />
-                    <TextBlock x:Name="NewsfeedIntervalText" FontSize="11.5" Foreground="{StaticResource NewsfeedMutedBrush}"
-                               VerticalAlignment="Center" />
+            <StackPanel Grid.Column="0" VerticalAlignment="Center">
+                <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                    <TextBlock Text="Analysis" FontSize="20" FontWeight="Bold"
+                               Foreground="{StaticResource WhiteBrush}" VerticalAlignment="Center" />
+                    <Ellipse x:Name="HeaderStatusDot" Width="8" Height="8" Margin="10,0,0,0"
+                             Fill="{StaticResource UpBrush}" VerticalAlignment="Center" />
                 </StackPanel>
-                <TextBlock x:Name="NewsfeedStatusText" DockPanel.Dock="Left" Margin="0,0,18,0"
-                           FontSize="11.5" Foreground="{StaticResource NewsfeedSecondaryBrush}" Text="Loading headlines..."
-                           TextTrimming="CharacterEllipsis" VerticalAlignment="Center"
-                           Visibility="Collapsed" />
-                <TextBlock x:Name="StatusText" Text="Ready" Style="{StaticResource MutedText}" />
-            </DockPanel>
-        </Border>
+                <Grid Margin="0,4,0,0" VerticalAlignment="Center">
+                    <Grid x:Name="AnalysisStatusPanel" VerticalAlignment="Center">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <TextBlock x:Name="StatusText" Grid.Column="0" Text="Ready"
+                                   Style="{StaticResource MutedText}" VerticalAlignment="Center" />
+                        <TextBlock x:Name="NextRunText" Grid.Column="1" Text="Next run: -" Margin="14,0,0,0"
+                                   Style="{StaticResource MutedText}" VerticalAlignment="Center" />
+                        <TextBlock x:Name="AnalysisTimeoutText" Grid.Column="2" Margin="14,0,0,0"
+                                   Foreground="{StaticResource MutedTextBrush}" FontSize="12"
+                                   Visibility="Collapsed" VerticalAlignment="Center" />
+                    </Grid>
+                    <!-- Newsfeed status info lives in the header subtitle while the newsfeed view is open. -->
+                    <Grid x:Name="NewsfeedStatusPanel" VerticalAlignment="Center" Visibility="Collapsed">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <TextBlock x:Name="NewsfeedStatusText" Grid.Column="0" Margin="0,0,18,0"
+                                   FontSize="11.5" Foreground="{StaticResource NewsfeedSecondaryBrush}"
+                                   Text="Loading headlines..."
+                                   TextTrimming="CharacterEllipsis" VerticalAlignment="Center"
+                                   Visibility="Collapsed" />
+                        <StackPanel x:Name="NewsfeedStatusInfoPanel" Grid.Column="1" Orientation="Horizontal"
+                                    VerticalAlignment="Center" Visibility="Collapsed">
+                            <TextBlock x:Name="NextEventText" FontSize="11.5" Foreground="{StaticResource NewsfeedMutedBrush}"
+                                       TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
+                            <TextBlock Text="  ·  " FontSize="11.5" Foreground="#4A5B70" VerticalAlignment="Center" />
+                            <TextBlock x:Name="NewsfeedIntervalText" FontSize="11.5" Foreground="{StaticResource NewsfeedMutedBrush}"
+                                       VerticalAlignment="Center" />
+                        </StackPanel>
+                    </Grid>
+                </Grid>
+            </StackPanel>
 
-        <Grid Grid.Row="2">
+            <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center" Margin="12,0,0,0">
+                <Button x:Name="AnalyzeNowButton" Content="Capture &amp; Analyze"
+                        Style="{StaticResource AccentButton}"
+                        Height="28" Padding="12,0" Margin="0,0,6,0"
+                        VerticalAlignment="Center"
+                        Click="AnalyzeNowButton_Click"
+                        AutomationProperties.Name="Capture &amp; Analyze"
+                        ToolTip="Capture &amp; Analyze" />
+                <Button x:Name="AutoModeButton"
+                        Height="28" Padding="10,0" Margin="0,0,6,0"
+                        VerticalAlignment="Center"
+                        Click="AutoModeButton_Click"
+                        AutomationProperties.Name="Auto mode"
+                        ToolTip="Start auto mode">
+                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                        <Ellipse x:Name="AutoModeDot" Width="7" Height="7" Margin="0,0,6,0"
+                                 Fill="{StaticResource UpBrush}" VerticalAlignment="Center"
+                                 Visibility="Collapsed" />
+                        <TextBlock x:Name="AutoModeText" Text="Auto: Off" VerticalAlignment="Center"
+                                   Foreground="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" />
+                    </StackPanel>
+                </Button>
+                <Button x:Name="NewsfeedButton" Content="Newsfeed"
+                        Height="28" Padding="12,0" Margin="0,0,6,0"
+                        VerticalAlignment="Center"
+                        Click="NewsfeedButton_Click"
+                        AutomationProperties.Name="Open newsfeed"
+                        ToolTip="Newsfeed - headlines, economic calendar &amp; heavyweights" />
+                <Button x:Name="MainMenuButton" Content="☰"
+                        Width="28" Height="28" Padding="0" Margin="0"
+                        VerticalAlignment="Center" FontSize="14"
+                        Click="MainMenuButton_Click"
+                        AutomationProperties.Name="Open menu"
+                        ToolTip="Open menu" />
+            </StackPanel>
+        </Grid>
+
+        <Grid Grid.Row="1">
             <Grid.ColumnDefinitions>
                 <ColumnDefinition Width="*" />
             </Grid.ColumnDefinitions>
@@ -682,8 +687,8 @@
                              MainWindow_SizeChanged switches between them. -->
                         <Grid x:Name="PreviewVerdictRow" Margin="0,0,0,12">
                             <Grid.ColumnDefinitions>
-                                <ColumnDefinition x:Name="PreviewColumn" Width="1.2*" />
-                                <ColumnDefinition x:Name="VerdictColumn" Width="1*" />
+                                <ColumnDefinition x:Name="PreviewColumn" Width="3*" />
+                                <ColumnDefinition x:Name="VerdictColumn" Width="2*" />
                             </Grid.ColumnDefinitions>
                             <Grid.RowDefinitions>
                                 <RowDefinition x:Name="PreviewRow" Height="Auto" />
@@ -693,92 +698,189 @@
                             <Border x:Name="CapturedImagesPanel" Grid.Row="0" Grid.Column="0"
                                     Style="{StaticResource Card}" Margin="0,0,6,0">
                                 <StackPanel>
-                                    <TextBlock Text="Captured images" Style="{StaticResource SectionTitle}" />
-                                    <Grid>
-                                        <Grid.ColumnDefinitions>
-                                            <ColumnDefinition Width="*" />
-                                        </Grid.ColumnDefinitions>
-                                        <StackPanel Grid.Column="0" Margin="0">
-                                            <TextBlock Text="Chart" Style="{StaticResource FieldLabel}" />
-                                            <Border Style="{StaticResource SubtleBorder}" Height="220" Padding="0">
-                                                <Grid>
-                                                    <Image x:Name="PreviewImage" Stretch="Uniform" Cursor="Hand"
-                                                           ToolTip="Click to enlarge - copy or save the snapshot"
-                                                           MouseLeftButtonDown="PreviewImage_MouseLeftButtonDown" />
-                                                    <TextBlock x:Name="PreviewPlaceholder"
-                                                               Text="No capture yet - click Capture &amp; Analyze."
-                                                               Style="{StaticResource MutedText}"
-                                                               HorizontalAlignment="Center" VerticalAlignment="Center"
-                                                               IsHitTestVisible="False" />
-                                                </Grid>
-                                            </Border>
-                                        </StackPanel>
-                                        
-                                    </Grid>
-                                </StackPanel>
-                            </Border>
-
-                            <Border x:Name="VerdictPanel" Grid.Row="0" Grid.Column="1"
-                                    Style="{StaticResource Card}" Margin="6,0,0,0">
-                                <StackPanel>
                                     <Grid Margin="0,0,0,10">
                                         <Grid.ColumnDefinitions>
                                             <ColumnDefinition Width="*" />
                                             <ColumnDefinition Width="Auto" />
                                         </Grid.ColumnDefinitions>
-                                        <TextBlock Text="AI verdict" Style="{StaticResource SectionTitle}"
-                                                   Margin="0" VerticalAlignment="Center" />
-                                        <StackPanel Grid.Column="1" Orientation="Horizontal"
-                                                    VerticalAlignment="Center">
+                                        <StackPanel Grid.Column="0" Orientation="Horizontal" VerticalAlignment="Center">
+                                            <TextBlock Text="CAPTURED CHART" Style="{StaticResource SectionTitle}"
+                                                       Margin="0" VerticalAlignment="Center" />
+                                            <TextBlock x:Name="CapturedTimeframesText"
+                                                       Style="{StaticResource MutedText}"
+                                                       Margin="10,0,0,0" VerticalAlignment="Center" />
+                                        </StackPanel>
+                                        <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
                                             <Button x:Name="PreviousAnalysisButton"
                                                     Content="&#xE76B;"
-                                                    Width="28" Height="28" Padding="0" Margin="0,0,6,0"
+                                                    Width="28" Height="28" MinWidth="0" Padding="0" Margin="0,0,4,0"
                                                     FontFamily="Segoe MDL2 Assets" FontSize="14"
                                                     VerticalAlignment="Center"
                                                     Click="PreviousAnalysisButton_Click"
                                                     AutomationProperties.Name="Previous AI analysis"
                                                     ToolTip="Show the previous (older) AI analysis." />
+                                            <TextBlock x:Name="HistoryPositionText" Text="0 of 0"
+                                                       Style="{StaticResource MutedText}"
+                                                       Margin="4,0" VerticalAlignment="Center" />
                                             <Button x:Name="NextAnalysisButton"
                                                     Content="&#xE76C;"
-                                                    Width="28" Height="28" Padding="0" Margin="0,0,6,0"
+                                                    Width="28" Height="28" MinWidth="0" Padding="0" Margin="4,0,8,0"
                                                     FontFamily="Segoe MDL2 Assets" FontSize="14"
                                                     VerticalAlignment="Center"
                                                     Click="NextAnalysisButton_Click"
                                                     AutomationProperties.Name="Next AI analysis"
                                                     ToolTip="Show the next (newer) AI analysis." />
-                                            <Button x:Name="ShowRawExchangeButton"
-                                                    Content="&#xE8A5;"
-                                                    Width="28" Height="28" Padding="0" Margin="0,0,6,0"
-                                                    FontFamily="Segoe MDL2 Assets" FontSize="14"
-                                                    VerticalAlignment="Center"
-                                                    Click="ShowRawExchangeButton_Click"
-                                                    AutomationProperties.Name="Show AI request and response"
-                                                    ToolTip="Show the prompt sent to the AI and the API response for the selected analysis, for copying." />
-                                            <!-- Export follows the arrows: it always acts on the entry at the
+                                            <!-- Save follows the arrows: it always exports the entry at the
                                                  current history position, so it works while browsing history too.
-                                                 Both stay dead until an analysis exists (UpdateHistoryNavButtons). -->
-                                            <Button x:Name="CopyAnalysisButton"
-                                                    Content="&#xE8C8;"
-                                                    Width="28" Height="28" Padding="0" Margin="0,0,6,0"
-                                                    FontFamily="Segoe MDL2 Assets" FontSize="14"
-                                                    VerticalAlignment="Center"
-                                                    Click="CopyAnalysisButton_Click"
-                                                    AutomationProperties.Name="Copy analysis as text"
-                                                    ToolTip="Copy the displayed analysis as formatted text to the clipboard." />
+                                                 It stays dead until an analysis exists (UpdateHistoryNavButtons). -->
                                             <Button x:Name="SaveReportButton"
-                                                    Content="&#xE74E;"
-                                                    Width="28" Height="28" Padding="0" Margin="0"
-                                                    FontFamily="Segoe MDL2 Assets" FontSize="14"
+                                                    Content="Save"
+                                                    Height="28" Padding="10,0" Margin="0"
                                                     VerticalAlignment="Center"
                                                     Click="SaveReportButton_Click"
                                                     AutomationProperties.Name="Save analysis report"
                                                     ToolTip="Save the displayed analysis as a text or JSON report file." />
                                         </StackPanel>
                                     </Grid>
+                                    <Border x:Name="ChartPreviewSurface" Style="{StaticResource SubtleBorder}"
+                                            Height="360" Padding="0" ClipToBounds="True">
+                                        <Grid ClipToBounds="True">
+                                            <Image x:Name="PreviewImage" Stretch="Uniform" Cursor="Hand"
+                                                   RenderTransformOrigin="0.5,0.5"
+                                                   ToolTip="Click to enlarge - copy or save the snapshot"
+                                                   MouseLeftButtonDown="PreviewImage_MouseLeftButtonDown">
+                                                <Image.RenderTransform>
+                                                    <ScaleTransform x:Name="ChartZoomTransform" ScaleX="1" ScaleY="1" />
+                                                </Image.RenderTransform>
+                                            </Image>
+                                            <TextBlock x:Name="PreviewPlaceholder"
+                                                       Text="No capture yet - click Capture &amp; Analyze."
+                                                       Style="{StaticResource MutedText}"
+                                                       HorizontalAlignment="Center" VerticalAlignment="Center"
+                                                       IsHitTestVisible="False" />
+
+                                            <!-- Source and age of the selected history entry's capture. -->
+                                            <Border x:Name="CapturedBadgePanel"
+                                                    HorizontalAlignment="Left" VerticalAlignment="Bottom"
+                                                    Margin="8" Padding="8,3" CornerRadius="10"
+                                                    Background="#CC0B1118"
+                                                    BorderBrush="{StaticResource CardBorderBrush}" BorderThickness="1"
+                                                    IsHitTestVisible="False" Visibility="Collapsed">
+                                                <TextBlock x:Name="CapturedBadgeText" Text=""
+                                                           FontSize="11" Foreground="{StaticResource MutedTextBrush}" />
+                                            </Border>
+
+                                            <!-- Chart overlay actions: zoom about the centre and fullscreen. -->
+                                            <StackPanel Orientation="Horizontal" HorizontalAlignment="Right"
+                                                        VerticalAlignment="Top" Margin="8">
+                                                <Button x:Name="ZoomOutButton"
+                                                        Content="&#xE71F;"
+                                                        Width="28" Height="28" MinWidth="0" Padding="0" Margin="0,0,4,0"
+                                                        FontFamily="Segoe MDL2 Assets" FontSize="14"
+                                                        VerticalAlignment="Center"
+                                                        Click="ZoomOutButton_Click"
+                                                        AutomationProperties.Name="Zoom out chart"
+                                                        ToolTip="Zoom out" />
+                                                <Button x:Name="ZoomInButton"
+                                                        Content="&#xE8A3;"
+                                                        Width="28" Height="28" MinWidth="0" Padding="0" Margin="0,0,4,0"
+                                                        FontFamily="Segoe MDL2 Assets" FontSize="14"
+                                                        VerticalAlignment="Center"
+                                                        Click="ZoomInButton_Click"
+                                                        AutomationProperties.Name="Zoom in chart"
+                                                        ToolTip="Zoom in" />
+                                                <Button x:Name="FullscreenPreviewButton"
+                                                        Content="&#xE740;"
+                                                        Width="28" Height="28" MinWidth="0" Padding="0" Margin="0"
+                                                        FontFamily="Segoe MDL2 Assets" FontSize="14"
+                                                        VerticalAlignment="Center"
+                                                        Click="FullscreenPreviewButton_Click"
+                                                        AutomationProperties.Name="View captured chart fullscreen"
+                                                        ToolTip="View fullscreen - copy or save the snapshot" />
+                                            </StackPanel>
+                                        </Grid>
+                                    </Border>
+                                </StackPanel>
+                            </Border>
+
+                            <Border x:Name="VerdictPanel" Grid.Row="0" Grid.Column="1"
+                                    Style="{StaticResource Card}" Margin="6,0,0,0">
+                                <StackPanel>
+                                    <Grid Margin="0,0,0,8">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="*" />
+                                            <ColumnDefinition Width="Auto" />
+                                        </Grid.ColumnDefinitions>
+                                        <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                            <TextBlock Text="AI VERDICT" Style="{StaticResource SectionTitle}"
+                                                       Margin="0" VerticalAlignment="Center" />
+                                            <Border x:Name="ConfidenceBadge" Style="{StaticResource Badge}"
+                                                    Margin="10,0,0,0" Padding="8,2" VerticalAlignment="Center"
+                                                    Background="{StaticResource ControlBorderBrush}">
+                                                <TextBlock x:Name="ConfidenceText" Text="confidence n/a"
+                                                           FontSize="11" FontWeight="SemiBold"
+                                                           Foreground="{StaticResource MutedTextBrush}" />
+                                            </Border>
+                                        </StackPanel>
+                                        <StackPanel Grid.Column="1" Orientation="Horizontal"
+                                                    VerticalAlignment="Center">
+                                            <Button x:Name="ShowRawExchangeButton"
+                                                    Content="&#xE8A5;"
+                                                    Width="26" Height="26" MinWidth="0" Padding="0" Margin="0,0,4,0"
+                                                    FontFamily="Segoe MDL2 Assets" FontSize="13"
+                                                    VerticalAlignment="Center"
+                                                    Click="ShowRawExchangeButton_Click"
+                                                    AutomationProperties.Name="Show AI request and response"
+                                                    ToolTip="Show the prompt sent to the AI and the API response for the selected analysis, for copying." />
+                                            <!-- Export always acts on the entry at the current history
+                                                 position, so it works while browsing history too.
+                                                 It stays dead until an analysis exists (UpdateHistoryNavButtons). -->
+                                            <Button x:Name="CopyAnalysisButton"
+                                                    Content="&#xE8C8;"
+                                                    Width="26" Height="26" MinWidth="0" Padding="0" Margin="0"
+                                                    FontFamily="Segoe MDL2 Assets" FontSize="13"
+                                                    VerticalAlignment="Center"
+                                                    Click="CopyAnalysisButton_Click"
+                                                    AutomationProperties.Name="Copy analysis as text"
+                                                    ToolTip="Copy the displayed analysis as formatted text to the clipboard." />
+                                        </StackPanel>
+                                    </Grid>
+
+                                    <!-- Large colour-coded verdict: green bull, red bear, muted sideways. -->
+                                    <TextBlock x:Name="TrendText" Text="No analysis yet"
+                                               FontSize="26" FontWeight="Bold" TextWrapping="Wrap"
+                                               Foreground="{StaticResource LightTextBrush}" Margin="0,0,0,10" />
+
+                                    <!-- Bull/bear split: labels over one two-segment bar. When the
+                                         response has no usable split the labels show "-" and both
+                                         segments stay equal and neutral grey. -->
+                                    <Grid Margin="0,0,0,5">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="*" />
+                                            <ColumnDefinition Width="Auto" />
+                                        </Grid.ColumnDefinitions>
+                                        <TextBlock x:Name="BullPercentText" Text="Bull -"
+                                                   FontSize="12.5" FontWeight="SemiBold"
+                                                   Foreground="{StaticResource UpBrush}" />
+                                        <TextBlock x:Name="BearPercentText" Grid.Column="1" Text="Bear -"
+                                                   FontSize="12.5" FontWeight="SemiBold"
+                                                   Foreground="{StaticResource DownBrush}" />
+                                    </Grid>
+                                    <Grid x:Name="BullBearBarGrid" Height="10" Margin="0,0,0,14">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition x:Name="BullBarColumn" Width="*" />
+                                            <ColumnDefinition x:Name="BearBarColumn" Width="*" />
+                                        </Grid.ColumnDefinitions>
+                                        <Border x:Name="BullBarSegment" Grid.Column="0"
+                                                Background="{StaticResource MidGreyBrush}"
+                                                CornerRadius="5,0,0,5" Margin="0,0,1,0" />
+                                        <Border x:Name="BearBarSegment" Grid.Column="1"
+                                                Background="{StaticResource MidGreyBrush}"
+                                                CornerRadius="0,5,5,0" />
+                                    </Grid>
+
+                                    <!-- Verdict badges: reversal, timeframes, horizon, price, data quality. -->
                                     <WrapPanel>
-                                        <Border x:Name="TrendBadge" Style="{StaticResource Badge}">
-                                            <TextBlock x:Name="TrendText" Text="No analysis yet" FontWeight="SemiBold" />
-                                        </Border>
                                         <Border x:Name="ReversalBadge" Style="{StaticResource Badge}">
                                             <TextBlock x:Name="ReversalText" Text="-" FontWeight="SemiBold" />
                                         </Border>
@@ -794,171 +896,201 @@
                                         <Border Style="{StaticResource Badge}">
                                             <TextBlock x:Name="PriceText" Text="Price: -" FontWeight="SemiBold" />
                                         </Border>
+                                        <Border Style="{StaticResource Badge}">
+                                            <TextBlock x:Name="DataQualityText" Text="Data quality: -" FontWeight="SemiBold" />
+                                        </Border>
                                     </WrapPanel>
                                     <TextBlock x:Name="SignalsLabel" Text="Other possible signals (incl. hidden)"
-                                               Style="{StaticResource FieldLabel}" Visibility="Collapsed" Margin="0,4,0,2" />
-                                    <WrapPanel x:Name="SignalBadgesPanel" Margin="0,0,0,8" />
+                                               Style="{StaticResource FieldLabel}" Visibility="Collapsed" Margin="0,0,0,2" />
+                                    <WrapPanel x:Name="SignalBadgesPanel" Margin="0,0,0,6" />
+
+                                    <TextBlock Text="AI EXECUTIVE INSIGHT" Style="{StaticResource FieldLabel}"
+                                               Margin="0,4,0,2" FontSize="11" FontWeight="SemiBold" />
                                     <TextBlock x:Name="SummaryText" Text="Capture a chart to begin."
                                                TextWrapping="Wrap" LineHeight="22" />
+
+                                    <TextBlock Text="RECOMMENDATION" Style="{StaticResource FieldLabel}"
+                                               Margin="0,10,0,2" FontSize="11" FontWeight="SemiBold" />
+                                    <TextBlock x:Name="VerdictRecommendationText" Text="-"
+                                               TextWrapping="Wrap" LineHeight="20" />
+
+                                    <TextBlock Text="RISK NOTE" Style="{StaticResource FieldLabel}"
+                                               Margin="0,10,0,2" FontSize="10" FontWeight="SemiBold" />
+                                    <TextBlock x:Name="RiskNoteText" Text="No risk note returned."
+                                               Style="{StaticResource MutedText}" FontSize="11" />
                                 </StackPanel>
                             </Border>
                         </Grid>
 
-                        <Border x:Name="AnalysisDetailsPanel" Style="{StaticResource Card}"
-                                Padding="14,14,2,2" TextElement.Foreground="{StaticResource LightTextBrush}">
-                            <StackPanel>
-                                <TextBlock Text="Analysis details" Style="{StaticResource SectionTitle}" />
+                        <!-- Lower analysis cards: wide windows show Price Ladder, Evidence &
+                             Indicators and News Context side by side; narrow windows stack them.
+                             MainWindow_SizeChanged switches the grid tracks and placements. -->
+                        <Grid x:Name="AnalysisCardsGrid">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition x:Name="AnalysisCardColumn0" Width="*" />
+                                <ColumnDefinition x:Name="AnalysisCardColumn1" Width="12" />
+                                <ColumnDefinition x:Name="AnalysisCardColumn2" Width="*" />
+                                <ColumnDefinition x:Name="AnalysisCardColumn3" Width="12" />
+                                <ColumnDefinition x:Name="AnalysisCardColumn4" Width="*" />
+                            </Grid.ColumnDefinitions>
+                            <Grid.RowDefinitions>
+                                <RowDefinition x:Name="AnalysisCardRow0" Height="Auto" />
+                                <RowDefinition x:Name="AnalysisCardRow1" Height="0" />
+                                <RowDefinition x:Name="AnalysisCardRow2" Height="0" />
+                                <RowDefinition x:Name="AnalysisCardRow3" Height="0" />
+                                <RowDefinition x:Name="AnalysisCardRow4" Height="0" />
+                            </Grid.RowDefinitions>
 
-                                <!-- Each section is a separate card; column count adapts to the window width. -->
-                                <UniformGrid x:Name="DetailsGrid" Columns="4">
-                                    <Border Style="{StaticResource DetailCard}">
-                                        <StackPanel>
-                                            <TextBlock Text="EVIDENCE FROM THE IMAGE" Style="{StaticResource DetailHeader}" Foreground="{StaticResource WhiteBrush}" />
-                                            <ItemsControl x:Name="EvidenceList" Style="{StaticResource LightItemsControl}" />
-                                        </StackPanel>
-                                    </Border>
+                            <Border x:Name="PriceLadderCard" Grid.Row="0" Grid.Column="0"
+                                    Style="{StaticResource Card}" Margin="0">
+                                <StackPanel>
+                                    <TextBlock Text="PRICE LADDER &amp; SCENARIOS" Style="{StaticResource SectionTitle}" />
+                                    <ItemsControl x:Name="PriceLadderList">
+                                        <ItemsControl.ItemTemplate>
+                                            <DataTemplate>
+                                                <Border x:Name="LadderRow" CornerRadius="6" Padding="8,6" Margin="0,0,0,4"
+                                                        Background="#131F2C" BorderBrush="Transparent" BorderThickness="1">
+                                                    <Grid>
+                                                        <Grid.ColumnDefinitions>
+                                                            <ColumnDefinition Width="16" />
+                                                            <ColumnDefinition Width="*" />
+                                                            <ColumnDefinition Width="Auto" />
+                                                            <ColumnDefinition Width="56" />
+                                                        </Grid.ColumnDefinitions>
+                                                        <TextBlock x:Name="CurrentChevron" Grid.Column="0" Text="▸"
+                                                                   Foreground="#67E8F9" FontWeight="Bold"
+                                                                   VerticalAlignment="Center" Visibility="Collapsed" />
+                                                        <TextBlock x:Name="LadderLabel" Grid.Column="1" Text="{Binding LabelText}"
+                                                                   Foreground="{StaticResource LightTextBrush}" FontSize="12"
+                                                                   FontWeight="SemiBold" TextTrimming="CharacterEllipsis"
+                                                                   VerticalAlignment="Center" Margin="0,0,8,0" />
+                                                        <TextBlock x:Name="LadderPrice" Grid.Column="2" Text="{Binding PriceText}"
+                                                                   Foreground="{StaticResource LightTextBrush}" FontSize="12.5"
+                                                                   FontWeight="SemiBold" VerticalAlignment="Center" Margin="0,0,8,0" />
+                                                        <TextBlock x:Name="LadderProbability" Grid.Column="3" Text="{Binding ProbabilityText}"
+                                                                   Foreground="{StaticResource MutedTextBrush}" FontSize="12"
+                                                                   HorizontalAlignment="Right" TextAlignment="Right"
+                                                                   VerticalAlignment="Center" />
+                                                    </Grid>
+                                                </Border>
+                                                <DataTemplate.Triggers>
+                                                    <DataTrigger Binding="{Binding Side}" Value="resistance">
+                                                        <Setter TargetName="LadderRow" Property="Background" Value="#122033" />
+                                                        <Setter TargetName="LadderLabel" Property="Foreground" Value="#9DBDF5" />
+                                                        <Setter TargetName="LadderPrice" Property="Foreground" Value="#C9DBFA" />
+                                                        <Setter TargetName="LadderProbability" Property="Foreground" Value="#9DBDF5" />
+                                                    </DataTrigger>
+                                                    <DataTrigger Binding="{Binding Side}" Value="support">
+                                                        <Setter TargetName="LadderRow" Property="Background" Value="#2A1920" />
+                                                        <Setter TargetName="LadderLabel" Property="Foreground" Value="#F2A0A8" />
+                                                        <Setter TargetName="LadderPrice" Property="Foreground" Value="#F7C4C9" />
+                                                        <Setter TargetName="LadderProbability" Property="Foreground" Value="#F2A0A8" />
+                                                    </DataTrigger>
+                                                    <DataTrigger Binding="{Binding IsCurrent}" Value="True">
+                                                        <Setter TargetName="LadderRow" Property="Background" Value="#0F3442" />
+                                                        <Setter TargetName="LadderRow" Property="BorderBrush" Value="#39C6E0" />
+                                                        <Setter TargetName="LadderLabel" Property="Foreground" Value="#7DEBFA" />
+                                                        <Setter TargetName="LadderPrice" Property="Foreground" Value="#FFFFFF" />
+                                                        <Setter TargetName="LadderProbability" Property="Foreground" Value="#7DEBFA" />
+                                                        <Setter TargetName="CurrentChevron" Property="Visibility" Value="Visible" />
+                                                    </DataTrigger>
+                                                </DataTemplate.Triggers>
+                                            </DataTemplate>
+                                        </ItemsControl.ItemTemplate>
+                                    </ItemsControl>
+                                    <TextBlock x:Name="PriceLadderEmptyText" Text="None returned."
+                                               Style="{StaticResource MutedText}" Margin="0,2,0,0"
+                                               Visibility="Collapsed" />
+                                </StackPanel>
+                            </Border>
 
-                                    <Border Style="{StaticResource DetailCard}">
-                                        <StackPanel>
-                                            <TextBlock Text="INDICATORS, TIMEFRAMES &amp; KEY LEVELS"
-                                                       Style="{StaticResource DetailHeader}" Foreground="{StaticResource WhiteBrush}"
-                                                       TextWrapping="Wrap" />
+                            <Border x:Name="EvidenceIndicatorsCard" Grid.Row="0" Grid.Column="2"
+                                    Style="{StaticResource Card}" Margin="0">
+                                <StackPanel>
+                                    <TextBlock Text="EVIDENCE &amp; INDICATORS" Style="{StaticResource SectionTitle}" />
 
-                                            <Grid Margin="0,0,0,4">
-                                                <Grid.ColumnDefinitions>
-                                                    <ColumnDefinition Width="*" />
-                                                    <ColumnDefinition Width="*" />
-                                                </Grid.ColumnDefinitions>
-                                                <StackPanel Grid.Column="0" Margin="0,0,10,0">
-                                                    <TextBlock Text="VISIBLE INDICATORS" Style="{StaticResource DetailSubHeader}" Margin="0,0,0,2" />
-                                                    <ItemsControl x:Name="IndicatorsList" Style="{StaticResource LightItemsControl}" />
-                                                </StackPanel>
-                                                <StackPanel Grid.Column="1">
-                                                    <TextBlock Text="TIMEFRAMES" Style="{StaticResource DetailSubHeader}" Margin="0,0,0,2" />
-                                                    <ItemsControl x:Name="VisibleTimeframesList">
-                                                        <ItemsControl.ItemTemplate>
-                                                            <DataTemplate>
-                                                                <TextBlock Text="{Binding Text}" TextWrapping="Wrap" Margin="0,0,0,2">
-                                                                    <TextBlock.Style>
-                                                                        <Style TargetType="TextBlock">
-                                                                            <Setter Property="Foreground" Value="{StaticResource LightTextBrush}" />
-                                                                            <Style.Triggers>
-                                                                                <DataTrigger Binding="{Binding IsDecision}" Value="True">
-                                                                                    <Setter Property="Foreground" Value="{StaticResource AttentionBrush}" />
-                                                                                    <Setter Property="FontWeight" Value="SemiBold" />
-                                                                                </DataTrigger>
-                                                                            </Style.Triggers>
-                                                                        </Style>
-                                                                    </TextBlock.Style>
-                                                                </TextBlock>
-                                                            </DataTemplate>
-                                                        </ItemsControl.ItemTemplate>
-                                                    </ItemsControl>
-                                                </StackPanel>
-                                            </Grid>
+                                    <TextBlock Text="EVIDENCE" Style="{StaticResource FieldLabel}"
+                                               FontSize="11" FontWeight="SemiBold" Margin="0,0,0,6" />
+                                    <ItemsControl x:Name="EvidenceList">
+                                        <ItemsControl.ItemTemplate>
+                                            <DataTemplate>
+                                                <Grid Margin="0,0,0,5">
+                                                    <Grid.ColumnDefinitions>
+                                                        <ColumnDefinition Width="14" />
+                                                        <ColumnDefinition Width="*" />
+                                                    </Grid.ColumnDefinitions>
+                                                    <TextBlock Grid.Column="0" Text="•"
+                                                               Foreground="{StaticResource AccentHoverBrush}"
+                                                               VerticalAlignment="Top" />
+                                                    <TextBlock Grid.Column="1" Text="{Binding}"
+                                                               Foreground="{StaticResource LightTextBrush}"
+                                                               TextWrapping="Wrap" LineHeight="18" />
+                                                </Grid>
+                                            </DataTemplate>
+                                        </ItemsControl.ItemTemplate>
+                                    </ItemsControl>
+                                    <TextBlock x:Name="EvidenceEmptyText" Text="None returned."
+                                               Style="{StaticResource MutedText}" Margin="0,0,0,6"
+                                               Visibility="Collapsed" />
 
-                                            <TextBlock Text="KEY LEVELS" Style="{StaticResource DetailSubHeader}" Margin="0,10,0,2" />
-                                            <Grid>
-                                                <Grid.ColumnDefinitions>
-                                                    <ColumnDefinition Width="*" />
-                                                    <ColumnDefinition Width="*" />
-                                                </Grid.ColumnDefinitions>
-                                                <StackPanel Grid.Column="0" Margin="0,0,10,0">
-                                                    <TextBlock Text="Support" Style="{StaticResource DetailSubHeader}" Margin="0,0,0,2" />
-                                                    <ItemsControl x:Name="SupportList" Style="{StaticResource LightItemsControl}" />
-                                                </StackPanel>
-                                                <StackPanel Grid.Column="1">
-                                                    <TextBlock Text="Resistance" Style="{StaticResource DetailSubHeader}" Margin="0,0,0,2" />
-                                                    <ItemsControl x:Name="ResistanceList" Style="{StaticResource LightItemsControl}" />
-                                                </StackPanel>
-                                            </Grid>
-                                        </StackPanel>
-                                    </Border>
+                                    <TextBlock Text="INDICATORS" Style="{StaticResource FieldLabel}"
+                                               FontSize="11" FontWeight="SemiBold" Margin="0,10,0,6" />
+                                    <ItemsControl x:Name="IndicatorsList">
+                                        <ItemsControl.ItemsPanel>
+                                            <ItemsPanelTemplate>
+                                                <WrapPanel />
+                                            </ItemsPanelTemplate>
+                                        </ItemsControl.ItemsPanel>
+                                        <ItemsControl.ItemTemplate>
+                                            <DataTemplate>
+                                                <Border Background="{StaticResource ControlBorderBrush}"
+                                                        CornerRadius="10" Padding="9,4" Margin="0,0,6,6">
+                                                    <TextBlock Text="{Binding}" MaxWidth="240"
+                                                               Foreground="{StaticResource LightTextBrush}"
+                                                               FontSize="11.5" TextWrapping="Wrap" />
+                                                </Border>
+                                            </DataTemplate>
+                                        </ItemsControl.ItemTemplate>
+                                    </ItemsControl>
+                                    <TextBlock x:Name="IndicatorsEmptyText" Text="None returned."
+                                               Style="{StaticResource MutedText}" Visibility="Collapsed" />
+                                </StackPanel>
+                            </Border>
 
-                                    <Border Style="{StaticResource DetailCard}">
-                                        <StackPanel>
-                                            <TextBlock x:Name="PredictionHeader" Text="PREDICTION (Swing)"
-                                                       Style="{StaticResource DetailHeader}" Foreground="{StaticResource WhiteBrush}" />
-
-                                            <!-- Icon + direction + total, above the bar (BULL left, BEAR right). -->
-                                            <Grid x:Name="PredictionSummaryGrid" Margin="0,0,0,8" />
-
-                                            <!-- Two-segment probability bar: all bullish setups form the green
-                                                 left segment and all bearish setups the red right segment. -->
-                                            <Grid x:Name="PredictionBarGrid" Height="16" Margin="0,0,0,10" />
-
-                                            <!-- One column per direction, BULL on the left and BEAR on the right.
-                                                 Columns are built in code with widths proportional to each side's
-                                                 probability so they line up with the bar above; each column shows
-                                                 its continuation/reversal split and merged targets. -->
-                                            <Grid x:Name="PredictionColumnsGrid" />
-
-                                            <TextBlock x:Name="PredictionEmptyText" Text="No major prediction above 10%."
-                                                       Style="{StaticResource MutedText}" Visibility="Collapsed" />
-                                        </StackPanel>
-                                    </Border>
-
-                                    <Border Style="{StaticResource DetailCard}">
-                                        <StackPanel>
-                                            <TextBlock Text="NEWS CONTEXT &amp; RECOMMENDATION"
-                                                       Style="{StaticResource DetailHeader}" Foreground="{StaticResource WhiteBrush}"
-                                                       TextWrapping="Wrap" />
-
-                                            <TextBlock Text="NEWS CONTEXT" Style="{StaticResource DetailSubHeader}" Margin="0,0,0,2" />
-                                            <TextBlock x:Name="NewsContextText" Foreground="{StaticResource LightTextBrush}" TextWrapping="Wrap" />
-
-                                            <TextBlock Text="RECOMMENDATION" Style="{StaticResource DetailSubHeader}" Margin="0,10,0,2" />
-                                            <TextBlock x:Name="RecommendationText" Foreground="{StaticResource LightTextBrush}" TextWrapping="Wrap" />
-                                        </StackPanel>
-                                    </Border>
-                                </UniformGrid>
-                            </StackPanel>
-                        </Border>
+                            <Border x:Name="NewsContextCard" Grid.Row="0" Grid.Column="4"
+                                    Style="{StaticResource Card}" Margin="0">
+                                <StackPanel>
+                                    <TextBlock Text="NEWS CONTEXT" Style="{StaticResource SectionTitle}" />
+                                    <TextBlock x:Name="NewsHeadlineText"
+                                               FontSize="14" FontWeight="Bold"
+                                               Foreground="{StaticResource WhiteBrush}"
+                                               TextWrapping="Wrap" Margin="0,0,0,6"
+                                               Visibility="Collapsed" />
+                                    <TextBlock x:Name="NewsSummaryText"
+                                               Foreground="{StaticResource LightTextBrush}"
+                                               TextWrapping="Wrap" LineHeight="19" Margin="0,0,0,8"
+                                               Visibility="Collapsed" />
+                                    <TextBlock x:Name="NewsMetaText"
+                                               Foreground="{StaticResource MutedTextBrush}"
+                                               FontSize="11.5" TextWrapping="Wrap" Margin="0,0,0,4"
+                                               Visibility="Collapsed" />
+                                    <TextBlock x:Name="NewsLegacyText"
+                                               Foreground="{StaticResource LightTextBrush}"
+                                               TextWrapping="Wrap" LineHeight="19"
+                                               Visibility="Collapsed" />
+                                    <TextBlock x:Name="NewsContextEmptyText" Text="No news context returned."
+                                               Style="{StaticResource MutedText}" Visibility="Collapsed" />
+                                    <Button x:Name="ViewFullNewsfeedButton" Content="View Full Newsfeed"
+                                            Height="28" Padding="12,0" Margin="0,14,0,0"
+                                            HorizontalAlignment="Left"
+                                            Click="ViewFullNewsfeedButton_Click"
+                                            AutomationProperties.Name="View full newsfeed"
+                                            ToolTip="Open the full newsfeed" />
+                                </StackPanel>
+                            </Border>
+                        </Grid>
                     </StackPanel>
                 </ScrollViewer>
-
-                <!-- Daily chart for the stock code clicked in the heavyweight list. -->
-                <Border x:Name="StockChartExpandFrame" Margin="0"
-                        HorizontalAlignment="Stretch" VerticalAlignment="Stretch" Panel.ZIndex="5"
-                        Visibility="Collapsed" ClipToBounds="True"
-                        Background="{StaticResource CardBackgroundBrush}" BorderBrush="{StaticResource CardBorderBrush}" BorderThickness="1"
-                        CornerRadius="6">
-
-                    <Grid Margin="16">
-                        <Grid.RowDefinitions>
-                            <RowDefinition Height="Auto" />
-                            <RowDefinition Height="Auto" />
-                            <RowDefinition Height="*" />
-                            <RowDefinition Height="Auto" />
-                        </Grid.RowDefinitions>
-
-                        <DockPanel Grid.Row="0" Margin="0,0,0,8">
-                            <Button x:Name="CloseStockChartButton" DockPanel.Dock="Right"
-                                    Content="✕" Width="26" Height="26" Padding="0" Margin="0"
-                                    VerticalAlignment="Top" Click="CloseStockChartButton_Click"
-                                    AutomationProperties.Name="Close daily chart"
-                                    ToolTip="Close daily chart" />
-                            <StackPanel>
-                                <TextBlock x:Name="StockChartTitleText" Text="Daily chart"
-                                           Style="{StaticResource SectionTitle}" Margin="0,0,0,2" />
-                                <TextBlock x:Name="StockChartSubtitleText"
-                                           Text="Click a stock code to load its history."
-                                           Style="{StaticResource MutedText}" />
-                            </StackPanel>
-                        </DockPanel>
-
-                        <TextBlock x:Name="StockChartStatsText" Grid.Row="1"
-                                   Foreground="{StaticResource LightTextBrush}" FontSize="12" TextWrapping="Wrap"
-                                   Margin="0,0,0,4" />
-
-                        <controls:DailyPriceChart x:Name="StockChart" Grid.Row="2"
-                                                  MinHeight="220" Margin="0,4,0,0" />
-
-                        <TextBlock x:Name="StockChartStatusText" Grid.Row="3"
-                                   Text="Click a stock code to load its daily history."
-                                   Style="{StaticResource MutedText}" Margin="0,8,0,0" />
-                    </Grid>
-                </Border>
     <!-- Newsfeed view: replaces the results cards in the results area. The main
                  cards (Captured images / AI verdict / Analysis details) slide out to the
                  left while this panel slides in from the right, and vice versa. -->
@@ -993,8 +1125,11 @@
                                            Foreground="{StaticResource NewsfeedMutedBrush}" Margin="0,1,0,0" />
                             </StackPanel>
                             <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center">
-                                <Button x:Name="NewsfeedImportantButton" Content="Important"
-                                        Style="{StaticResource RefreshButton}" Width="96" Margin="0,0,8,0"
+                                <TextBlock x:Name="NewsfeedUpdatedText" Text="Updated -"
+                                           FontSize="11.5" Foreground="{StaticResource NewsfeedMutedBrush}"
+                                           VerticalAlignment="Center" Margin="0,0,12,0" />
+                                <Button x:Name="NewsfeedImportantButton" Content="Important only"
+                                        Style="{StaticResource RefreshButton}" Width="112" Margin="0,0,8,0"
                                         ToolTip="Show only important headlines"
                                         Click="NewsfeedImportantButton_Click"
                                         AutomationProperties.Name="Show only important headlines" />
@@ -1009,8 +1144,9 @@
                         <!-- Calendar | News feed | Heavyweights, always side by side.
                              Status info now lives in the main status bar (top). -->
                         <Grid Grid.Row="1" Margin="0,10,0,0">
-                            <!-- Newsfeed layout: Calendar | News feed | Heavyweights at full
-                                 width; rearranged by UpdateNewsfeedLayout as the window narrows
+                            <!-- Newsfeed layout: three equal cards (Economic calendar | News
+                                 feed | Heavyweights) with 12 px gutters at full width;
+                                 rearranged by UpdateNewsfeedLayout as the window narrows
                                  (see MainWindow.xaml.cs). The grid is a fixed 5x5 definition set;
                                  levels only reassign row/column definitions and each section's
                                  row/column/span, so nothing is reparented and list containers,
@@ -1024,11 +1160,11 @@
                                     <RowDefinition Height="0" />
                                 </Grid.RowDefinitions>
                                 <Grid.ColumnDefinitions>
-                                    <ColumnDefinition Width="420" MinWidth="300" MaxWidth="640" />
-                                    <ColumnDefinition Width="8" />
-                                    <ColumnDefinition Width="*" MinWidth="300" />
-                                    <ColumnDefinition Width="8" />
-                                    <ColumnDefinition Width="400" MinWidth="300" MaxWidth="560" />
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="12" />
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="12" />
+                                    <ColumnDefinition Width="*" />
                                 </Grid.ColumnDefinitions>
 <Border x:Name="CalendarBorder" Grid.Column="0" Style="{StaticResource NewsfeedPanelStyle}">
                                                                         <Grid>
@@ -1045,10 +1181,10 @@
                                                                                     <ColumnDefinition Width="Auto" />
                                                                                 </Grid.ColumnDefinitions>
                                                                                 <StackPanel Grid.Column="0">
-                                                                                    <TextBlock Text="Economic Calendar" FontSize="15" FontWeight="SemiBold"
+                                                                                    <TextBlock Text="Economic calendar" FontSize="15" FontWeight="SemiBold"
                                                                                                Foreground="{StaticResource NewsfeedHeadingBrush}" />
                                                                                     <TextBlock x:Name="CalendarSubtitle" FontSize="11" Foreground="{StaticResource NewsfeedMutedBrush}"
-                                                                                               Margin="0,2,0,0" Text="Previous day through Sunday" />
+                                                                                               Margin="0,2,0,0" Text="Yesterday through Sunday" />
                                                                                 </StackPanel>
                                                                                 <Border Grid.Column="1" Background="{StaticResource ControlBorderBrush}" CornerRadius="9" Padding="8,2"
                                                                                         VerticalAlignment="Center">
@@ -1058,7 +1194,7 @@
 
                                                                             <!-- COMING UP banner -->
                                                                             <Border x:Name="ComingUpPanel" Grid.Row="1" Margin="12,10,12,0"
-                                                                                    Background="#2E1216" BorderBrush="#5C1E25" BorderThickness="1"
+                                                                                    Background="#28151B" BorderBrush="#582733" BorderThickness="1"
                                                                                     CornerRadius="8" Padding="10,8" Visibility="Collapsed">
                                                                                 <Grid>
                                                                                     <Grid.ColumnDefinitions>
@@ -1090,7 +1226,7 @@
                                                                                 <TextBlock Grid.Column="1" Text="EVENT" Style="{StaticResource NewsfeedSectionLabelStyle}" />
                                                                                 <TextBlock Grid.Column="2" Text="ACTUAL" Style="{StaticResource NewsfeedSectionLabelStyle}"
                                                                                            HorizontalAlignment="Right" />
-                                                                                <TextBlock Grid.Column="3" Text="EXPECTED" Style="{StaticResource NewsfeedSectionLabelStyle}"
+                                                                                <TextBlock Grid.Column="3" Text="FCST" Style="{StaticResource NewsfeedSectionLabelStyle}"
                                                                                            HorizontalAlignment="Right" />
                                                                                 <TextBlock Grid.Column="4" Text="PRIOR" Style="{StaticResource NewsfeedSectionLabelStyle}"
                                                                                            HorizontalAlignment="Right" />
@@ -1119,7 +1255,7 @@
                                                                                                         <Style.Triggers>
                                                                                                             <DataTrigger Binding="{Binding IsNext}" Value="True">
                                                                                                                 <Setter Property="BorderBrush" Value="{StaticResource NewsAlertBrush}" />
-                                                                                                                <Setter Property="Background" Value="#2A1518" />
+                                                                                                                <Setter Property="Background" Value="#28151B" />
                                                                                                             </DataTrigger>
                                                                                                         </Style.Triggers>
                                                                                                     </Style>
@@ -1172,7 +1308,7 @@
                                                                                                                                 <Setter Property="Fill" Value="{StaticResource InfoBlueBrush}" />
                                                                                                                             </DataTrigger>
                                                                                                                             <DataTrigger Binding="{Binding Impact}" Value="Unknown">
-                                                                                                                                <Setter Property="Fill" Value="#6E6E6E" />
+                                                                                                                                <Setter Property="Fill" Value="#66788C" />
                                                                                                                             </DataTrigger>
                                                                                                                         </Style.Triggers>
                                                                                                                     </Style>
@@ -1206,7 +1342,7 @@
                                                                                                             </TextBlock.Style>
                                                                                                         </TextBlock>
                                                                                                         <TextBlock Grid.Column="3" Text="{Binding ExpectedDisplay}"
-                                                                                                                   FontSize="11.5" Foreground="#A5AAB2"
+                                                                                                                   FontSize="11.5" Foreground="{StaticResource NewsfeedSecondaryBrush}"
                                                                                                                    HorizontalAlignment="Right" />
                                                                                                         <TextBlock Grid.Column="4" Text="{Binding PriorDisplay}"
                                                                                                                    FontSize="11.5" Foreground="{StaticResource NewsfeedMutedBrush}"
@@ -1266,7 +1402,7 @@
                                                                                                                 </TextBlock>
                                                                                                             </StackPanel>
                                                                                                             <StackPanel Grid.Column="1">
-                                                                                                                <TextBlock Text="EXPECTED" Style="{StaticResource NewsfeedSectionLabelStyle}" />
+                                                                                                                <TextBlock Text="FCST" Style="{StaticResource NewsfeedSectionLabelStyle}" />
                                                                                                                 <TextBlock Text="{Binding ExpectedDisplay}" FontSize="14"
                                                                                                                            FontWeight="SemiBold" Foreground="{StaticResource NewsfeedLightBrush}" Margin="0,2,0,0" />
                                                                                                             </StackPanel>
@@ -1306,7 +1442,7 @@
                                                                                     <ColumnDefinition Width="Auto" />
                                                                                 </Grid.ColumnDefinitions>
                                                                                 <StackPanel Grid.Column="0">
-                                                                                    <TextBlock Text="News Feed" FontSize="15" FontWeight="SemiBold"
+                                                                                    <TextBlock Text="News feed" FontSize="15" FontWeight="SemiBold"
                                                                                                Foreground="{StaticResource NewsfeedHeadingBrush}" />
                                                                                     <TextBlock x:Name="NewsSubtitle" FontSize="11" Foreground="{StaticResource NewsfeedMutedBrush}"
                                                                                                Margin="0,2,0,0" Text="Market headlines · last 24 hours" />
@@ -1362,14 +1498,26 @@
                                                                                                     </Grid>
 
                                                                                                     <StackPanel Orientation="Horizontal" Margin="0,5,0,0">
+                                                                                                        <StackPanel Orientation="Horizontal">
+                                                                                                            <StackPanel.Style>
+                                                                                                                <Style TargetType="StackPanel">
+                                                                                                                    <Style.Triggers>
+                                                                                                                        <DataTrigger Binding="{Binding Source}" Value="">
+                                                                                                                            <Setter Property="Visibility" Value="Collapsed" />
+                                                                                                                        </DataTrigger>
+                                                                                                                    </Style.Triggers>
+                                                                                                                </Style>
+                                                                                                            </StackPanel.Style>
+                                                                                                            <TextBlock Text="{Binding Source}" FontSize="11"
+                                                                                                                       Foreground="{StaticResource NewsfeedSecondaryBrush}"
+                                                                                                                       VerticalAlignment="Center" />
+                                                                                                            <TextBlock Text=" · " FontSize="11"
+                                                                                                                       Foreground="{StaticResource NewsfeedMutedDarkBrush}"
+                                                                                                                       VerticalAlignment="Center" />
+                                                                                                        </StackPanel>
                                                                                                         <TextBlock Text="{Binding TimeText}" FontSize="11"
                                                                                                                    Foreground="{StaticResource NewsfeedMutedBrush}" FontFamily="Consolas"
                                                                                                                    VerticalAlignment="Center" />
-                                                                                                        <Border Background="{StaticResource ControlBorderBrush}" CornerRadius="8" Padding="7,1.5"
-                                                                                                                Margin="8,0,0,0" VerticalAlignment="Center">
-                                                                                                            <TextBlock Text="{Binding Source}" FontSize="10.5"
-                                                                                                                       Foreground="{StaticResource NewsfeedLightBrush}" />
-                                                                                                        </Border>
                                                                                                     </StackPanel>
 
                                                                                                     <!-- Expanded detail (mailbox-style) -->
@@ -1427,7 +1575,7 @@
                                                                 <StackPanel>
                                                                     <TextBlock x:Name="IndexDrawerTitleText" Text="HSI heavyweights"
                                                                                Style="{StaticResource SectionTitle}" Margin="0,0,0,2" />
-                                                                    <TextBlock x:Name="IndexDrawerSubtitle" Text="Constituents - highest weight first"
+                                                                    <TextBlock x:Name="IndexDrawerSubtitle" Text="Constituents · heaviest first"
                                                                                Style="{StaticResource MutedText}" TextWrapping="Wrap" />
                                                                 </StackPanel>
                                                             </DockPanel>
@@ -1435,7 +1583,7 @@
                                                             <!-- Breadth of the latest changes: four buckets matching the row colours. -->
                                                             <Border x:Name="ChangeDistributionPanel" Grid.Row="1"
                                                                     Margin="0,0,0,10" Padding="10,9"
-                                                                    Background="#161616" BorderBrush="{StaticResource MenuHoverBrush}" BorderThickness="1"
+                                                                    Background="#0F1822" BorderBrush="{StaticResource ControlBorderBrush}" BorderThickness="1"
                                                                     CornerRadius="4" Visibility="Collapsed">
                                                                 <StackPanel>
                                                                     <TextBlock Text="CHANGE DISTRIBUTION" Foreground="{StaticResource FocusBorderBrush}"
@@ -1499,11 +1647,14 @@
                                                                 <Grid.ColumnDefinitions>
                                                                     <ColumnDefinition Width="26" />
                                                                     <ColumnDefinition Width="*" />
+                                                                    <ColumnDefinition Width="88" />
                                                                     <ColumnDefinition Width="70" />
                                                                 </Grid.ColumnDefinitions>
                                                                 <TextBlock Grid.Column="0" Text="#" Style="{StaticResource FieldLabel}" Margin="0" />
                                                                 <TextBlock Grid.Column="1" Text="Stock" Style="{StaticResource FieldLabel}" Margin="0" />
-                                                                <TextBlock Grid.Column="2" Text="Chg %" Style="{StaticResource FieldLabel}" Margin="0"
+                                                                <TextBlock Grid.Column="2" Text="Trend" Style="{StaticResource FieldLabel}" Margin="0"
+                                                                           HorizontalAlignment="Center" />
+                                                                <TextBlock Grid.Column="3" Text="Chg %" Style="{StaticResource FieldLabel}" Margin="0"
                                                                            HorizontalAlignment="Right" />
                                                             </Grid>
 
@@ -1539,26 +1690,73 @@
                                                                     </ListBox.ItemContainerStyle>
                                                                     <ListBox.ItemTemplate>
                                                                         <DataTemplate>
-                                                                            <Border BorderBrush="{StaticResource DropdownBackgroundBrush}" BorderThickness="0,0,0,1" Padding="0,7">
+                                                                            <Border BorderBrush="{StaticResource DropdownBackgroundBrush}" BorderThickness="0,0,0,1" Padding="0,7"
+                                                                                    Loaded="HeavyweightRow_Loaded">
                                                                                 <Grid>
                                                                                     <Grid.ColumnDefinitions>
                                                                                         <ColumnDefinition Width="26" />
                                                                                         <ColumnDefinition Width="*" />
+                                                                                        <ColumnDefinition Width="88" />
                                                                                         <ColumnDefinition Width="70" />
                                                                                     </Grid.ColumnDefinitions>
                                                                                     <TextBlock Grid.Column="0" Text="{Binding Rank}" Foreground="{StaticResource DimGreyBrush}"
                                                                                                FontSize="11" VerticalAlignment="Center" />
-                                                                                    <StackPanel Grid.Column="1" Margin="0,0,8,0">
-                                                                                        <Button Content="{Binding Code}"
-                                                                                                Style="{StaticResource StockCodeButton}"
-                                                                                                Click="StockCodeButton_Click"
-                                                                                                ToolTip="Show historical daily chart"
-                                                                                                AutomationProperties.Name="Show daily chart" />
-                                                                                        <TextBlock Text="{Binding NameWithWeight}" Foreground="#999999" FontSize="11"
+                                                                                    <StackPanel Grid.Column="1" Margin="0,0,8,0" VerticalAlignment="Center">
+                                                                                        <TextBlock Text="{Binding Name}" Foreground="{StaticResource LightTextBrush}" FontSize="12.5"
                                                                                                    TextTrimming="CharacterEllipsis"
                                                                                                    ToolTip="{Binding Name}" />
+                                                                                        <StackPanel Orientation="Horizontal" Margin="0,2,0,0" VerticalAlignment="Center">
+                                                                                            <Button Content="{Binding Code}"
+                                                                                                    Style="{StaticResource StockCodeButton}"
+                                                                                                    Click="StockCodeButton_Click"
+                                                                                                    ToolTip="Show historical daily chart"
+                                                                                                    AutomationProperties.Name="Show daily chart" />
+                                                                                            <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                                                                                <StackPanel.Style>
+                                                                                                    <Style TargetType="StackPanel">
+                                                                                                        <Style.Triggers>
+                                                                                                            <DataTrigger Binding="{Binding WeightText}" Value="">
+                                                                                                                <Setter Property="Visibility" Value="Collapsed" />
+                                                                                                            </DataTrigger>
+                                                                                                        </Style.Triggers>
+                                                                                                    </Style>
+                                                                                                </StackPanel.Style>
+                                                                                                <TextBlock Text=" · " Foreground="{StaticResource DimGreyBrush}" FontSize="11"
+                                                                                                           VerticalAlignment="Center" />
+                                                                                                <TextBlock Text="{Binding WeightText}" Foreground="{StaticResource MutedTextBrush}"
+                                                                                                           FontSize="11" VerticalAlignment="Center" />
+                                                                                            </StackPanel>
+                                                                                        </StackPanel>
                                                                                     </StackPanel>
-                                                                                    <TextBlock Grid.Column="2" Text="{Binding ChangeText}"
+                                                                                    <Button Grid.Column="2"
+                                                                                            Style="{StaticResource TrendButton}"
+                                                                                            Click="StockCodeButton_Click"
+                                                                                            ToolTip="Show historical daily chart"
+                                                                                            AutomationProperties.Name="Show daily chart trend">
+                                                                                        <controls:Sparkline Width="84" Height="26"
+                                                                                                            Values="{Binding TrendCloses}">
+                                                                                            <controls:Sparkline.Style>
+                                                                                                <Style TargetType="controls:Sparkline">
+                                                                                                    <Setter Property="Stroke" Value="{StaticResource MutedTextBrush}" />
+                                                                                                    <Style.Triggers>
+                                                                                                        <DataTrigger Binding="{Binding ChangeLevel}" Value="Up">
+                                                                                                            <Setter Property="Stroke" Value="{StaticResource UpBrush}" />
+                                                                                                        </DataTrigger>
+                                                                                                        <DataTrigger Binding="{Binding ChangeLevel}" Value="UpDull">
+                                                                                                            <Setter Property="Stroke" Value="{StaticResource UpDullBrush}" />
+                                                                                                        </DataTrigger>
+                                                                                                        <DataTrigger Binding="{Binding ChangeLevel}" Value="DownDull">
+                                                                                                            <Setter Property="Stroke" Value="{StaticResource DownDullBrush}" />
+                                                                                                        </DataTrigger>
+                                                                                                        <DataTrigger Binding="{Binding ChangeLevel}" Value="Down">
+                                                                                                            <Setter Property="Stroke" Value="{StaticResource DownBrush}" />
+                                                                                                        </DataTrigger>
+                                                                                                    </Style.Triggers>
+                                                                                                </Style>
+                                                                                            </controls:Sparkline.Style>
+                                                                                        </controls:Sparkline>
+                                                                                    </Button>
+                                                                                    <TextBlock Grid.Column="3" Text="{Binding ChangeText}"
                                                                                                FontSize="13" FontWeight="SemiBold"
                                                                                                HorizontalAlignment="Right" VerticalAlignment="Center">
                                                                                         <TextBlock.Style>
@@ -1593,6 +1791,59 @@
                                                         </Grid>
 
                                                     </Border>
+
+                                <!-- Daily chart overlay for the stock code clicked in the
+                                     heavyweight list. It lives inside NewsfeedColumnsGrid and
+                                     spans the calendar + news columns in the wide layout, so the
+                                     heavyweights card beside it stays visible and interactive;
+                                     UpdateNewsfeedLayout only repositions the section cards,
+                                     never this frame. It slides in from the right
+                                     (ActualWidth -> 0) and back out on close. -->
+                                <Border x:Name="StockChartExpandFrame"
+                                        Grid.Row="0" Grid.RowSpan="5" Grid.Column="0" Grid.ColumnSpan="3" Margin="0"
+                                        HorizontalAlignment="Stretch" VerticalAlignment="Stretch" Panel.ZIndex="10"
+                                        Visibility="Collapsed" ClipToBounds="True"
+                                        Background="{StaticResource CardBackgroundBrush}" BorderBrush="{StaticResource CardBorderBrush}" BorderThickness="1"
+                                        CornerRadius="10">
+                                    <Border.RenderTransform>
+                                        <TranslateTransform X="0" />
+                                    </Border.RenderTransform>
+
+                                    <Grid Margin="16">
+                                        <Grid.RowDefinitions>
+                                            <RowDefinition Height="Auto" />
+                                            <RowDefinition Height="Auto" />
+                                            <RowDefinition Height="*" />
+                                            <RowDefinition Height="Auto" />
+                                        </Grid.RowDefinitions>
+
+                                        <DockPanel Grid.Row="0" Margin="0,0,0,8">
+                                            <Button x:Name="CloseStockChartButton" DockPanel.Dock="Right"
+                                                    Content="✕" Width="26" Height="26" Padding="0" Margin="0"
+                                                    VerticalAlignment="Top" Click="CloseStockChartButton_Click"
+                                                    AutomationProperties.Name="Close daily chart"
+                                                    ToolTip="Close daily chart" />
+                                            <StackPanel>
+                                                <TextBlock x:Name="StockChartTitleText" Text="Daily chart"
+                                                           Style="{StaticResource SectionTitle}" Margin="0,0,0,2" />
+                                                <TextBlock x:Name="StockChartSubtitleText"
+                                                           Text="Click a stock code to load its history."
+                                                           Style="{StaticResource MutedText}" />
+                                            </StackPanel>
+                                        </DockPanel>
+
+                                        <TextBlock x:Name="StockChartStatsText" Grid.Row="1"
+                                                   Foreground="{StaticResource LightTextBrush}" FontSize="12" TextWrapping="Wrap"
+                                                   Margin="0,0,0,4" />
+
+                                        <controls:DailyPriceChart x:Name="StockChart" Grid.Row="2"
+                                                                  MinHeight="220" Margin="0,4,0,0" />
+
+                                        <TextBlock x:Name="StockChartStatusText" Grid.Row="3"
+                                                   Text="Click a stock code to load its daily history."
+                                                   Style="{StaticResource MutedText}" Margin="0,8,0,0" />
+                                    </Grid>
+                                </Border>
                             </Grid>
                         </Grid>
                     </Grid>
@@ -1603,30 +1854,69 @@
 
         
 
-        <!-- Main menu: a compact list of sections anchored under the far-right menu button. Hovering an entry expands its panel to the
-             left; clicking pins that panel so it stays visible after the pointer leaves. -->
-        <Grid x:Name="MainMenuLayer" Grid.Row="0" Grid.RowSpan="3" Panel.ZIndex="25"
+        <!-- Main menu: a full-height drawer anchored to the right edge. It opens over a
+             dimming backdrop (the hamburger toggles it; the backdrop click and Escape
+             close it) and starts on its root page; clicking an entry swaps to that page
+             inside the same fully opened drawer. -->
+        <Grid x:Name="MainMenuLayer" Grid.Row="0" Grid.RowSpan="2" Panel.ZIndex="25"
               Visibility="Collapsed">
             <Border x:Name="MainMenuBackdrop" Background="{StaticResource BlackBrush}" Opacity="0"
                     MouseLeftButtonDown="MainMenuBackdrop_MouseLeftButtonDown" />
 
-            <StackPanel x:Name="MainMenuContainer" Orientation="Horizontal"
-                        HorizontalAlignment="Right" VerticalAlignment="Top"
-                        Margin="0,53,31,0"
-                        MouseLeave="MainMenuContainer_MouseLeave">
+            <!-- Drawer: slides in from the right (X to 0) and back out on close. Its
+                 width is set in code (see GetMenuDrawerWidth); it collapses only once
+                 the closing slide has finished. -->
+            <Border x:Name="MenuExpandFrame" Width="760"
+                    HorizontalAlignment="Right" VerticalAlignment="Stretch"
+                    Visibility="Collapsed" ClipToBounds="True"
+                    Background="{StaticResource CardBackgroundBrush}" BorderBrush="{StaticResource CardBorderBrush}" BorderThickness="1"
+                    CornerRadius="10">
+                <Border.RenderTransform>
+                    <TranslateTransform X="0" />
+                </Border.RenderTransform>
 
-                <!-- Expansion frame: its width animates so the panel grows out of the menu items. -->
-                <Border x:Name="MenuExpandFrame" Margin="0,0,8,0" Width="0"
-                        VerticalAlignment="Top"
-                        Visibility="Collapsed" ClipToBounds="True"
-                        Background="{StaticResource CardBackgroundBrush}" BorderBrush="{StaticResource CardBorderBrush}" BorderThickness="1"
-                        CornerRadius="6"
-                        PreviewMouseLeftButtonDown="MenuExpandFrame_PreviewMouseLeftButtonDown">
+                <Grid>
+                    <!-- Root page: the drawer's entry list. -->
+                    <Grid x:Name="MenuRootPage" Margin="16">
+                        <Grid.RowDefinitions>
+                            <RowDefinition Height="Auto" />
+                            <RowDefinition Height="*" />
+                        </Grid.RowDefinitions>
+                        <TextBlock Text="MENU" Foreground="{StaticResource MutedTextBrush}" FontSize="11"
+                                   FontWeight="SemiBold" Margin="12,8,12,6" />
+                        <StackPanel Grid.Row="1">
+                            <Button x:Name="SettingsMenuItem" Content="Settings"
+                                    Style="{StaticResource MenuEntryButton}"
+                                    Click="SettingsMenuItem_Click"
+                                    AutomationProperties.Name="Open settings" />
+                            <Button x:Name="AboutMenuItem" Content="About"
+                                    Style="{StaticResource MenuEntryButton}"
+                                    Click="AboutMenuItem_Click"
+                                    AutomationProperties.Name="About Chart Analysis AI" />
+                        </StackPanel>
+                    </Grid>
 
-                    <Grid>
-                        <!-- Settings: capture, news, options and AI provider configuration. -->
-                        <Grid x:Name="AiSettingsExpandPanel" Margin="16" Visibility="Collapsed">
-                            <ScrollViewer Style="{StaticResource OverlayScrollViewer}" Padding="0">
+                    <!-- Settings page: capture, news, options and AI provider
+                         configuration. The content below is unchanged; a Back button
+                         returns to the root page. -->
+                    <Grid x:Name="AiSettingsExpandPanel" Margin="16" Visibility="Collapsed">
+                        <Grid.RowDefinitions>
+                            <RowDefinition Height="Auto" />
+                            <RowDefinition Height="*" />
+                        </Grid.RowDefinitions>
+                        <DockPanel Grid.Row="0" Margin="0,0,0,10">
+                            <Button x:Name="SettingsBackButton" DockPanel.Dock="Left"
+                                    Content="&#xE72B;"
+                                    Width="28" Height="28" MinWidth="0" Padding="0" Margin="0,0,8,0"
+                                    FontFamily="Segoe MDL2 Assets" FontSize="14"
+                                    VerticalAlignment="Center"
+                                    Click="MenuPageBackButton_Click"
+                                    AutomationProperties.Name="Back to menu"
+                                    ToolTip="Back to menu" />
+                            <TextBlock Text="Settings" FontSize="20" FontWeight="SemiBold"
+                                       Foreground="{StaticResource WhiteBrush}" VerticalAlignment="Center" />
+                        </DockPanel>
+                            <ScrollViewer Grid.Row="1" Style="{StaticResource OverlayScrollViewer}" Padding="0">
                                 <Grid>
                                     <Grid.ColumnDefinitions>
                                         <ColumnDefinition Width="*" />
@@ -1664,7 +1954,7 @@
                                         <StackPanel>
                                             <TextBlock Text="Options" Style="{StaticResource SectionTitle}" />
                                             <TextBlock Text="Analysis strategy" Style="{StaticResource FieldLabel}" />
-                                            <ComboBox x:Name="StrategyComboBox" SelectionChanged="StrategyComboBox_SelectionChanged">
+                                            <ComboBox x:Name="StrategyComboBox">
                                                 <ComboBoxItem Content="Scalping (&lt;1 hour)" Tag="scalping" />
                                                 <ComboBoxItem Content="Swing (&lt;1 day)" Tag="swing" />
                                                 <ComboBoxItem Content="Investing (1 day+)" Tag="investing" />
@@ -1801,29 +2091,63 @@
                                     </Border>
                                 </Grid>
                             </ScrollViewer>
-                        </Grid>
                     </Grid>
-                </Border>
 
-                <Border x:Name="MainMenuItemsPanel" Width="190" Padding="6"
-                        Background="{StaticResource ButtonBackgroundBrush}" BorderBrush="{StaticResource ControlBorderBrush}" BorderThickness="1"
-                        CornerRadius="6">
-                    <StackPanel>
-                        <TextBlock Text="MENU" Foreground="{StaticResource MutedTextBrush}" FontSize="11"
-                                   FontWeight="SemiBold" Margin="12,8,12,6" />
-                        <Button x:Name="AiSettingsMenuItem" Content="Settings"
-                                Style="{StaticResource MenuEntryButton}"
-                                MouseEnter="AiSettingsMenuItem_MouseEnter"
-                                Click="AiSettingsMenuItem_Click"
-                                AutomationProperties.Name="Show settings" />
-                    </StackPanel>
-                </Border>
-            </StackPanel>
+                    <!-- About page: identity, version, the screenshot → AI → verdict
+                         workflow and the standing disclaimer. -->
+                    <Grid x:Name="AboutExpandPanel" Margin="16" Visibility="Collapsed">
+                        <Grid.RowDefinitions>
+                            <RowDefinition Height="Auto" />
+                            <RowDefinition Height="*" />
+                        </Grid.RowDefinitions>
+                        <DockPanel Grid.Row="0" Margin="0,0,0,10">
+                            <Button x:Name="AboutBackButton" DockPanel.Dock="Left"
+                                    Content="&#xE72B;"
+                                    Width="28" Height="28" MinWidth="0" Padding="0" Margin="0,0,8,0"
+                                    FontFamily="Segoe MDL2 Assets" FontSize="14"
+                                    VerticalAlignment="Center"
+                                    Click="MenuPageBackButton_Click"
+                                    AutomationProperties.Name="Back to menu"
+                                    ToolTip="Back to menu" />
+                            <TextBlock Text="About" FontSize="20" FontWeight="SemiBold"
+                                       Foreground="{StaticResource WhiteBrush}" VerticalAlignment="Center" />
+                        </DockPanel>
+                        <ScrollViewer Grid.Row="1" Style="{StaticResource OverlayScrollViewer}" Padding="0">
+                            <StackPanel>
+                                <Border Style="{StaticResource Card}">
+                                    <StackPanel>
+                                        <TextBlock Text="Chart Analysis AI" FontSize="22" FontWeight="Bold"
+                                                   Foreground="{StaticResource WhiteBrush}" />
+                                        <TextBlock x:Name="AboutVersionText" Text="v0.1"
+                                                   Style="{StaticResource MutedText}" Margin="0,4,0,0" />
+                                    </StackPanel>
+                                </Border>
+
+                                <Border Style="{StaticResource Card}">
+                                    <StackPanel>
+                                        <TextBlock Text="What it does" Style="{StaticResource SectionTitle}" />
+                                        <TextBlock Style="{StaticResource MutedText}" LineHeight="19"
+                                                   Text="Screenshot → AI → verdict. Point the app at a window showing an index chart and capture it. The screenshot is sent to the configured OpenAI-compatible vision API, which reads the trend, reversal risk, key levels and price scenarios and returns a structured verdict - with the evidence, indicators and market news context shown alongside it." />
+                                    </StackPanel>
+                                </Border>
+
+                                <Border Style="{StaticResource Card}">
+                                    <StackPanel>
+                                        <TextBlock Text="Disclaimer" Style="{StaticResource SectionTitle}" />
+                                        <TextBlock Style="{StaticResource MutedText}"
+                                                   Text="This app provides automated chart interpretation, not financial advice. Always verify levels and signals yourself." />
+                                    </StackPanel>
+                                </Border>
+                            </StackPanel>
+                        </ScrollViewer>
+                    </Grid>
+                </Grid>
+            </Border>
         </Grid>
 
         <!-- Full-screen preview for either captured image. Click the background (or press Esc) to
              close; the toolbar lets the snapshot be copied or saved as a PNG. -->
-        <Grid x:Name="ImageViewerLayer" Grid.Row="0" Grid.RowSpan="3" Panel.ZIndex="30"
+        <Grid x:Name="ImageViewerLayer" Grid.Row="0" Grid.RowSpan="2" Panel.ZIndex="30"
               Visibility="Collapsed">
             <Grid.RowDefinitions>
                 <RowDefinition Height="Auto" />

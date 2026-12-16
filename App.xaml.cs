@@ -1,4 +1,5 @@
 ﻿using System.Windows;
+using ChartAnalysis.Controls;
 using ChartAnalysis.Services;
 
 namespace ChartAnalysis
@@ -39,6 +40,14 @@ namespace ChartAnalysis
                 Shutdown();
                 return;
             }
+
+            // App-wide auto-hide scrollbars (Slice 17): the ScrollViewer class
+            // handlers must be registered before any window content loads, so
+            // every scroller in the process - the main scrollers, Newsfeed
+            // list inners, Settings, combo popups and the PromptResponseWindow
+            // text viewers - folds its bars away at idle from the first
+            // layout on.
+            AutoHideScrollBehavior.Register();
 
             var mainWindow = new MainWindow();
             MainWindow = mainWindow;

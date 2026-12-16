@@ -28,6 +28,10 @@ namespace ChartAnalysis
         private readonly AiAnalysisService _aiService = new();
         private readonly AiProviderService _providerService = new();
         private readonly StockQuoteService _quoteService = new();
+        // One shared sparkline-history cache for the window's lifetime: coalesces
+        // concurrent symbol requests, caps in-flight fetches and replays fresh
+        // results; cancelled on the real close path (see MainWindow_Closing).
+        private readonly ConstituentTrendCache _trendCache;
         private readonly DispatcherTimer _autoTimer = new();
         private readonly DispatcherTimer _countdownTimer = new();
         private readonly DispatcherTimer _analysisTimeoutTimer = new();
@@ -51,12 +55,17 @@ namespace ChartAnalysis
         // Countdowns brighten while active so a running timer stands out from static grey info.
         private static readonly SolidColorBrush CountdownActiveBrush = BrushFromHex("#E8E8E8");
         private static readonly SolidColorBrush CountdownIdleBrush = BrushFromHex("#888888");
-        private static readonly SolidColorBrush MenuItemActiveBrush = BrushFromHex("#2E2E2E");
         private static readonly SolidColorBrush ErrorBrush = BrushFromHex("#FCA5A5");
 
-        private const double MenuSettingsWidth = 760;
+        // The right menu drawer's width bounds (see GetMenuDrawerWidth).
+        private const double MenuDrawerMaxWidth = 760;
+        private const double MenuDrawerMinWidth = 320;
         private const double StackedResultsMinWidth = 860;
-        private const string AutoModeGlyph = "\uE895";
+        private const double AnalysisCardsWideMinWidth = 1000;
+        private const double ChartZoomMin = 1.0;
+        private const double ChartZoomMax = 3.0;
+        private const double ChartZoomStep = 0.25;
+        private double _chartZoom = ChartZoomMin;
 
         private AppSettings _settings;
         private CancellationTokenSource? _analysisCts;
@@ -74,8 +83,6 @@ namespace ChartAnalysis
         private bool _autoRunNowRequested;
         private bool _forceAutoCapture;
         private bool _menuOpen;
-        private string? _pinnedMenuSection;
-        private string? _visibleMenuSection;
         private bool _hasIndexQuotes;
         private CancellationTokenSource? _quoteCts;
         private CancellationTokenSource? _enumerateWindowsCts;
@@ -103,6 +110,7 @@ namespace ChartAnalysis
         private readonly Dictionary<ComboBox, TextBox> _aiComboEditors = new();
         private int _analysisCount;
         private bool? _stackedLayout;
+        private bool? _analysisCardsWide;
 
         // In-RAM history of AI prompt/response exchanges; the arrow buttons step through it.
         private const int MaxAnalysisHistory = 100;
@@ -164,6 +172,21 @@ namespace ChartAnalysis
         private double _resultsSlideX;
         private double _newsfeedSlideX = double.NaN;
 
+        // Intended X offset for the right menu drawer's slide, following the same rule
+        // as the two fields above (see SetMainMenuOpen): NaN while the drawer is fully
+        // collapsed, so the next open slides it in from offscreen.
+        private double _menuDrawerSlideX = double.NaN;
+
+        // The stock-chart overlay's intended state and slide offset, following the
+        // same rule as the drawer fields above (see ShowStockChartFrame and
+        // HideStockChart): _stockChartOpen says whether the frame is meant to be
+        // showing - it is already false while a closing slide is still in flight,
+        // which is what keeps Escape, the X button and a reopened selection from
+        // restarting it - and _stockChartSlideX is NaN while the frame is fully
+        // collapsed, so the next open slides it in from offscreen at its own width.
+        private bool _stockChartOpen;
+        private double _stockChartSlideX = double.NaN;
+
         // Inner ScrollViewers of the virtualized lists, found once and reused:
         // the visual-tree walk runs on every refresh and every expired
         // countdown tick, which is not free. Entries are dropped whenever a
@@ -175,6 +198,11 @@ namespace ChartAnalysis
         public MainWindow()
         {
             InitializeComponent();
+
+            _trendCache = new ConstituentTrendCache(ConstituentTrendCache.CreateLoader(_quoteService));
+
+            // The About page always shows the running build's short version.
+            AboutVersionText.Text = AppInfo.DisplayVersion;
 
             IndexComboBox.ItemsSource = IndexCatalog.All;
             IndexConstituentsList.ItemsSource = _heavyweightItems;
@@ -236,8 +264,8 @@ namespace ChartAnalysis
         private void MainWindow_SizeChanged(object sender, SizeChangedEventArgs e)
         {
             UpdateResponsiveLayout();
-            UpdateDetailsColumns();
-            UpdateMenuMaxHeight();
+            UpdateAnalysisCardsLayout();
+            UpdateMenuDrawerLayout();
 
             // Debounced: a resize drag fires SizeChanged continuously, and re-laying
             // the newsfeed columns on every step churned containers while dragging.
@@ -286,8 +314,8 @@ namespace ChartAnalysis
                 return;
             }
 
-            PreviewColumn.Width = new GridLength(1.2, GridUnitType.Star);
-            VerdictColumn.Width = new GridLength(1, GridUnitType.Star);
+            PreviewColumn.Width = new GridLength(3, GridUnitType.Star);
+            VerdictColumn.Width = new GridLength(2, GridUnitType.Star);
 
             Grid.SetRow(CapturedImagesPanel, 0);
             Grid.SetColumn(CapturedImagesPanel, 0);
@@ -298,29 +326,86 @@ namespace ChartAnalysis
             VerdictPanel.Margin = new Thickness(6, 0, 0, 0);
         }
 
-        private void UpdateMenuMaxHeight()
+        /// <summary>
+        /// Keeps the right menu drawer sized for the window as it resizes
+        /// (see <see cref="GetMenuDrawerWidth"/>).
+        /// </summary>
+        private void UpdateMenuDrawerLayout()
         {
             if (MenuExpandFrame is null) return;
 
-            // Keep the expanded panel inside the window with a little breathing room.
-            MenuExpandFrame.MaxHeight = Math.Max(320, ActualHeight - 96);
+            MenuExpandFrame.Width = GetMenuDrawerWidth();
         }
 
-        private void UpdateDetailsColumns()
+        /// <summary>
+        /// The drawer's width: min(760, window width - 32) so it never passes the
+        /// content margin, clamped to the usable minimum of 320 for narrow windows.
+        /// </summary>
+        private double GetMenuDrawerWidth()
         {
-            // Border + asymmetric padding use 18px, leaving the uniform grid width.
-            var available = AnalysisDetailsPanel.ActualWidth - 18;
-            if (available <= 0) return;
+            return Math.Clamp(
+                Math.Min(MenuDrawerMaxWidth, ActualWidth - 32),
+                MenuDrawerMinWidth,
+                MenuDrawerMaxWidth);
+        }
 
-            // Each card keeps a 300px minimum plus a 12px trailing gap. Four cards
-            // fit in one row on a 1080p screen; use fewer columns when narrow.
-            var columns = Math.Clamp((int)Math.Floor(available / 312.0), 1, 4);
+        /// <summary>
+        /// Three lower analysis cards share one row on wide windows and stack in a single
+        /// column on narrow ones. Only the grid tracks and placements change; the card
+        /// instances are never reparented, so their bindings and visual state survive
+        /// threshold crossings.
+        /// </summary>
+        private void UpdateAnalysisCardsLayout()
+        {
+            if (AnalysisCardsGrid is null) return;
 
-            // Four cards never divide evenly into three columns, which leaves a lone
-            // card on a second row. Prefer a balanced 2x2 grid in that width band.
-            if (columns == 3) columns = 2;
+            var resultsWidth = ActualWidth > 0 ? ActualWidth - 32 : 1200;
+            var wide = resultsWidth >= AnalysisCardsWideMinWidth;
+            if (_analysisCardsWide == wide) return;
+            _analysisCardsWide = wide;
 
-            DetailsGrid.Columns = columns;
+            if (wide)
+            {
+                AnalysisCardColumn0.Width = new GridLength(1, GridUnitType.Star);
+                AnalysisCardColumn1.Width = new GridLength(12);
+                AnalysisCardColumn2.Width = new GridLength(1, GridUnitType.Star);
+                AnalysisCardColumn3.Width = new GridLength(12);
+                AnalysisCardColumn4.Width = new GridLength(1, GridUnitType.Star);
+                AnalysisCardRow0.Height = GridLength.Auto;
+                AnalysisCardRow1.Height = new GridLength(0);
+                AnalysisCardRow2.Height = new GridLength(0);
+                AnalysisCardRow3.Height = new GridLength(0);
+                AnalysisCardRow4.Height = new GridLength(0);
+
+                Place(PriceLadderCard, 0, 0);
+                Place(EvidenceIndicatorsCard, 0, 2);
+                Place(NewsContextCard, 0, 4);
+            }
+            else
+            {
+                AnalysisCardColumn0.Width = new GridLength(1, GridUnitType.Star);
+                AnalysisCardColumn1.Width = new GridLength(0);
+                AnalysisCardColumn2.Width = new GridLength(0);
+                AnalysisCardColumn3.Width = new GridLength(0);
+                AnalysisCardColumn4.Width = new GridLength(0);
+                AnalysisCardRow0.Height = GridLength.Auto;
+                AnalysisCardRow1.Height = new GridLength(12);
+                AnalysisCardRow2.Height = GridLength.Auto;
+                AnalysisCardRow3.Height = new GridLength(12);
+                AnalysisCardRow4.Height = GridLength.Auto;
+
+                Place(PriceLadderCard, 0, 0);
+                Place(EvidenceIndicatorsCard, 2, 0);
+                Place(NewsContextCard, 4, 0);
+            }
+
+            static void Place(FrameworkElement element, int row, int column)
+            {
+                Grid.SetRow(element, row);
+                Grid.SetColumn(element, column);
+                Grid.SetRowSpan(element, 1);
+                Grid.SetColumnSpan(element, 1);
+            }
         }
 
         private async void MainWindow_Loaded(object sender, RoutedEventArgs e)
@@ -333,7 +418,7 @@ namespace ChartAnalysis
             PrewarmNewsfeedPanel();
 
             UpdateResponsiveLayout();
-            UpdateDetailsColumns();
+            UpdateAnalysisCardsLayout();
 
             if (TargetWindowCombo.Items.Count > 0 && TargetWindowCombo.SelectedIndex < 0)
             {
@@ -374,6 +459,10 @@ namespace ChartAnalysis
             // in-flight async pipelines bail out at their next await instead of
             // touching a closing window or the history being cleared below.
             _closed = true;
+
+            // Sparkline history fetches are shared across rows; stop them and drop
+            // the cache so late completions cannot touch the closing window.
+            _trendCache.CancelAll();
 
             _newsfeedRefreshTimer.Stop();
             _newsfeedCountdownTimer.Stop();
@@ -423,12 +512,6 @@ namespace ChartAnalysis
         private void MainMenuButton_Click(object sender, RoutedEventArgs e)
         {
             SetMainMenuOpen(!_menuOpen);
-
-            // Open the first menu entry automatically so the menu is usable without hovering.
-            if (_menuOpen)
-            {
-                PinMenuSection("ai");
-            }
         }
 
         private void MainMenuBackdrop_MouseLeftButtonDown(object sender, System.Windows.Input.MouseButtonEventArgs e)
@@ -436,49 +519,47 @@ namespace ChartAnalysis
             SetMainMenuOpen(false);
         }
 
-        private void AiSettingsMenuItem_MouseEnter(object sender, System.Windows.Input.MouseEventArgs e)
+        private void SettingsMenuItem_Click(object sender, RoutedEventArgs e)
         {
-            ShowHoveredMenuSection("ai");
+            ShowMenuPage("settings");
+        }
+
+        private void AboutMenuItem_Click(object sender, RoutedEventArgs e)
+        {
+            ShowMenuPage("about");
         }
 
         /// <summary>
-        /// Hovering previews a section only while nothing is locked. Once a section is clicked,
-        /// moving over the other menu entries leaves the locked panel in place.
+        /// Both drawer pages share one Back button handler: it swaps the drawer back
+        /// to its root page without moving the drawer itself.
         /// </summary>
-        private void ShowHoveredMenuSection(string section)
+        private void MenuPageBackButton_Click(object sender, RoutedEventArgs e)
         {
-            if (_pinnedMenuSection is not null) return;
-
-            ShowMenuSection(section, animate: true);
-        }
-
-        private void AiSettingsMenuItem_Click(object sender, RoutedEventArgs e)
-        {
-            PinMenuSection("ai");
-        }
-
-        private void MainMenuContainer_MouseLeave(object sender, System.Windows.Input.MouseEventArgs e)
-        {
-            // A clicked item keeps its panel open; otherwise the panel retracts.
-            if (_pinnedMenuSection is not null) return;
-
-            HideMenuSection();
-        }
-
-        private void MenuExpandFrame_PreviewMouseLeftButtonDown(object sender, System.Windows.Input.MouseButtonEventArgs e)
-        {
-            // Interacting with the expanded content pins it open, so controls and popups
-            // keep working even when the pointer leaves the menu container.
-            if (_visibleMenuSection is not null)
-            {
-                _pinnedMenuSection = _visibleMenuSection;
-            }
+            ShowMenuPage("root");
         }
 
         private void PreviewImage_MouseLeftButtonDown(object sender, System.Windows.Input.MouseButtonEventArgs e)
         {
             if (sender is not Image image || image.Source is null) return;
 
+            OpenPreviewImageViewer(image);
+            e.Handled = true;
+        }
+
+        private void FullscreenPreviewButton_Click(object sender, RoutedEventArgs e)
+        {
+            if (PreviewImage.Source is null) return;
+
+            OpenPreviewImageViewer(PreviewImage);
+            e.Handled = true;
+        }
+
+        /// <summary>
+        /// Opens the existing fullscreen image viewer for the captured chart preview.
+        /// Shared by clicking the preview image and the overlay fullscreen button.
+        /// </summary>
+        private void OpenPreviewImageViewer(Image image)
+        {
             _viewerImageBytes = _lastImageBytes;
             _viewerImageLabel = "chart";
 
@@ -490,7 +571,45 @@ namespace ChartAnalysis
             SaveSnapshotButton.IsEnabled = canExport;
 
             ImageViewerLayer.Visibility = Visibility.Visible;
-            e.Handled = true;
+        }
+
+        private void ZoomInButton_Click(object sender, RoutedEventArgs e)
+        {
+            SetChartZoom(_chartZoom + ChartZoomStep);
+        }
+
+        private void ZoomOutButton_Click(object sender, RoutedEventArgs e)
+        {
+            SetChartZoom(_chartZoom - ChartZoomStep);
+        }
+
+        private void SetChartZoom(double zoom)
+        {
+            _chartZoom = Math.Clamp(
+                Math.Round(zoom / ChartZoomStep) * ChartZoomStep,
+                ChartZoomMin,
+                ChartZoomMax);
+            ChartZoomTransform.ScaleX = _chartZoom;
+            ChartZoomTransform.ScaleY = _chartZoom;
+            UpdateZoomButtons();
+        }
+
+        private void ResetChartZoom()
+        {
+            SetChartZoom(ChartZoomMin);
+        }
+
+        private void UpdateZoomButtons()
+        {
+            if (ZoomInButton is null || ZoomOutButton is null) return;
+
+            var hasImage = PreviewImage?.Source is not null;
+            ZoomInButton.IsEnabled = hasImage && _chartZoom < ChartZoomMax - 0.0001;
+            ZoomOutButton.IsEnabled = hasImage && _chartZoom > ChartZoomMin + 0.0001;
+            if (FullscreenPreviewButton is not null)
+            {
+                FullscreenPreviewButton.IsEnabled = hasImage && _lastImageBytes is { Length: > 0 };
+            }
         }
 
         private void ImageViewerLayer_MouseLeftButtonDown(object sender, System.Windows.Input.MouseButtonEventArgs e)
@@ -713,8 +832,8 @@ namespace ChartAnalysis
         }
 
         /// <summary>
-        /// Shows the selected history entry on the main screen only: captured images,
-        /// AI verdict and analysis details (plus its chart screenshot). The
+        /// Shows the selected history entry on the main screen only: captured chart,
+        /// AI verdict and the lower analysis cards (plus its chart screenshot). The
         /// heavyweight column in the newsfeed view is deliberately not touched - it
         /// always shows the live quotes. An open request/response viewer follows along.
         /// </summary>
@@ -724,6 +843,8 @@ namespace ChartAnalysis
 
             var entry = _analysisHistory[_historyPosition];
             DisplayResult(entry.Result);
+            UpdateCapturedBadge(entry);
+            ResetChartZoom();
 
             var chartPng = LoadChartPng(entry);
             if (chartPng is not null)
@@ -736,6 +857,7 @@ namespace ChartAnalysis
                 PreviewImage.Source = null;
                 PreviewPlaceholder.Text = "Chart screenshot is no longer available for this analysis.";
                 PreviewPlaceholder.Visibility = Visibility.Visible;
+                ResetChartZoom();
             }
 
             SetStatus($"Viewing analysis {_historyPosition + 1} of {_analysisHistory.Count} "
@@ -770,8 +892,12 @@ namespace ChartAnalysis
             // The position can be stale after a clear/eviction; never derive "has an
             // analysis" from the count alone.
             var hasEntry = _historyPosition >= 0 && _historyPosition < _analysisHistory.Count;
+            HistoryPositionText.Text = hasEntry
+                ? $"{_historyPosition + 1} of {_analysisHistory.Count}"
+                : $"0 of 0";
             CopyAnalysisButton.IsEnabled = hasEntry;
             SaveReportButton.IsEnabled = hasEntry;
+            UpdateZoomButtons();
         }
 
         /// <summary>
@@ -783,6 +909,7 @@ namespace ChartAnalysis
         private void AddAnalysisHistoryEntry(
             AnalysisResult result,
             byte[] chartPng,
+            string source,
             IndexSnapshot indexSnapshot)
         {
             _analysisHistory.Add(new AnalysisHistoryEntry
@@ -794,6 +921,7 @@ namespace ChartAnalysis
                 // Full-resolution bytes are kept in RAM for the session only.
                 ChartPng = chartPng,
                 ChartPngLength = chartPng.LongLength,
+                Source = source,
                 Timestamp = DateTime.Now,
                 Model = _settings.Model,
                 IndexSnapshot = indexSnapshot
@@ -848,13 +976,18 @@ namespace ChartAnalysis
                 return;
             }
 
-            if (e.Key == System.Windows.Input.Key.Escape && _newsfeedOpen)
+            // The stock-chart overlay opens inside the newsfeed columns, so Escape
+            // dismisses it before the right drawer and the newsfeed view that hosts
+            // it.
+            if (e.Key == System.Windows.Input.Key.Escape && _stockChartOpen)
             {
-                SetNewsfeedOpen(false);
+                HideStockChart(animate: true);
                 e.Handled = true;
                 return;
             }
 
+            // The right drawer sits above the newsfeed view, so Escape dismisses the
+            // drawer before the newsfeed view itself.
             if (e.Key == System.Windows.Input.Key.Escape && _menuOpen)
             {
                 SetMainMenuOpen(false);
@@ -862,15 +995,22 @@ namespace ChartAnalysis
                 return;
             }
 
-            // The stock-chart overlay closes the same way as the viewer and the
-            // newsfeed/menu layers, so Escape always dismisses the topmost layer.
-            if (e.Key == System.Windows.Input.Key.Escape && StockChartExpandFrame.Visibility == Visibility.Visible)
+            if (e.Key == System.Windows.Input.Key.Escape && _newsfeedOpen)
             {
-                HideStockChart(animate: true);
+                SetNewsfeedOpen(false);
                 e.Handled = true;
+                return;
             }
         }
 
+        /// <summary>
+        /// Opens or closes the right menu drawer. Opening slides the drawer in from the
+        /// right over the dimming backdrop - it stays above the Analysis cards and the
+        /// newsfeed view, which keeps running underneath - and closing slides it back
+        /// out, collapsing it only once the slide has finished. The intended X offset is
+        /// tracked in <see cref="_menuDrawerSlideX"/> so rapid toggles never jump (the
+        /// same rule <see cref="SetNewsfeedOpen"/> uses for its two panels).
+        /// </summary>
         private void SetMainMenuOpen(bool open)
         {
             if (_menuOpen == open) return;
@@ -878,159 +1018,81 @@ namespace ChartAnalysis
 
             SetToggleButtonPressed(MainMenuButton, pressed: open);
 
-            _pinnedMenuSection = null;
-            _visibleMenuSection = null;
-            UpdateMenuSectionHighlight(null);
+            // Size the drawer for the window now so the layout and the slide targets
+            // agree with what is on screen.
+            var width = GetMenuDrawerWidth();
+            MenuExpandFrame.Width = width;
+
+            var transform = (TranslateTransform)MenuExpandFrame.RenderTransform;
 
             if (open)
             {
                 // The menu opens on top of the newsfeed view if it is showing; the
                 // newsfeed stays open underneath (no switch back to the main cards).
+                // Every open starts at the root page.
+                ShowMenuPage("root");
 
-                UpdateMenuMaxHeight();
-                HideStockChart(animate: false);
-
-                MenuExpandFrame.BeginAnimation(FrameworkElement.WidthProperty, null);
-                MenuExpandFrame.Width = 0;
-                MenuExpandFrame.Visibility = Visibility.Collapsed;
-                AiSettingsExpandPanel.Visibility = Visibility.Collapsed;
-
+                MenuExpandFrame.Visibility = Visibility.Visible;
                 MainMenuLayer.Visibility = Visibility.Visible;
                 MainMenuBackdrop.Opacity = 0;
-                MainMenuItemsPanel.Opacity = 0;
 
-                var ease = new CubicEase { EasingMode = EasingMode.EaseOut };
+                var easeOut = new CubicEase { EasingMode = EasingMode.EaseOut };
                 MainMenuBackdrop.BeginAnimation(
                     UIElement.OpacityProperty,
-                    new DoubleAnimation(0, 0.35, TimeSpan.FromMilliseconds(160)) { EasingFunction = ease });
-                MainMenuItemsPanel.BeginAnimation(
-                    UIElement.OpacityProperty,
-                    new DoubleAnimation(0, 1, TimeSpan.FromMilliseconds(160)) { EasingFunction = ease });
+                    new DoubleAnimation(0, 0.35, TimeSpan.FromMilliseconds(160)) { EasingFunction = easeOut });
+
+                // Restart from the intended offset (the field), not from
+                // TranslateTransform.X: a mid-flight toggle would otherwise read an
+                // in-between frame - or a stale base after an interrupt - and jump.
+                // A collapsed drawer (NaN) always enters from offscreen.
+                var from = double.IsNaN(_menuDrawerSlideX) ? width : _menuDrawerSlideX;
+                _menuDrawerSlideX = 0;
+
+                AnimateSlideX(transform, from, 0, 220, easeOut, () =>
+                {
+                    if (_menuOpen) _menuDrawerSlideX = 0;
+                });
                 return;
             }
 
-            MainMenuLayer.Visibility = Visibility.Collapsed;
+            var easeIn = new CubicEase { EasingMode = EasingMode.EaseIn };
 
-            MainMenuBackdrop.BeginAnimation(UIElement.OpacityProperty, null);
-            MainMenuBackdrop.Opacity = 0;
-            MainMenuItemsPanel.BeginAnimation(UIElement.OpacityProperty, null);
-            MainMenuItemsPanel.Opacity = 1;
+            // Same intended-offset rule for the reverse direction.
+            var outFrom = _menuDrawerSlideX;
+            _menuDrawerSlideX = width;
 
-            HideStockChart(animate: false);
+            // The backdrop dims back out alongside the slide.
+            MainMenuBackdrop.BeginAnimation(
+                UIElement.OpacityProperty,
+                new DoubleAnimation(0.35, 0, TimeSpan.FromMilliseconds(180)) { EasingFunction = easeIn });
 
-            MenuExpandFrame.BeginAnimation(FrameworkElement.WidthProperty, null);
-            MenuExpandFrame.Width = 0;
-            MenuExpandFrame.Visibility = Visibility.Collapsed;
-            AiSettingsExpandPanel.Visibility = Visibility.Collapsed;
+            AnimateSlideX(transform, outFrom, width, 180, easeIn, () =>
+            {
+                if (_menuOpen) return;
+
+                // Collapsed and resting offscreen: NaN marks "slide in from
+                // offscreen next time".
+                _menuDrawerSlideX = double.NaN;
+                MenuExpandFrame.Visibility = Visibility.Collapsed;
+                transform.BeginAnimation(TranslateTransform.XProperty, null);
+                transform.X = width;
+                MainMenuBackdrop.BeginAnimation(UIElement.OpacityProperty, null);
+                MainMenuBackdrop.Opacity = 0;
+                MainMenuLayer.Visibility = Visibility.Collapsed;
+            });
         }
 
-        private void PinMenuSection(string section)
+        /// <summary>
+        /// Swaps the right drawer between its root entry page and the Settings/About
+        /// pages. The drawer itself stays fully open; only its content changes.
+        /// </summary>
+        private void ShowMenuPage(string page)
         {
             if (!_menuOpen) return;
 
-            // Clicking the locked item again releases the lock - and must also
-            // clear the visible-section state, drop the highlight and retract
-            // the panel, otherwise the menu stays consistent only on the next
-            // hover/leave.
-            if (string.Equals(_pinnedMenuSection, section, StringComparison.Ordinal))
-            {
-                _pinnedMenuSection = null;
-                _visibleMenuSection = null;
-                UpdateMenuSectionHighlight(null);
-                HideMenuSection();
-                return;
-            }
-
-            _pinnedMenuSection = section;
-            ShowMenuSection(section, animate: true);
-        }
-
-        private double GetMenuExpandWidth()
-        {
-            // The Settings panel needs room for its two-column form layout.
-            return MenuSettingsWidth;
-        }
-
-        private void ShowMenuSection(string section, bool animate)
-        {
-            if (!_menuOpen) return;
-
-            _visibleMenuSection = section;
-
-            AiSettingsExpandPanel.Visibility = section == "ai"
-                ? Visibility.Visible
-                : Visibility.Collapsed;
-
-            UpdateMenuSectionHighlight(section);
-
-            if (animate)
-            {
-                AnimateMenuExpansion(true);
-            }
-            else
-            {
-                MenuExpandFrame.BeginAnimation(FrameworkElement.WidthProperty, null);
-                MenuExpandFrame.Visibility = Visibility.Visible;
-                MenuExpandFrame.Width = GetMenuExpandWidth();
-            }
-        }
-
-        private void HideMenuSection()
-        {
-            if (MenuExpandFrame.Visibility != Visibility.Visible) return;
-
-            _visibleMenuSection = null;
-            UpdateMenuSectionHighlight(null);
-            AnimateMenuExpansion(false);
-        }
-
-        private void AnimateMenuExpansion(bool expand)
-        {
-            if (expand && MenuExpandFrame.Visibility != Visibility.Visible)
-            {
-                MenuExpandFrame.Visibility = Visibility.Visible;
-                MenuExpandFrame.Width = 0;
-            }
-
-            var from = MenuExpandFrame.ActualWidth;
-            var to = expand ? GetMenuExpandWidth() : 0;
-
-            MenuExpandFrame.BeginAnimation(FrameworkElement.WidthProperty, null);
-            MenuExpandFrame.Width = from;
-
-            var animation = new DoubleAnimation(
-                from,
-                to,
-                TimeSpan.FromMilliseconds(expand ? 200 : 150))
-            {
-                EasingFunction = new CubicEase
-                {
-                    EasingMode = expand ? EasingMode.EaseOut : EasingMode.EaseIn
-                }
-            };
-
-            if (!expand)
-            {
-                animation.Completed += (_, _) =>
-                {
-                    if (_visibleMenuSection is not null) return;
-
-                    MenuExpandFrame.BeginAnimation(FrameworkElement.WidthProperty, null);
-                    MenuExpandFrame.Visibility = Visibility.Collapsed;
-                    MenuExpandFrame.Width = 0;
-                    AiSettingsExpandPanel.Visibility = Visibility.Collapsed;
-                };
-            }
-
-            MenuExpandFrame.BeginAnimation(FrameworkElement.WidthProperty, animation);
-        }
-
-        private void UpdateMenuSectionHighlight(string? section)
-        {
-            AiSettingsMenuItem.Background = string.Equals(
-                section, "ai", StringComparison.Ordinal)
-                ? MenuItemActiveBrush
-                : Brushes.Transparent;
+            MenuRootPage.Visibility = page == "root" ? Visibility.Visible : Visibility.Collapsed;
+            AiSettingsExpandPanel.Visibility = page == "settings" ? Visibility.Visible : Visibility.Collapsed;
+            AboutExpandPanel.Visibility = page == "about" ? Visibility.Visible : Visibility.Collapsed;
         }
 
         // ===== Merged Newsfeed drawer (ported from the standalone Newsfeed app) =====
@@ -1090,8 +1152,8 @@ namespace ChartAnalysis
         }
 
         /// <summary>
-        /// Swaps the results area between the main cards (Captured images / AI verdict /
-        /// Analysis details) and the newsfeed view. Opening slides the main cards out to
+        /// Swaps the results area between the main cards (Captured chart / AI verdict /
+        /// Price ladder / Evidence & indicators / News context) and the newsfeed view. Opening slides the main cards out to
         /// the left (clipped by the results host) while the newsfeed panel slides in from
         /// the right; closing reverses it - the newsfeed slides back out to the right and
         /// the main cards slide back in from the left.
@@ -1117,7 +1179,11 @@ namespace ChartAnalysis
             if (open)
             {
                 // Opening the newsfeed view closes the menu (the reverse is not
-                // needed: the menu opens on top of the newsfeed view).
+                // needed: the menu opens on top of the newsfeed view). The
+                // stock-chart overlay lives inside the columns grid and cannot
+                // outlive a closed newsfeed (see the close branch below), so this
+                // is a defensive reset that guarantees a clean columns view on
+                // entry.
                 if (_menuOpen) SetMainMenuOpen(false);
                 HideStockChart(animate: false);
 
@@ -1159,6 +1225,12 @@ namespace ChartAnalysis
                 return;
             }
 
+            // Closing the newsfeed view closes the stock-chart overlay with it: the
+            // frame is a child of NewsfeedColumnsGrid, so leaving it open would only
+            // hide it inside the panel sliding out. It closes immediately (no slide)
+            // so its state and texts are clean the next time the view opens.
+            HideStockChart(animate: false);
+
             // Newsfeed slides back out to the right; main cards return from the left.
             ResultsScrollViewer.Visibility = Visibility.Visible;
             ResultsScrollViewer.IsHitTestVisible = false;
@@ -1193,10 +1265,11 @@ namespace ChartAnalysis
 
         /// <summary>
         /// Rearranges the newsfeed sections for the available width (by results-host width):
-        /// full width - Calendar | News Feed | Heavyweights; medium - reordered to
-        /// Heavyweights | Calendar | News Feed; narrow - Heavyweights stacked over
-        /// Calendar in one column beside a full-height News Feed; smallest - one
-        /// section per row (Heavyweights, Calendar, News Feed), no columns.
+        /// full width - three equal bordered cards with 12 px gutters
+        /// (Economic calendar | News feed | Heavyweights); medium - reordered to
+        /// Heavyweights | Calendar | News feed; narrow - Heavyweights stacked over
+        /// Calendar in one column beside a full-height News feed; smallest - one
+        /// section per row (Heavyweights, Calendar, News feed), no columns.
         /// The grid is the fixed 5x5 definition set declared in XAML: a level only
         /// reassigns column/row definitions and each section's row/column/span.
         /// Nothing is reparented, so ListView containers, scroll positions, selection
@@ -1210,7 +1283,10 @@ namespace ChartAnalysis
             var width = ResultsHostGrid.ActualWidth;
             if (width <= 0) return;
 
-            var level = width >= 1380 ? 0 : width >= 1100 ? 1 : width >= 800 ? 2 : 3;
+            // Wide starts where three equal cards stay usable (roughly 325 px each
+            // including the two 12 px gutters); below that the reordered, two-column
+            // and single-column fallbacks take over without reparenting anything.
+            var level = width >= 1000 ? 0 : width >= 820 ? 1 : width >= 640 ? 2 : 3;
             if (level == _newsfeedLayoutLevel) return;
             _newsfeedLayoutLevel = level;
 
@@ -1254,11 +1330,12 @@ namespace ChartAnalysis
             switch (level)
             {
                 case 0:
-                    SetColumn(0, 420, 300, 640);
-                    SetColumn(1, 8);
-                    SetColumn(2, double.PositiveInfinity, 300);
-                    SetColumn(3, 8);
-                    SetColumn(4, 400, 300, 560);
+                    // Three equal star columns separated by 12 px gutters.
+                    SetColumn(0, double.PositiveInfinity);
+                    SetColumn(1, 12);
+                    SetColumn(2, double.PositiveInfinity);
+                    SetColumn(3, 12);
+                    SetColumn(4, double.PositiveInfinity);
                     SingleRow();
                     ConfigureSplitter(NewsfeedSplitter1, horizontal: false);
                     ConfigureSplitter(NewsfeedSplitter2, horizontal: false);
@@ -1270,11 +1347,11 @@ namespace ChartAnalysis
                     break;
 
                 case 1:
-                    SetColumn(0, 360, 300, 520);
-                    SetColumn(1, 8);
-                    SetColumn(2, 400, 300, 600);
-                    SetColumn(3, 8);
-                    SetColumn(4, double.PositiveInfinity, 300);
+                    SetColumn(0, double.PositiveInfinity, 240);
+                    SetColumn(1, 12);
+                    SetColumn(2, double.PositiveInfinity, 240);
+                    SetColumn(3, 12);
+                    SetColumn(4, double.PositiveInfinity, 240);
                     SingleRow();
                     ConfigureSplitter(NewsfeedSplitter1, horizontal: false);
                     ConfigureSplitter(NewsfeedSplitter2, horizontal: false);
@@ -1286,13 +1363,13 @@ namespace ChartAnalysis
                     break;
 
                 case 2:
-                    SetColumn(0, 400, 320, 520);
-                    SetColumn(1, 8);
-                    SetColumn(2, double.PositiveInfinity, 320);
+                    SetColumn(0, 320, 260, 520);
+                    SetColumn(1, 12);
+                    SetColumn(2, double.PositiveInfinity, 260);
                     SetColumn(3, 0);
                     SetColumn(4, 0);
                     SetRow(0, double.PositiveInfinity);
-                    SetRow(1, 8);
+                    SetRow(1, 12);
                     SetRow(2, double.PositiveInfinity);
                     SetRow(3, 0);
                     SetRow(4, 0);
@@ -1312,9 +1389,9 @@ namespace ChartAnalysis
                     SetColumn(3, 0);
                     SetColumn(4, 0);
                     SetRow(0, double.PositiveInfinity);
-                    SetRow(1, 8);
+                    SetRow(1, 12);
                     SetRow(2, double.PositiveInfinity);
-                    SetRow(3, 8);
+                    SetRow(3, 12);
                     SetRow(4, double.PositiveInfinity);
                     ConfigureSplitter(NewsfeedSplitter1, horizontal: true);
                     ConfigureSplitter(NewsfeedSplitter2, horizontal: true);
@@ -1484,6 +1561,8 @@ namespace ChartAnalysis
         /// </summary>
         private void UpdateMainStatusBarVisibility()
         {
+            AnalysisStatusPanel.Visibility = _newsfeedOpen ? Visibility.Collapsed : Visibility.Visible;
+            NewsfeedStatusPanel.Visibility = _newsfeedOpen ? Visibility.Visible : Visibility.Collapsed;
             NewsfeedStatusText.Visibility = _newsfeedOpen ? Visibility.Visible : Visibility.Collapsed;
             NewsfeedStatusInfoPanel.Visibility = _newsfeedOpen ? Visibility.Visible : Visibility.Collapsed;
             StatusText.Visibility = _newsfeedOpen ? Visibility.Collapsed : Visibility.Visible;
@@ -2066,7 +2145,9 @@ namespace ChartAnalysis
                 }
                 _newsfeedTrayIcon?.SetToolTip($"ChartAnalysis - {_news.Count} headlines · {_calendar.Count} events");
 
-                var status = $"Updated {DateTime.Now:HH:mm:ss} · {_news.Count} headlines · {_calendar.Count} events";
+                var updatedAt = DateTime.Now;
+                NewsfeedUpdatedText.Text = $"Updated {updatedAt:HH:mm:ss} local";
+                var status = $"Updated {updatedAt:HH:mm:ss} · {_news.Count} headlines · {_calendar.Count} events";
                 if (newsResult.Errors.Count > 0)
                 {
                     status += newsResult.SuccessfulFeeds == 0
@@ -2251,16 +2332,21 @@ namespace ChartAnalysis
                 return;
             }
 
-            // The heavyweights now live in the newsfeed drawer; close it so the chart
-            // (which opens over the results) is not hidden underneath the drawer.
-            SetNewsfeedOpen(false);
+            // The chart overlay opens inside the newsfeed columns, above the
+            // calendar and news cards. The heavyweight rows live there already;
+            // open the view first if it is not showing so this path also works
+            // from any future call site outside it. Both the code link and the
+            // trend button land here.
+            if (!_newsfeedOpen) SetNewsfeedOpen(true);
 
             await ShowStockChartAsync(stock);
         }
 
         private async Task ShowStockChartAsync(IndexConstituent stock)
         {
-            // The chart opens over the results area.
+            // The chart overlay opens above the calendar and news columns; an
+            // already-visible frame is left in place so another row selection
+            // updates the title, stats and history without replaying the slide.
             ShowStockChartFrame();
 
             StockChartTitleText.Text = $"{stock.Name} · {stock.Code}";
@@ -2345,67 +2431,102 @@ namespace ChartAnalysis
             }
         }
 
+        /// <summary>
+        /// Shows the stock-chart overlay above the calendar and news columns of the
+        /// newsfeed grid, sliding it in from offscreen at its own ActualWidth. When
+        /// the frame is already showing the call is a no-op, so selecting another
+        /// row updates the title, stats and history without replaying the slide.
+        /// </summary>
         private void ShowStockChartFrame()
         {
-            StockChartExpandFrame.BeginAnimation(UIElement.OpacityProperty, null);
+            if (_stockChartOpen) return;
+            _stockChartOpen = true;
 
-            if (StockChartExpandFrame.Visibility == Visibility.Visible)
-            {
-                StockChartExpandFrame.Opacity = 1;
-                return;
-            }
+            var transform = (TranslateTransform)StockChartExpandFrame.RenderTransform;
 
-            StockChartExpandFrame.Opacity = 0;
             StockChartExpandFrame.Visibility = Visibility.Visible;
 
-            StockChartExpandFrame.BeginAnimation(
-                UIElement.OpacityProperty,
-                new DoubleAnimation(0, 1, TimeSpan.FromMilliseconds(180))
+            // The frame was collapsed, so nothing has measured it yet; run one
+            // layout pass so ActualWidth reflects the columns it covers and the
+            // slide starts exactly offscreen at its own width.
+            StockChartExpandFrame.UpdateLayout();
+            var width = StockChartExpandFrame.ActualWidth;
+            if (width <= 0) width = NewsfeedColumnsGrid.ActualWidth;
+
+            // Restart from the intended offset (the field), not from
+            // TranslateTransform.X: a mid-flight toggle would otherwise read an
+            // in-between frame - or a stale base after an interrupt - and jump. A
+            // collapsed frame (NaN) always enters from offscreen.
+            var from = double.IsNaN(_stockChartSlideX) ? width : _stockChartSlideX;
+            _stockChartSlideX = 0;
+
+            AnimateSlideX(transform, from, 0, 250,
+                new CubicEase { EasingMode = EasingMode.EaseOut },
+                () =>
                 {
-                    EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut }
+                    if (_stockChartOpen) _stockChartSlideX = 0;
                 });
         }
 
+        /// <summary>
+        /// Closes the stock-chart overlay. An animated close slides the frame back
+        /// out to the right (0 to ActualWidth) and collapses it only once the slide
+        /// has finished; animate:false - the newsfeed closing underneath - resets
+        /// straight to the collapsed state. Either way the in-flight history
+        /// request is cancelled and the chart content cleared.
+        /// </summary>
         private void HideStockChart(bool animate)
         {
             _stockHistoryCts?.Cancel();
             _stockHistoryCts = null;
             _stockHistoryCode = null;
 
-            if (StockChartExpandFrame.Visibility != Visibility.Visible)
-            {
-                StockChart.Clear();
-                ResetStockChartTexts();
-                return;
-            }
-
             if (!animate)
             {
-                StockChartExpandFrame.BeginAnimation(UIElement.OpacityProperty, null);
-                StockChartExpandFrame.Opacity = 1;
-                StockChartExpandFrame.Visibility = Visibility.Collapsed;
-                StockChart.Clear();
-                ResetStockChartTexts();
+                _stockChartOpen = false;
+                _stockChartSlideX = double.NaN;
+                CollapseStockChartFrame();
                 return;
             }
 
-            var animation = new DoubleAnimation(1, 0, TimeSpan.FromMilliseconds(150))
-            {
-                EasingFunction = new CubicEase { EasingMode = EasingMode.EaseIn }
-            };
+            if (!_stockChartOpen) return;
+            _stockChartOpen = false;
 
-            animation.Completed += (_, _) =>
-            {
-                if (_stockHistoryCode is not null) return;
+            var transform = (TranslateTransform)StockChartExpandFrame.RenderTransform;
+            var width = StockChartExpandFrame.ActualWidth;
+            if (width <= 0) width = NewsfeedColumnsGrid.ActualWidth;
 
-                StockChartExpandFrame.BeginAnimation(UIElement.OpacityProperty, null);
-                StockChartExpandFrame.Opacity = 1;
-                StockChartExpandFrame.Visibility = Visibility.Collapsed;
-                StockChart.Clear();
-                ResetStockChartTexts();
-            };
+            // Same intended-offset rule for the reverse direction: the closing
+            // slide starts from where the frame was heading, never from a
+            // mid-flight X.
+            var from = _stockChartSlideX;
+            _stockChartSlideX = width;
 
-            StockChartExpandFrame.BeginAnimation(UIElement.OpacityProperty, animation);
+            AnimateSlideX(transform, from, width, 200,
+                new CubicEase { EasingMode = EasingMode.EaseIn },
+                () =>
+                {
+                    // A rapid reopen (another row selection) has already restarted
+                    // the slide; leave the frame to it instead of collapsing it
+                    // out from under the new selection.
+                    if (_stockChartOpen) return;
+
+                    // Collapsed and resting offscreen: NaN marks "slide in from
+                    // offscreen next time".
+                    _stockChartSlideX = double.NaN;
+                    CollapseStockChartFrame();
+                });
+        }
+
+        /// <summary>Stops the slide, collapses the frame and clears the chart.</summary>
+        private void CollapseStockChartFrame()
+        {
+            var transform = (TranslateTransform)StockChartExpandFrame.RenderTransform;
+            transform.BeginAnimation(TranslateTransform.XProperty, null);
+            transform.X = 0;
+            StockChartExpandFrame.Visibility = Visibility.Collapsed;
+            StockChart.Clear();
+            ResetStockChartTexts();
         }
 
         private void CloseStockChartButton_Click(object sender, RoutedEventArgs e)
@@ -2578,6 +2699,53 @@ namespace ChartAnalysis
             UpdateChangeDistribution(items);
             IndexDrawerQuoteStatusText.Foreground = CountdownIdleBrush;
             IndexDrawerQuoteStatusText.Text = statusText;
+        }
+
+        /// <summary>
+        /// Lazily fills a realized heavyweight row's sparkline history. Rows with a
+        /// populated trend are left alone so layout passes do not refetch; failures
+        /// and empty payloads leave the sparkline blank without any modal error.
+        /// </summary>
+        private async void HeavyweightRow_Loaded(object sender, RoutedEventArgs e)
+        {
+            if (_closed) return;
+            if (sender is not FrameworkElement element || element.DataContext is not IndexConstituent row)
+            {
+                return;
+            }
+
+            var quoteSymbol = (row.QuoteSymbol ?? string.Empty).Trim();
+            if (quoteSymbol.Length == 0) return;
+            if (row.HasTrend) return;
+
+            try
+            {
+                var closes = await _trendCache.GetClosesAsync(quoteSymbol);
+
+                // The window may have closed, or the virtualized row may have been
+                // recycled/replaced for another symbol while the request was in
+                // flight; only the same row still bound to this symbol may be updated.
+                if (_closed) return;
+                if (!ReferenceEquals(element.DataContext, row)) return;
+                if (!string.Equals(
+                        (row.QuoteSymbol ?? string.Empty).Trim(),
+                        quoteSymbol,
+                        StringComparison.OrdinalIgnoreCase))
+                {
+                    return;
+                }
+
+                row.TrendCloses = closes;
+            }
+            catch (OperationCanceledException)
+            {
+                // Shutdown (CancelAll) or cancellation: leave the sparkline blank.
+            }
+            catch (Exception)
+            {
+                // Per-row feed/history failures must not surface as modal errors or
+                // unobserved async-void exceptions; the next load may retry.
+            }
         }
 
         private static IndexSnapshot CreateIndexSnapshot(
@@ -3650,11 +3818,13 @@ namespace ChartAnalysis
 
                 // The new analysis lands at the newest history position and replaces what is
                 // displayed straight away, even if the user was browsing an older entry.
-                AddAnalysisHistoryEntry(result, png, indexSnapshot);
+                AddAnalysisHistoryEntry(result, png, source, indexSnapshot);
                 _lastImageSource = source;
                 DisplayResult(result);
                 ApplyIndexSnapshot(indexSnapshot);
                 UpdatePreview(png);
+                UpdateCapturedBadge(_analysisHistory[_historyPosition]);
+                UpdateHistoryNavButtons();
                 resultDisplayed = true;
 
                 if (_autoTimer.IsEnabled)
@@ -4159,11 +4329,6 @@ namespace ChartAnalysis
             StrategyComboBox.SelectedIndex = 1;
         }
 
-        private void StrategyComboBox_SelectionChanged(object sender, SelectionChangedEventArgs e)
-        {
-            UpdatePredictionHeader();
-        }
-
         private string GetSelectedProviderId()
         {
             // Text typed into the dropdown wins over the previous selection. A name that matches
@@ -4284,7 +4449,7 @@ namespace ChartAnalysis
             IndexComboBox.IsEnabled = !lockInputs;
             FocusDelaySlider.IsEnabled = !lockInputs;
             StrategyComboBox.IsEnabled = !lockInputs;
-            AutoModeButton.IsEnabled = autoOn || !busy;
+            UpdateAutoModeButton();
             EntryAlertPercentSlider.IsEnabled = !lockInputs;
             SilentAutoCaptureCheckBox.IsEnabled = !lockInputs;
             MinimizeToTrayCheckBox.IsEnabled = !lockInputs;
@@ -4323,11 +4488,9 @@ namespace ChartAnalysis
 
         private void StartAutoUi()
         {
-            // Same glyph while active; the pressed-in look shows auto mode is on
-            // (pressing the button again stops it).
-            AutoModeButton.Content = AutoModeGlyph;
-            AutoModeButton.ToolTip = "Stop auto mode";
-            SetToggleButtonPressed(AutoModeButton, pressed: true);
+            // Auto mode is active: the toggle highlight, label, green dot and
+            // stop tooltip all show it (pressing the button again stops it).
+            UpdateAutoModeButton();
         }
 
         private void StopAuto()
@@ -4343,23 +4506,32 @@ namespace ChartAnalysis
 
             SetBusy(_isBusy);
             UpdateScheduleUi();
+            UpdateAutoModeButton();
             SetStatus("Auto mode stopped.");
         }
 
         private void UpdateScheduleUi()
         {
-            if (_autoTimer.IsEnabled)
-            {
-                StartAutoUi();
-            }
-            else
-            {
-                AutoModeButton.Content = AutoModeGlyph;
-                AutoModeButton.ToolTip = "Auto mode";
-                SetToggleButtonPressed(AutoModeButton, pressed: false);
-            }
-
+            UpdateAutoModeButton();
             UpdateCountdownText();
+        }
+
+        /// <summary>
+        /// Keeps the Auto button's label, active dot, toggle highlight, enabled
+        /// state and tooltip in sync with the auto timer and the busy flag.
+        /// </summary>
+        private void UpdateAutoModeButton()
+        {
+            var autoOn = _autoTimer.IsEnabled;
+            AutoModeText.Text = autoOn ? "Auto: On" : "Auto: Off";
+            AutoModeDot.Visibility = autoOn ? Visibility.Visible : Visibility.Collapsed;
+            SetToggleButtonPressed(AutoModeButton, pressed: autoOn);
+            AutoModeButton.IsEnabled = autoOn || !_isBusy;
+            AutoModeButton.ToolTip = autoOn
+                ? "Stop auto mode"
+                : _isBusy
+                    ? "Auto mode is unavailable while an analysis is running"
+                    : "Start auto mode";
         }
 
         private void UpdateCountdownText()
@@ -4440,6 +4612,31 @@ namespace ChartAnalysis
             _lastImageBytes = png;
             PreviewImage.Source = CreateBitmapImage(png, PreviewDecodePixelWidth);
             PreviewPlaceholder.Visibility = Visibility.Collapsed;
+            ResetChartZoom();
+        }
+
+        private void UpdateCapturedBadge(AnalysisHistoryEntry entry)
+        {
+            CapturedBadgeText.Text = BuildCapturedBadgeText(entry.Source, entry.Timestamp, DateTime.Now);
+            CapturedBadgePanel.Visibility = Visibility.Visible;
+        }
+
+        internal static string BuildCapturedBadgeText(string? source, DateTime timestamp, DateTime now)
+        {
+            var label = string.IsNullOrWhiteSpace(source) ? "unknown source" : source.Trim();
+            return $"Captured: {label} \u00B7 {FormatRelativeTime(timestamp, now)}";
+        }
+
+        internal static string FormatRelativeTime(DateTime timestamp, DateTime now)
+        {
+            var elapsed = now - timestamp;
+            if (elapsed < TimeSpan.Zero) elapsed = TimeSpan.Zero;
+
+            if (elapsed.TotalSeconds < 10) return "just now";
+            if (elapsed.TotalMinutes < 1) return $"{(int)elapsed.TotalSeconds}s ago";
+            if (elapsed.TotalHours < 1) return $"{(int)elapsed.TotalMinutes}m ago";
+            if (elapsed.TotalDays < 1) return $"{(int)elapsed.TotalHours}h ago";
+            return $"{(int)elapsed.TotalDays}d ago";
         }
 
         /// <summary>
@@ -4525,50 +4722,52 @@ namespace ChartAnalysis
             PreviewPlaceholder.Visibility = Visibility.Visible;
 
             RenderSignals(new[] { "Scanning…" }, null);
+            ConfidenceText.Text = "confidence n/a";
             TrendText.Text = "Analyzing…";
+            TrendText.Foreground = BrushFromHex("#93A1B3");
+            RenderBullBearSplit(null);
             ReversalText.Text = "Working…";
-            SwingTimeframeText.Text = "Reversal TF: 1H";
+            SwingTimeframeText.Text = "Reversal TF: -";
             TimeframeText.Text = "Working…";
             SwingHorizonText.Text = "Horizon…";
             PriceText.Text = "Price: -";
+            DataQualityText.Text = "Data quality: -";
             SummaryText.Text = "Capturing the chart and waiting for the AI analysis…";
-            RecommendationText.Text = string.Empty;
-            NewsContextText.Text = "…";
+            VerdictRecommendationText.Text = "Waiting for the analysis…";
+            RiskNoteText.Text = "No risk note returned.";
 
-            EvidenceList.ItemsSource = Array.Empty<string>();
-            IndicatorsList.ItemsSource = Array.Empty<string>();
-            VisibleTimeframesList.ItemsSource = Array.Empty<TimeframeDisplayItem>();
-            SupportList.ItemsSource = Array.Empty<string>();
-            ResistanceList.ItemsSource = Array.Empty<string>();
+            RenderPriceLadder(null, "Analyzing…");
+            RenderEvidenceAndIndicators(null, "Analyzing…");
+            RenderNewsContext(null, "…");
 
-            ShowPredictionInProgress();
-
-            TrendBadge.Background = BrushFromHex("#333333");
             ReversalBadge.Background = BrushFromHex("#333333");
         }
 
         private void ResetVerdict()
         {
             RenderSignals(Array.Empty<string>(), null);
+            ConfidenceText.Text = "confidence n/a";
             TrendText.Text = "No analysis yet";
+            TrendText.Foreground = BrushFromHex("#F3F6FB");
+            RenderBullBearSplit(null);
             ReversalText.Text = "-";
-            SwingTimeframeText.Text = "Reversal TF: 1H";
+            SwingTimeframeText.Text = "Reversal TF: -";
             TimeframeText.Text = "Chart TF: -";
             SwingHorizonText.Text = "Horizon: -";
             PriceText.Text = "Price: -";
+            DataQualityText.Text = "Data quality: -";
             SummaryText.Text = "Capture a chart to begin.";
-            RecommendationText.Text = string.Empty;
-            NewsContextText.Text = string.Empty;
+            VerdictRecommendationText.Text = "-";
+            RiskNoteText.Text = "No risk note returned.";
+            CapturedTimeframesText.Text = string.Empty;
+            CapturedBadgeText.Text = string.Empty;
+            CapturedBadgePanel.Visibility = Visibility.Collapsed;
 
-            EvidenceList.ItemsSource = Array.Empty<string>();
-            IndicatorsList.ItemsSource = Array.Empty<string>();
-            VisibleTimeframesList.ItemsSource = Array.Empty<TimeframeDisplayItem>();
-            SupportList.ItemsSource = Array.Empty<string>();
-            ResistanceList.ItemsSource = Array.Empty<string>();
+            RenderPriceLadder(null);
+            RenderEvidenceAndIndicators(null);
+            RenderNewsContext(null);
+            ResetChartZoom();
 
-            ResetPredictionDisplay();
-
-            TrendBadge.Background = BrushFromHex("#333333");
             ReversalBadge.Background = BrushFromHex("#333333");
         }
 
@@ -4576,13 +4775,22 @@ namespace ChartAnalysis
         {
             RenderSignals(result.PossibleSignals, result.SignalBias);
 
-            var confidence = string.IsNullOrWhiteSpace(result.TrendConfidence)
+            ConfidenceText.Text = string.IsNullOrWhiteSpace(result.TrendConfidence)
                 ? "confidence n/a"
-                : result.TrendConfidence.Trim();
-            TrendText.Text = $"{result.TrendNormalized} · {confidence}";
+                : $"confidence {result.TrendConfidence.Trim()}";
+
+            TrendText.Text = result.TrendNormalized;
+            TrendText.Foreground = BrushFromHex(result.TrendNormalized switch
+            {
+                "Bullish" => "#35C78A",
+                "Bearish" => "#F26D7D",
+                "Sideways" => "#93A1B3",
+                _ => "#F3F6FB"
+            });
+            RenderBullBearSplit(result);
 
             var reversalTf = new[] { result.DecisionTimeframe, result.ReversalTimeframe }
-                .FirstOrDefault(v => !string.IsNullOrWhiteSpace(v))?.Trim() ?? "1H";
+                .FirstOrDefault(v => !string.IsNullOrWhiteSpace(v))?.Trim() ?? "-";
             SwingTimeframeText.Text = $"Reversal TF: {reversalTf}";
 
             ReversalText.Text = result.ReversalNormalized;
@@ -4595,19 +4803,14 @@ namespace ChartAnalysis
             PriceText.Text = result.CurrentPrice.HasValue
                 ? $"Price: {result.CurrentPrice.Value:0.##}"
                 : "Price: -";
+            DataQualityText.Text = string.IsNullOrWhiteSpace(result.DataQuality)
+                ? "Data quality: -"
+                : $"Data quality: {result.DataQuality.Trim()}";
 
             if (!string.IsNullOrWhiteSpace(result.ReversalProbability))
             {
                 ReversalText.Text += $" ({result.ReversalProbability})";
             }
-
-            TrendBadge.Background = BrushFromHex(result.TrendNormalized switch
-            {
-                "Bullish" => "#166534",
-                "Bearish" => "#991B1B",
-                "Sideways" => "#444444",
-                _ => "#333333"
-            });
 
             ReversalBadge.Background = BrushFromHex(result.ReversalNormalized switch
             {
@@ -4617,262 +4820,178 @@ namespace ChartAnalysis
                 _ => "#333333"
             });
 
-            SummaryText.Text = result.Summary;
-            RecommendationText.Text = result.Recommendation;
-            NewsContextText.Text = OrDash(result.NewsContext);
+            SummaryText.Text = string.IsNullOrWhiteSpace(result.Rationale)
+                ? "No AI executive insight returned."
+                : result.Rationale.Trim();
+            VerdictRecommendationText.Text = string.IsNullOrWhiteSpace(result.Recommendation)
+                ? "No recommendation returned."
+                : result.Recommendation.Trim();
+            RiskNoteText.Text = string.IsNullOrWhiteSpace(result.RiskNote)
+                ? "No risk note returned."
+                : result.RiskNote.Trim();
 
-            EvidenceList.ItemsSource = WithPlaceholder(result.Evidence, "No evidence returned.");
-            IndicatorsList.ItemsSource = WithPlaceholder(result.Indicators, "No indicators identified.");
-            VisibleTimeframesList.ItemsSource = BuildTimeframeItems(result);
-            SupportList.ItemsSource = WithPlaceholder(result.SupportLevels, "Not visible.");
-            ResistanceList.ItemsSource = WithPlaceholder(result.ResistanceLevels, "Not visible.");
+            RenderPriceLadder(result);
+            RenderEvidenceAndIndicators(result);
+            RenderNewsContext(result);
 
-            ApplyPredictionDisplay(result);
+            CapturedTimeframesText.Text = string.Join(
+                " / ",
+                result.VisibleTimeframes
+                    .Where(timeframe => !string.IsNullOrWhiteSpace(timeframe))
+                    .Select(timeframe => timeframe.Trim()));
+            ResetChartZoom();
         }
 
         /// <summary>
-        /// Renders the prediction panel: one green BULL segment and one red BEAR segment in the
-        /// probability bar, each with a column listing its continuation/reversal split and the
-        /// targets of every setup on that side.
+        /// Renders the verdict bull/bear labels and the two-segment bar from the shared
+        /// dashboard factory. Without usable evidence the labels show "-" and the bar falls
+        /// back to two equal neutral-grey segments instead of inventing percentages.
         /// </summary>
-        private void ApplyPredictionDisplay(AnalysisResult result)
+        private void RenderBullBearSplit(AnalysisResult? result)
         {
-            var items = BuildPredictionSideDisplayItems(result);
+            var split = result is null ? null : AnalysisDashboardFactory.GetBullBearSplit(result);
+            if (split is null)
+            {
+                BullPercentText.Text = "Bull -";
+                BearPercentText.Text = "Bear -";
+                BullBarColumn.Width = new GridLength(1, GridUnitType.Star);
+                BearBarColumn.Width = new GridLength(1, GridUnitType.Star);
+                BullBarSegment.Background = BrushFromHex("#4E6076");
+                BearBarSegment.Background = BrushFromHex("#4E6076");
+                return;
+            }
 
-            UpdatePredictionHeader();
-            RenderPredictionSummary(items);
-            RenderPredictionColumns(items);
-            RenderPredictionBar(items);
-            PredictionEmptyText.Text = "No major prediction above 10%.";
-            PredictionEmptyText.Visibility = items.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
-        }
-
-        private void ShowPredictionInProgress()
-        {
-            UpdatePredictionHeader();
-            RenderPredictionSummary(Array.Empty<PredictionSideDisplayItem>());
-            RenderPredictionColumns(Array.Empty<PredictionSideDisplayItem>());
-            RenderPredictionPlaceholderBar(BrushFromHex("#333333"));
-            PredictionEmptyText.Text = "Analyzing…";
-            PredictionEmptyText.Visibility = Visibility.Visible;
-        }
-
-        private void ResetPredictionDisplay()
-        {
-            UpdatePredictionHeader();
-            RenderPredictionSummary(Array.Empty<PredictionSideDisplayItem>());
-            RenderPredictionColumns(Array.Empty<PredictionSideDisplayItem>());
-            RenderPredictionPlaceholderBar(BrushFromHex("#2A2A2A"));
-            PredictionEmptyText.Text = "Capture a chart to begin.";
-            PredictionEmptyText.Visibility = Visibility.Visible;
-        }
-
-        private void UpdatePredictionHeader()
-        {
-            if (PredictionHeader is null || StrategyComboBox is null) return;
-            PredictionHeader.Text = $"PREDICTION ({GetSelectedStrategy()})";
+            var (bull, bear) = split.Value;
+            BullPercentText.Text = $"Bull {bull.ToString("0.#", CultureInfo.InvariantCulture)}%";
+            BearPercentText.Text = $"Bear {bear.ToString("0.#", CultureInfo.InvariantCulture)}%";
+            BullBarColumn.Width = new GridLength((double)Math.Max(bull, 0m), GridUnitType.Star);
+            BearBarColumn.Width = new GridLength((double)Math.Max(bear, 0m), GridUnitType.Star);
+            BullBarSegment.Background = BrushFromHex("#35C78A");
+            BearBarSegment.Background = BrushFromHex("#F26D7D");
         }
 
         /// <summary>
-        /// Renders the legend row above the probability bar: the direction icon, side name and
-        /// total chance for each side, with the bullish side on the left and the bearish side on
-        /// the right, positioned over its share of the bar.
+        /// Renders the price-ladder card from the shared dashboard factory: the current-price
+        /// row centered between the nearest levels above and below, already sorted descending.
+        /// Without any rows the card shows one neutral placeholder line instead of inventing
+        /// levels.
         /// </summary>
-        private void RenderPredictionSummary(IReadOnlyList<PredictionSideDisplayItem> items)
+        private void RenderPriceLadder(AnalysisResult? result, string? emptyText = null)
         {
-            PredictionSummaryGrid.Children.Clear();
-            PredictionSummaryGrid.ColumnDefinitions.Clear();
-            if (items.Count == 0) return;
-
-            for (var i = 0; i < items.Count; i++)
-            {
-                var item = items[i];
-                PredictionSummaryGrid.ColumnDefinitions.Add(new ColumnDefinition
-                {
-                    Width = new GridLength(Math.Max(item.Probability, 1d), GridUnitType.Star)
-                });
-
-                var alignment = items.Count == 1
-                    ? HorizontalAlignment.Left
-                    : i == 0 ? HorizontalAlignment.Left
-                    : i == items.Count - 1 ? HorizontalAlignment.Right
-                    : HorizontalAlignment.Center;
-
-                var text = new TextBlock
-                {
-                    Foreground = item.AccentBrush,
-                    FontSize = 13,
-                    FontWeight = FontWeights.Bold,
-                    TextWrapping = TextWrapping.Wrap,
-                    HorizontalAlignment = alignment,
-                    TextAlignment = alignment switch
-                    {
-                        HorizontalAlignment.Right => TextAlignment.Right,
-                        HorizontalAlignment.Center => TextAlignment.Center,
-                        _ => TextAlignment.Left
-                    },
-                    Margin = new Thickness(0, 0, alignment == HorizontalAlignment.Right ? 0 : 10, 0)
-                };
-
-                // Trend-up for bulls, down arrow for bears, matching the prediction mock.
-                if (item.Icon.Length > 0)
-                {
-                    text.Inlines.Add(new Run(item.Icon + "  ")
-                    {
-                        FontFamily = new FontFamily("Segoe MDL2 Assets"),
-                        FontSize = 14
-                    });
-                }
-                text.Inlines.Add(new Run(item.Label + " "));
-                text.Inlines.Add(new Run(item.PercentText));
-
-                Grid.SetColumn(text, i);
-                PredictionSummaryGrid.Children.Add(text);
-            }
-        }
-
-        private void RenderPredictionBar(IReadOnlyList<PredictionSideDisplayItem> items)
-        {
-            PredictionBarGrid.Children.Clear();
-            PredictionBarGrid.ColumnDefinitions.Clear();
-            if (items.Count == 0) return;
-
-            for (var i = 0; i < items.Count; i++)
-            {
-                var item = items[i];
-                PredictionBarGrid.ColumnDefinitions.Add(new ColumnDefinition
-                {
-                    Width = new GridLength(Math.Max(item.Probability, 1d), GridUnitType.Star)
-                });
-
-                var isFirst = i == 0;
-                var isLast = i == items.Count - 1;
-                var segment = new Border
-                {
-                    Background = item.BarBrush,
-                    CornerRadius = new CornerRadius(
-                        isFirst ? 8 : 0,
-                        isLast ? 8 : 0,
-                        isLast ? 8 : 0,
-                        isFirst ? 8 : 0),
-                    Margin = new Thickness(0, 0, isLast ? 0 : 1, 0)
-                };
-
-                Grid.SetColumn(segment, i);
-                PredictionBarGrid.Children.Add(segment);
-            }
-        }
-
-        private void RenderPredictionPlaceholderBar(Brush brush)
-        {
-            PredictionBarGrid.Children.Clear();
-            PredictionBarGrid.ColumnDefinitions.Clear();
-            PredictionBarGrid.ColumnDefinitions.Add(new ColumnDefinition
-            {
-                Width = new GridLength(1, GridUnitType.Star)
-            });
-
-            var segment = new Border
-            {
-                Background = brush,
-                CornerRadius = new CornerRadius(8)
-            };
-            Grid.SetColumn(segment, 0);
-            PredictionBarGrid.Children.Add(segment);
+            IReadOnlyList<PriceLadderDisplayItem> items = result is null
+                ? Array.Empty<PriceLadderDisplayItem>()
+                : AnalysisDashboardFactory.BuildPriceLadder(result);
+            PriceLadderList.ItemsSource = items;
+            PriceLadderEmptyText.Text = emptyText ?? "None returned.";
+            PriceLadderEmptyText.Visibility = items.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
         }
 
         /// <summary>
-        /// Renders one column per scenario side side by side. The columns are equal width, and
-        /// every target card joins one shared row height so a reason that wraps onto a second
-        /// line does not leave the other cards uneven. Card content is vertically centred.
+        /// Renders the evidence bullets and indicator chips from the result's string lists.
+        /// Each empty list gets one neutral "None returned." row.
         /// </summary>
-        private void RenderPredictionColumns(IReadOnlyList<PredictionSideDisplayItem> items)
+        private void RenderEvidenceAndIndicators(AnalysisResult? result, string? emptyText = null)
         {
-            PredictionColumnsGrid.Children.Clear();
-            PredictionColumnsGrid.ColumnDefinitions.Clear();
-            PredictionColumnsGrid.RowDefinitions.Clear();
-            if (items.Count == 0) return;
+            var evidence = CleanList(result?.Evidence);
+            var indicators = CleanList(result?.Indicators);
 
-            // A single row header holds each side's continuation/reversal split. Every card
-            // row below it uses the same shared-size group, so all cards take the tallest
-            // card's height regardless of how many lines their reason needs.
-            Grid.SetIsSharedSizeScope(PredictionColumnsGrid, true);
-            PredictionColumnsGrid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+            EvidenceList.ItemsSource = evidence;
+            IndicatorsList.ItemsSource = indicators;
 
-            var maxTargets = items.Max(item => item.Targets.Count);
-            for (var row = 0; row < maxTargets; row++)
-            {
-                PredictionColumnsGrid.RowDefinitions.Add(new RowDefinition
-                {
-                    Height = GridLength.Auto,
-                    SharedSizeGroup = "PredictionTargetCard"
-                });
-            }
+            var placeholder = emptyText ?? "None returned.";
+            EvidenceEmptyText.Text = placeholder;
+            EvidenceEmptyText.Visibility = evidence.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
+            IndicatorsEmptyText.Text = placeholder;
+            IndicatorsEmptyText.Visibility = indicators.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
+        }
 
-            for (var i = 0; i < items.Count; i++)
-            {
-                var item = items[i];
-                PredictionColumnsGrid.ColumnDefinitions.Add(new ColumnDefinition
-                {
-                    Width = new GridLength(1, GridUnitType.Star)
-                });
-
-                // The first column hugs the left edge and the last hugs the right edge; columns
-                // in between are centred. The cards themselves always fill their equal-width
-                // column.
-                var alignment = items.Count == 1
-                    ? HorizontalAlignment.Left
-                    : i == 0 ? HorizontalAlignment.Left
-                    : i == items.Count - 1 ? HorizontalAlignment.Right
-                    : HorizontalAlignment.Center;
-                var textAlign = alignment switch
-                {
-                    HorizontalAlignment.Right => TextAlignment.Right,
-                    HorizontalAlignment.Center => TextAlignment.Center,
-                    _ => TextAlignment.Left
-                };
-
-                // Even gaps between columns so equal-width cards stay exactly equal.
-                var leftMargin = items.Count <= 1 || i == 0 ? 0 : 6;
-                var rightMargin = items.Count <= 1 || i == items.Count - 1 ? 0 : 6;
-
-                // Continuation and reversal setups on this side, with their own shares. The
-                // BULL/BEAR heading already appears in the legend above the bar, so it is not
-                // repeated here.
-                if (item.CompositionText.Length > 0)
-                {
-                    var composition = new TextBlock
-                    {
-                        Text = item.CompositionText,
-                        Foreground = BrushFromHex("#888888"),
-                        FontSize = 10.5,
-                        TextWrapping = TextWrapping.Wrap,
-                        TextAlignment = textAlign,
-                        Margin = new Thickness(leftMargin, 0, rightMargin, 6)
-                    };
-                    Grid.SetRow(composition, 0);
-                    Grid.SetColumn(composition, i);
-                    PredictionColumnsGrid.Children.Add(composition);
-                }
-
-                for (var t = 0; t < item.Targets.Count; t++)
-                {
-                    var card = CreatePredictionTargetCard(item.Targets[t], item.AccentBrush);
-                    card.Margin = new Thickness(leftMargin, 0, rightMargin, 8);
-                    Grid.SetRow(card, t + 1);
-                    Grid.SetColumn(card, i);
-                    PredictionColumnsGrid.Children.Add(card);
-                }
-            }
+        private static List<string> CleanList(List<string>? values)
+        {
+            return (values ?? new List<string>())
+                .Where(value => !string.IsNullOrWhiteSpace(value))
+                .Select(value => value.Trim())
+                .ToList();
         }
 
         /// <summary>
-        /// The scenarios the prediction panel can show, taken from the AI's predictions list.
-        /// Fraction probabilities (0.55) are scaled to percent, and scenarios at or below the 10%
-        /// visibility floor are dropped, so anything built from this list matches exactly what
-        /// the user sees. The scenarios are projected into local copies: scaling the stored
-        /// scenario in place used to mutate the AnalysisResult kept in history, so the stored
-        /// probabilities no longer matched what the AI actually returned.
+        /// Renders the News Context card. A structured headline is shown in bold with its
+        /// summary (or the legacy NewsContext text when the summary is blank) and a
+        /// "Source · Age" metadata line only from supplied values. Without a structured
+        /// headline the legacy NewsContext is shown alone; when both are empty the card says
+        /// so instead of fabricating a story.
+        /// </summary>
+        private void RenderNewsContext(AnalysisResult? result, string? emptyText = null)
+        {
+            var highlight = result?.NewsHighlight;
+            var headline = highlight?.Headline?.Trim() ?? string.Empty;
+            var legacy = result?.NewsContext?.Trim() ?? string.Empty;
+
+            if (headline.Length > 0)
+            {
+                NewsHeadlineText.Text = headline;
+                NewsHeadlineText.Visibility = Visibility.Visible;
+
+                var summary = highlight?.Summary?.Trim() ?? string.Empty;
+                var body = summary.Length > 0 ? summary : legacy;
+                NewsSummaryText.Text = body;
+                NewsSummaryText.Visibility = body.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
+
+                var meta = BuildNewsMetadata(highlight?.Source, highlight?.Age);
+                NewsMetaText.Text = meta;
+                NewsMetaText.Visibility = meta.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
+
+                NewsLegacyText.Text = string.Empty;
+                NewsLegacyText.Visibility = Visibility.Collapsed;
+                NewsContextEmptyText.Text = "No news context returned.";
+                NewsContextEmptyText.Visibility = Visibility.Collapsed;
+                return;
+            }
+
+            NewsHeadlineText.Text = string.Empty;
+            NewsHeadlineText.Visibility = Visibility.Collapsed;
+            NewsSummaryText.Text = string.Empty;
+            NewsSummaryText.Visibility = Visibility.Collapsed;
+            NewsMetaText.Text = string.Empty;
+            NewsMetaText.Visibility = Visibility.Collapsed;
+
+            if (legacy.Length > 0)
+            {
+                NewsLegacyText.Text = legacy;
+                NewsLegacyText.Visibility = Visibility.Visible;
+                NewsContextEmptyText.Text = "No news context returned.";
+                NewsContextEmptyText.Visibility = Visibility.Collapsed;
+                return;
+            }
+
+            NewsLegacyText.Text = string.Empty;
+            NewsLegacyText.Visibility = Visibility.Collapsed;
+            NewsContextEmptyText.Text = emptyText ?? "No news context returned.";
+            NewsContextEmptyText.Visibility = Visibility.Visible;
+        }
+
+        /// <summary>Joins the supplied source and age with the display separator; never invents either.</summary>
+        private static string BuildNewsMetadata(string? source, string? age)
+        {
+            var parts = new[] { source?.Trim(), age?.Trim() }
+                .Where(part => !string.IsNullOrWhiteSpace(part))
+                .ToArray();
+            return parts.Length == 0 ? string.Empty : string.Join(" · ", parts);
+        }
+
+        private void ViewFullNewsfeedButton_Click(object sender, RoutedEventArgs e)
+        {
+            // Only swaps the view: the displayed analysis and history position stay untouched.
+            SetNewsfeedOpen(true);
+        }
+
+        /// <summary>
+        /// The legacy prediction scenarios used by the report and entry alert: taken from the
+        /// AI's predictions list, fraction probabilities (0.55) are scaled to percent, and
+        /// scenarios at or below the 10% visibility floor are dropped so anything built from
+        /// this list matches what the legacy prediction section showed. The scenarios are
+        /// projected into local copies: scaling the stored scenario in place used to mutate
+        /// the AnalysisResult kept in history, so the stored probabilities no longer matched
+        /// what the AI actually returned.
         /// </summary>
         private static List<PredictionScenario> GetDisplayablePredictionScenarios(AnalysisResult result)
         {
@@ -4903,69 +5022,6 @@ namespace ChartAnalysis
                 .ToList();
         }
 
-        private List<PredictionSideDisplayItem> BuildPredictionSideDisplayItems(AnalysisResult result)
-        {
-            var scenarios = GetDisplayablePredictionScenarios(result);
-
-            // Group the scenarios by direction: all bull setups form the green left segment and
-            // all bear setups the red right segment. Continuation/reversal shares and targets
-            // are combined within their side.
-            var parsed = scenarios
-                .Select(scenario =>
-                {
-                    var label = NormalizePredictionLabel(scenario.Label);
-                    return (
-                        Label: label,
-                        Probability: Math.Clamp(scenario.Probability ?? 0m, 0m, 100m),
-                        Scenario: scenario,
-                        Side: ScenarioSide(label));
-                })
-                .Where(entry => entry.Probability > 10m)
-                .ToList();
-
-            var items = new List<PredictionSideDisplayItem>();
-            foreach (var side in new[] { 0, 2, 1 })
-            {
-                var group = parsed
-                    .Where(entry => entry.Side == side)
-                    .OrderByDescending(entry => entry.Probability)
-                    .ToList();
-                if (group.Count == 0) continue;
-
-                var probability = group.Sum(entry => entry.Probability);
-                var (barBrush, accentBrush) = side switch
-                {
-                    0 => (BrushFromHex("#22C55E"), BrushFromHex("#22C55E")),
-                    2 => (BrushFromHex("#EF4444"), BrushFromHex("#EF4444")),
-                    _ => PredictionBrushes(group[0].Label)
-                };
-
-                items.Add(new PredictionSideDisplayItem
-                {
-                    Label = side switch
-                    {
-                        0 => "BULL",
-                        2 => "BEAR",
-                        _ => group[0].Label
-                    },
-                    Icon = side switch
-                    {
-                        0 => "\uEAFC",   // Market: rising trend arrow
-                        2 => "\uE74B",   // Down arrow
-                        _ => string.Empty
-                    },
-                    Probability = (double)probability,
-                    PercentText = $"{probability:0.#}%",
-                    CompositionText = BuildPredictionCompositionText(group),
-                    Targets = BuildPredictionTargets(group),
-                    BarBrush = barBrush,
-                    AccentBrush = accentBrush
-                });
-            }
-
-            return items;
-        }
-
         /// <summary>
         /// Column side for a scenario label: bulls belong on the left, bears on the right, and
         /// anything unrecognised sits in between.
@@ -4978,170 +5034,11 @@ namespace ChartAnalysis
             return 1;
         }
 
-        /// <summary>
-        /// Summarises how a side's probability is split between reversal and continuation
-        /// setups, e.g. "(38% Reversal / 17% Continuation)".
-        /// </summary>
-        private static string BuildPredictionCompositionText(
-            IReadOnlyList<(string Label, decimal Probability, PredictionScenario Scenario, int Side)> group)
-        {
-            var parts = new List<(string Kind, decimal Total)>();
-            foreach (var kind in new[] { "Reversal", "Continuation" })
-            {
-                var total = group
-                    .Where(entry => PredictionScenarioKind(entry.Label) == kind)
-                    .Sum(entry => entry.Probability);
-                if (total > 0m) parts.Add((kind, total));
-            }
-
-            if (parts.Count == 0) return string.Empty;
-            if (parts.Count == 1) return $"({parts[0].Kind})";
-            return "(" + string.Join(" / ", parts.Select(part => $"{part.Total:0.#}% {part.Kind}")) + ")";
-        }
-
-        /// <summary>
-        /// Collects the targets of every setup on one side, keeping the first occurrence of a
-        /// price so a target shared by the reversal and continuation setups is listed once.
-        /// </summary>
-        private static List<PredictionTargetDisplayItem> BuildPredictionTargets(
-            IReadOnlyList<(string Label, decimal Probability, PredictionScenario Scenario, int Side)> group)
-        {
-            var targets = new List<PredictionTargetDisplayItem>();
-            var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-
-            foreach (var entry in group)
-            {
-                AddTarget(entry.Scenario.Target1, entry.Scenario.Target1Probability, entry.Scenario.Target1Reason);
-                AddTarget(entry.Scenario.Target2, entry.Scenario.Target2Probability, entry.Scenario.Target2Reason);
-            }
-
-            return targets;
-
-            void AddTarget(string? target, decimal? probability, string? reason)
-            {
-                var price = FormatTargetPrice(target);
-                if (price.Length == 0) return;
-
-                var key = TryParsePrice(target)?.ToString("0.####", CultureInfo.InvariantCulture)
-                    ?? price.ToLowerInvariant();
-                if (!seen.Add(key)) return;
-
-                targets.Add(new PredictionTargetDisplayItem
-                {
-                    PriceText = price,
-                    ProbabilityText = probability.HasValue ? $"({probability.Value:0.#}% probability)" : string.Empty,
-                    ReasonText = CleanTargetReason(reason)
-                });
-            }
-        }
-
-        /// <summary>
-        /// Builds the card that shows one target: price, chance pill and the short reason
-        /// describing the chart feature behind it, with the side's accent bar on the left.
-        /// </summary>
-        private Border CreatePredictionTargetCard(PredictionTargetDisplayItem target, Brush accent)
-        {
-            var details = new StackPanel();
-
-            var titleRow = new WrapPanel
-            {
-                Orientation = Orientation.Horizontal,
-                VerticalAlignment = VerticalAlignment.Center
-            };
-            titleRow.Children.Add(new TextBlock
-            {
-                Text = target.PriceText,
-                Foreground = BrushFromHex("#F2F2F2"),
-                FontSize = 14,
-                FontWeight = FontWeights.Bold,
-                VerticalAlignment = VerticalAlignment.Center
-            });
-
-            if (target.ProbabilityText.Length > 0)
-            {
-                titleRow.Children.Add(new Border
-                {
-                    Background = AccentTint(accent, 0x24),
-                    BorderBrush = AccentTint(accent, 0x55),
-                    BorderThickness = new Thickness(1),
-                    CornerRadius = new CornerRadius(9),
-                    Padding = new Thickness(8, 2, 8, 2),
-                    Margin = new Thickness(8, 0, 0, 0),
-                    VerticalAlignment = VerticalAlignment.Center,
-                    Child = new TextBlock
-                    {
-                        Text = target.ProbabilityText,
-                        Foreground = accent,
-                        FontSize = 10,
-                        FontWeight = FontWeights.SemiBold
-                    }
-                });
-            }
-
-            details.Children.Add(titleRow);
-
-            if (target.ReasonText.Length > 0)
-            {
-                details.Children.Add(new TextBlock
-                {
-                    Text = target.ReasonText,
-                    Foreground = BrushFromHex("#A0A0A0"),
-                    FontSize = 11,
-                    TextWrapping = TextWrapping.Wrap,
-                    Margin = new Thickness(0, 4, 0, 0)
-                });
-            }
-
-            var accentBar = new Border
-            {
-                Width = 3,
-                Background = accent,
-                CornerRadius = new CornerRadius(1.5),
-                Margin = new Thickness(0, 1, 10, 1)
-            };
-
-            var content = new Grid { VerticalAlignment = VerticalAlignment.Center };
-            content.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-            content.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-            content.Children.Add(accentBar);
-            Grid.SetColumn(details, 1);
-            content.Children.Add(details);
-
-            return new Border
-            {
-                Background = BrushFromHex("#1C1C1C"),
-                BorderBrush = BrushFromHex("#2F2F2F"),
-                BorderThickness = new Thickness(1),
-                CornerRadius = new CornerRadius(6),
-                Padding = new Thickness(10, 8, 10, 8),
-                Margin = new Thickness(0, 0, 0, 8),
-                Child = content
-            };
-        }
-
         private static string CleanTargetReason(string? reason)
         {
             var value = reason?.Trim() ?? string.Empty;
             if (value.Length == 0 || !IsReadableTarget(value)) return string.Empty;
             return value.TrimEnd('.', ' ', ',');
-        }
-
-        private static SolidColorBrush AccentTint(Brush accent, byte alpha)
-        {
-            var color = accent is SolidColorBrush solid
-                ? solid.Color
-                : Color.FromRgb(0x88, 0x88, 0x88);
-            var tint = new SolidColorBrush(Color.FromArgb(alpha, color.R, color.G, color.B));
-            tint.Freeze();
-            return tint;
-        }
-
-        private static string PredictionScenarioKind(string label)
-        {
-            var lower = label.ToLowerInvariant();
-            if (lower.Contains("revers")) return "Reversal";
-            if (lower.Contains("continu")) return "Continuation";
-            return string.Empty;
         }
 
         private static string NormalizePredictionLabel(string? label)
@@ -5171,28 +5068,6 @@ namespace ChartAnalysis
             return value.Length > 0 ? value.ToUpperInvariant() : "PREDICTION";
         }
 
-        private static (Brush Bar, Brush Accent) PredictionBrushes(string label)
-        {
-            var lower = label.ToLowerInvariant();
-            var isReversal = lower.Contains("revers");
-
-            if (lower.Contains("bull"))
-            {
-                return isReversal
-                    ? (BrushFromHex("#4ADE80"), BrushFromHex("#4ADE80"))
-                    : (BrushFromHex("#22C55E"), BrushFromHex("#22C55E"));
-            }
-
-            if (lower.Contains("bear"))
-            {
-                return isReversal
-                    ? (BrushFromHex("#F87171"), BrushFromHex("#F87171"))
-                    : (BrushFromHex("#EF4444"), BrushFromHex("#EF4444"));
-            }
-
-            return (BrushFromHex("#888888"), BrushFromHex("#888888"));
-        }
-
         /// <summary>
         /// Returns the bare target price, stripping any percentage the model appended in the
         /// target text itself, or an empty string when the target is unreadable.
@@ -5214,55 +5089,6 @@ namespace ChartAnalysis
             var trimmed = value.Trim();
             return !trimmed.Equals("not readable", StringComparison.OrdinalIgnoreCase)
                    && !trimmed.Equals("-", StringComparison.Ordinal);
-        }
-
-        private static decimal? TryParsePrice(string? value)
-        {
-            if (string.IsNullOrWhiteSpace(value)) return null;
-
-            var match = Regex.Match(value.Replace(",", string.Empty), @"-?\d+(?:\.\d+)?");
-            return match.Success
-                   && decimal.TryParse(match.Value, NumberStyles.Any, CultureInfo.InvariantCulture, out var price)
-                ? price
-                : null;
-        }
-
-        private static List<TimeframeDisplayItem> BuildTimeframeItems(AnalysisResult result)
-        {
-            var items = result.VisibleTimeframes
-                .Where(timeframe => !string.IsNullOrWhiteSpace(timeframe))
-                .Select(timeframe => new TimeframeDisplayItem { Text = timeframe.Trim() })
-                .ToList();
-
-            if (items.Count == 0)
-            {
-                items.Add(new TimeframeDisplayItem { Text = "Not visible." });
-            }
-
-            var decision = result.DecisionTimeframe?.Trim();
-            if (string.IsNullOrWhiteSpace(decision)
-                || decision.Equals("not visible", StringComparison.OrdinalIgnoreCase))
-            {
-                return items;
-            }
-
-            var existing = items.FirstOrDefault(item =>
-                item.Text.Equals(decision, StringComparison.OrdinalIgnoreCase));
-            if (existing is not null)
-            {
-                existing.Text = $"{existing.Text} (swing decision)";
-                existing.IsDecision = true;
-            }
-            else
-            {
-                items.Add(new TimeframeDisplayItem
-                {
-                    Text = $"{decision} (swing decision)",
-                    IsDecision = true
-                });
-            }
-
-            return items;
         }
 
         private void CheckEntryAlert(AnalysisResult result)
@@ -5372,14 +5198,9 @@ namespace ChartAnalysis
 
         private static string OrDash(string? value) => string.IsNullOrWhiteSpace(value) ? "-" : value.Trim();
 
-        private static IEnumerable<string> WithPlaceholder(List<string> values, string placeholder)
-        {
-            return values is { Count: > 0 } ? values : new[] { placeholder };
-        }
-
         /// <summary>
         /// Renders one history entry as the plain-text report used by Copy analysis and the
-        /// TXT save option: the same fields the verdict and details cards show, laid out with
+        /// TXT save option: the same fields the verdict and lower cards show, laid out with
         /// section headers, ending on the standing not-financial-advice line. Static like the
         /// other render helpers so it cannot touch UI state - the caller picks the entry.
         /// </summary>
@@ -5405,9 +5226,16 @@ namespace ChartAnalysis
                     ? result.TrendNormalized
                     : $"{result.TrendNormalized} (confidence: {result.TrendConfidence.Trim()})");
 
+            var split = AnalysisDashboardFactory.GetBullBearSplit(result);
+            AppendReportSection(builder, "BULL / BEAR SPLIT",
+                split.HasValue
+                    ? $"Bull {split.Value.Bull.ToString("0.#", CultureInfo.InvariantCulture)}% / "
+                      + $"Bear {split.Value.Bear.ToString("0.#", CultureInfo.InvariantCulture)}%"
+                    : "(not returned)");
+
             // Same fallback the verdict badge uses: the decision timeframe drives the call.
             var reversalTf = new[] { result.DecisionTimeframe, result.ReversalTimeframe }
-                .FirstOrDefault(v => !string.IsNullOrWhiteSpace(v))?.Trim() ?? "1H";
+                .FirstOrDefault(v => !string.IsNullOrWhiteSpace(v))?.Trim() ?? "-";
             var reversal = result.ReversalNormalized;
             if (!string.IsNullOrWhiteSpace(result.ReversalProbability))
             {
@@ -5431,6 +5259,8 @@ namespace ChartAnalysis
                 result.CurrentPrice.HasValue
                     ? result.CurrentPrice.Value.ToString("0.##", CultureInfo.InvariantCulture)
                     : "-");
+
+            AppendReportPriceLadder(builder, result);
 
             AppendReportList(builder, "INDICATORS", result.Indicators, "(none identified)");
             AppendReportList(builder, "SUPPORT", result.SupportLevels, "(not visible)");
@@ -5457,6 +5287,7 @@ namespace ChartAnalysis
             builder.AppendLine();
 
             AppendReportList(builder, "EVIDENCE FROM THE IMAGE", result.Evidence, "(none returned)");
+            AppendReportStructuredNews(builder, result);
             AppendReportSection(builder, "NEWS CONTEXT", OrDash(result.NewsContext));
             AppendReportSection(builder, "RATIONALE", OrDash(result.Rationale));
             AppendReportSection(builder, "RECOMMENDATION", OrDash(result.Recommendation));
@@ -5469,6 +5300,67 @@ namespace ChartAnalysis
                 + "Always verify levels and signals yourself.");
 
             return builder.ToString();
+        }
+
+        /// <summary>
+        /// The ladder rows exactly as the card shows them: descending price, caption and reach
+        /// probability (blank when none was supplied). Without rows the section says so.
+        /// </summary>
+        private static void AppendReportPriceLadder(StringBuilder builder, AnalysisResult result)
+        {
+            builder.AppendLine("PRICE LADDER");
+            var rows = AnalysisDashboardFactory.BuildPriceLadder(result);
+            if (rows.Count == 0)
+            {
+                builder.AppendLine("  (none returned)");
+                builder.AppendLine();
+                return;
+            }
+
+            foreach (var row in rows)
+            {
+                var line = $"  {row.PriceText}  {row.LabelText}";
+                if (!string.IsNullOrWhiteSpace(row.ProbabilityText))
+                {
+                    line += $"  {row.ProbabilityText}";
+                }
+                builder.AppendLine(line);
+            }
+            builder.AppendLine();
+        }
+
+        /// <summary>
+        /// The structured news highlight when a headline was supplied, with its summary or the
+        /// legacy NewsContext fallback and the supplied "Source · Age" metadata. Missing
+        /// headlines print a neutral placeholder; the legacy NEWS CONTEXT section still follows.
+        /// </summary>
+        private static void AppendReportStructuredNews(StringBuilder builder, AnalysisResult result)
+        {
+            builder.AppendLine("NEWS HIGHLIGHT");
+            var highlight = result.NewsHighlight;
+            var headline = highlight?.Headline?.Trim() ?? string.Empty;
+            if (headline.Length == 0)
+            {
+                builder.AppendLine("  (none returned)");
+                builder.AppendLine();
+                return;
+            }
+
+            builder.AppendLine("  " + headline);
+            var meta = BuildNewsMetadata(highlight!.Source, highlight.Age);
+            if (meta.Length > 0)
+            {
+                builder.AppendLine("  " + meta);
+            }
+
+            var body = string.IsNullOrWhiteSpace(highlight.Summary)
+                ? result.NewsContext?.Trim() ?? string.Empty
+                : highlight.Summary.Trim();
+            if (body.Length > 0)
+            {
+                builder.AppendLine("  " + body);
+            }
+            builder.AppendLine();
         }
 
         /// <summary>One titled single-value section of the text report.</summary>
@@ -5532,6 +5424,8 @@ namespace ChartAnalysis
             /// <summary>Full-resolution PNG bytes, kept in RAM for the session only (never written to disk).</summary>
             public byte[]? ChartPng { get; init; }
             public long ChartPngLength { get; init; }
+            /// <summary>Where the capture came from (window title or loaded image label).</summary>
+            public string Source { get; init; } = string.Empty;
             public DateTime Timestamp { get; init; }
             public string Model { get; init; } = string.Empty;
             public IndexSnapshot IndexSnapshot { get; init; } = null!;
@@ -5547,25 +5441,6 @@ namespace ChartAnalysis
             public bool StatusIsError { get; init; }
             public bool HasQuotes { get; init; }
             public string MarketContext { get; init; } = string.Empty;
-        }
-
-        private sealed class PredictionSideDisplayItem
-        {
-            public string Label { get; init; } = string.Empty;
-            public string Icon { get; init; } = string.Empty;
-            public string PercentText { get; init; } = string.Empty;
-            public string CompositionText { get; init; } = string.Empty;
-            public IReadOnlyList<PredictionTargetDisplayItem> Targets { get; init; } = Array.Empty<PredictionTargetDisplayItem>();
-            public double Probability { get; init; }
-            public Brush BarBrush { get; init; } = null!;
-            public Brush AccentBrush { get; init; } = null!;
-        }
-
-        private sealed class PredictionTargetDisplayItem
-        {
-            public string PriceText { get; init; } = string.Empty;
-            public string ProbabilityText { get; init; } = string.Empty;
-            public string ReasonText { get; init; } = string.Empty;
         }
 
         private static SolidColorBrush BrushFromHex(string hex)

@@ -1,5 +1,6 @@
 using System.ComponentModel;
 using System.Globalization;
+using System.Linq;
 
 namespace ChartAnalysis.Models;
 
@@ -18,6 +19,7 @@ public sealed class IndexConstituent : INotifyPropertyChanged
     private double _weight;
     private string _quoteSymbol = string.Empty;
     private double? _changePercent;
+    private IReadOnlyList<double> _trendCloses = Array.Empty<double>();
 
     public event PropertyChangedEventHandler? PropertyChanged;
 
@@ -109,9 +111,41 @@ public sealed class IndexConstituent : INotifyPropertyChanged
         : "None";
 
     /// <summary>
-    /// Copies every display value from <paramref name="source"/> into this instance,
-    /// raising <see cref="PropertyChanged"/> only for values that actually changed.
-    /// Used to refresh the bound heavyweight rows (and analysis snapshots) in place.
+    /// Recent ascending daily closing prices used to draw the row's sparkline,
+    /// oldest first, as supplied by the trend cache. Empty until history loads.
+    /// Assigning a null list stores an empty one, and assigning values equal to
+    /// the current ones raises nothing, so repeated quote syncs stay quiet.
+    /// Assigned lists are stored as defensive copies, so later edits of the
+    /// caller's list cannot silently change the trend.
+    /// </summary>
+    public IReadOnlyList<double> TrendCloses
+    {
+        get => _trendCloses;
+        set
+        {
+            var closes = value ?? Array.Empty<double>();
+            if (ClosesEqual(_trendCloses, closes)) return;
+            // Defensive copy: the model never aliases the caller's list, so
+            // in-place edits cannot silently change the stored values, and the
+            // reference-equality fast path in ClosesEqual cannot swallow a
+            // later reassignment of the same (edited) list.
+            _trendCloses = closes.ToArray();
+            Raise(nameof(TrendCloses));
+            Raise(nameof(HasTrend));
+        }
+    }
+
+    /// <summary>
+    /// True when enough closes exist for the sparkline to draw a line (the
+    /// control itself still filters non-finite values before rendering).
+    /// </summary>
+    public bool HasTrend => _trendCloses.Count >= 2;
+
+    /// <summary>
+    /// Copies display values from <paramref name="source"/> into this instance,
+    /// raising <see cref="PropertyChanged"/> only for values that actually
+    /// changed. Used to refresh the bound heavyweight rows (and analysis
+    /// snapshots) in place.
     /// </summary>
     public void CopyFrom(IndexConstituent source)
     {
@@ -121,6 +155,17 @@ public sealed class IndexConstituent : INotifyPropertyChanged
         Weight = source.Weight;
         QuoteSymbol = source.QuoteSymbol;
         ChangePercent = source.ChangePercent;
+        // Trend closes are only copied when the source has a usable trend
+        // (two or more closes): every current sync source is a quote-only
+        // projection with no trend of its own, and overwriting from those
+        // would blank the bound row's sparkline on every quote refresh.
+        // Clone/snapshot copies that do carry closes still transfer them, and
+        // identical values stay quiet because the TrendCloses setter compares
+        // values and copies defensively.
+        if (source.TrendCloses.Count >= 2)
+        {
+            TrendCloses = source.TrendCloses.ToArray();
+        }
     }
 
     /// <summary>An independent copy, so bound rows never mutate catalog/snapshot entries.</summary>
@@ -136,6 +181,21 @@ public sealed class IndexConstituent : INotifyPropertyChanged
         if (EqualityComparer<T>.Default.Equals(field, value)) return false;
         field = value;
         Raise(propertyName);
+        return true;
+    }
+
+    /// <summary>
+    /// Value equality for the trend closes (plain reference equality would make
+    /// every defensive <see cref="CopyFrom"/> copy look like a change).
+    /// </summary>
+    private static bool ClosesEqual(IReadOnlyList<double> left, IReadOnlyList<double> right)
+    {
+        if (ReferenceEquals(left, right)) return true;
+        if (left.Count != right.Count) return false;
+        for (var i = 0; i < left.Count; i++)
+        {
+            if (!left[i].Equals(right[i])) return false;
+        }
         return true;
     }
 
