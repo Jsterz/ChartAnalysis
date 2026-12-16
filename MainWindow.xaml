@@ -687,8 +687,8 @@
                              MainWindow_SizeChanged switches between them. -->
                         <Grid x:Name="PreviewVerdictRow" Margin="0,0,0,12">
                             <Grid.ColumnDefinitions>
-                                <ColumnDefinition x:Name="PreviewColumn" Width="3*" />
-                                <ColumnDefinition x:Name="VerdictColumn" Width="2*" />
+                                <ColumnDefinition x:Name="PreviewColumn" Width="1*" />
+                                <ColumnDefinition x:Name="VerdictColumn" Width="1*" />
                             </Grid.ColumnDefinitions>
                             <Grid.RowDefinitions>
                                 <RowDefinition x:Name="PreviewRow" Height="Auto" />
@@ -955,7 +955,9 @@
                                                             <ColumnDefinition Width="16" />
                                                             <ColumnDefinition Width="*" />
                                                             <ColumnDefinition Width="Auto" />
+                                                            <ColumnDefinition Width="Auto" />
                                                             <ColumnDefinition Width="56" />
+                                                            <ColumnDefinition Width="Auto" />
                                                         </Grid.ColumnDefinitions>
                                                         <TextBlock x:Name="CurrentChevron" Grid.Column="0" Text="▸"
                                                                    Foreground="#67E8F9" FontWeight="Bold"
@@ -963,14 +965,20 @@
                                                         <TextBlock x:Name="LadderLabel" Grid.Column="1" Text="{Binding LabelText}"
                                                                    Foreground="{StaticResource LightTextBrush}" FontSize="12"
                                                                    FontWeight="SemiBold" TextTrimming="CharacterEllipsis"
+                                                                   VerticalAlignment="Center" Margin="0,0,6,0" />
+                                                        <TextBlock x:Name="LadderPullback" Grid.Column="2" Text="{Binding PullbackText}"
+                                                                   Foreground="{StaticResource MutedTextBrush}" FontSize="11"
                                                                    VerticalAlignment="Center" Margin="0,0,8,0" />
-                                                        <TextBlock x:Name="LadderPrice" Grid.Column="2" Text="{Binding PriceText}"
+                                                        <TextBlock x:Name="LadderPrice" Grid.Column="3" Text="{Binding PriceText}"
                                                                    Foreground="{StaticResource LightTextBrush}" FontSize="12.5"
                                                                    FontWeight="SemiBold" VerticalAlignment="Center" Margin="0,0,8,0" />
-                                                        <TextBlock x:Name="LadderProbability" Grid.Column="3" Text="{Binding ProbabilityText}"
+                                                        <TextBlock x:Name="LadderProbability" Grid.Column="4" Text="{Binding ProbabilityText}"
                                                                    Foreground="{StaticResource MutedTextBrush}" FontSize="12"
                                                                    HorizontalAlignment="Right" TextAlignment="Right"
                                                                    VerticalAlignment="Center" />
+                                                        <TextBlock x:Name="LadderTarget" Grid.Column="5" Text="{Binding TargetPriceText}"
+                                                                   Foreground="{StaticResource MutedTextBrush}" FontSize="12"
+                                                                   VerticalAlignment="Center" Margin="8,0,0,0" />
                                                     </Grid>
                                                 </Border>
                                                 <DataTemplate.Triggers>
@@ -979,12 +987,16 @@
                                                         <Setter TargetName="LadderLabel" Property="Foreground" Value="#9DBDF5" />
                                                         <Setter TargetName="LadderPrice" Property="Foreground" Value="#C9DBFA" />
                                                         <Setter TargetName="LadderProbability" Property="Foreground" Value="#9DBDF5" />
+                                                        <Setter TargetName="LadderPullback" Property="Foreground" Value="#9DBDF5" />
+                                                        <Setter TargetName="LadderTarget" Property="Foreground" Value="#9DBDF5" />
                                                     </DataTrigger>
                                                     <DataTrigger Binding="{Binding Side}" Value="support">
                                                         <Setter TargetName="LadderRow" Property="Background" Value="#2A1920" />
                                                         <Setter TargetName="LadderLabel" Property="Foreground" Value="#F2A0A8" />
                                                         <Setter TargetName="LadderPrice" Property="Foreground" Value="#F7C4C9" />
                                                         <Setter TargetName="LadderProbability" Property="Foreground" Value="#F2A0A8" />
+                                                        <Setter TargetName="LadderPullback" Property="Foreground" Value="#F2A0A8" />
+                                                        <Setter TargetName="LadderTarget" Property="Foreground" Value="#F2A0A8" />
                                                     </DataTrigger>
                                                     <DataTrigger Binding="{Binding IsCurrent}" Value="True">
                                                         <Setter TargetName="LadderRow" Property="Background" Value="#0F3442" />
@@ -992,6 +1004,8 @@
                                                         <Setter TargetName="LadderLabel" Property="Foreground" Value="#7DEBFA" />
                                                         <Setter TargetName="LadderPrice" Property="Foreground" Value="#FFFFFF" />
                                                         <Setter TargetName="LadderProbability" Property="Foreground" Value="#7DEBFA" />
+                                                        <Setter TargetName="LadderPullback" Property="Foreground" Value="#7DEBFA" />
+                                                        <Setter TargetName="LadderTarget" Property="Foreground" Value="#7DEBFA" />
                                                         <Setter TargetName="CurrentChevron" Property="Visibility" Value="Visible" />
                                                     </DataTrigger>
                                                 </DataTemplate.Triggers>
@@ -1236,6 +1250,7 @@
                                                                             <Grid Grid.Row="3">
                                                                                 <ListView x:Name="CalendarList" Margin="6,0,6,6" BorderThickness="0"
                                                                                           Background="Transparent"
+                                                                                          controls:AutoHideScrollBehavior.KeepScrollBarVisible="True"
                                                                                           ItemContainerStyle="{StaticResource NewsfeedListViewItemStyle}"
                                                                                           ScrollViewer.HorizontalScrollBarVisibility="Disabled"
                                                                                           ScrollViewer.CanContentScroll="True"
@@ -1456,6 +1471,7 @@
                                                                             <Grid Grid.Row="1">
                                                                                 <ListView x:Name="NewsList" Margin="6,0,6,6" BorderThickness="0"
                                                                                           Background="Transparent"
+                                                                                          controls:AutoHideScrollBehavior.KeepScrollBarVisible="True"
                                                                                           ItemContainerStyle="{StaticResource NewsfeedListViewItemStyle}"
                                                                                           ScrollViewer.HorizontalScrollBarVisibility="Disabled"
                                                                                           ScrollViewer.CanContentScroll="True"
@@ -1660,6 +1676,7 @@
 
                                                             <ListBox x:Name="IndexConstituentsList" Grid.Row="3"
                                                                           BorderThickness="0" Background="Transparent"
+                                                                          controls:AutoHideScrollBehavior.KeepScrollBarVisible="True"
                                                                           SelectionMode="Single"
                                                                           ScrollViewer.HorizontalScrollBarVisibility="Disabled"
                                                                           ScrollViewer.CanContentScroll="True"
@@ -1866,7 +1883,7 @@
             <!-- Drawer: slides in from the right (X to 0) and back out on close. Its
                  width is set in code (see GetMenuDrawerWidth); it collapses only once
                  the closing slide has finished. -->
-            <Border x:Name="MenuExpandFrame" Width="760"
+            <Border x:Name="MenuExpandFrame" Width="256"
                     HorizontalAlignment="Right" VerticalAlignment="Stretch"
                     Visibility="Collapsed" ClipToBounds="True"
                     Background="{StaticResource CardBackgroundBrush}" BorderBrush="{StaticResource CardBorderBrush}" BorderThickness="1"
@@ -1920,10 +1937,10 @@
                                 <Grid>
                                     <Grid.ColumnDefinitions>
                                         <ColumnDefinition Width="*" />
-                                        <ColumnDefinition Width="12" />
-                                        <ColumnDefinition Width="*" />
                                     </Grid.ColumnDefinitions>
                                     <Grid.RowDefinitions>
+                                        <RowDefinition Height="Auto" />
+                                        <RowDefinition Height="12" />
                                         <RowDefinition Height="Auto" />
                                         <RowDefinition Height="12" />
                                         <RowDefinition Height="Auto" />
@@ -1950,7 +1967,7 @@
                                         </StackPanel>
                                     </Border>
 
-                                    <Border Grid.Row="2" Grid.Column="2" Margin="0" Style="{StaticResource Card}">
+                                    <Border Grid.Row="4" Grid.Column="0" Margin="0" Style="{StaticResource Card}">
                                         <StackPanel>
                                             <TextBlock Text="Options" Style="{StaticResource SectionTitle}" />
                                             <TextBlock Text="Analysis strategy" Style="{StaticResource FieldLabel}" />
@@ -1998,7 +2015,7 @@
                                         </StackPanel>
                                     </Border>
 
-                                    <Border Grid.Row="4" Grid.Column="0" Grid.ColumnSpan="3" Margin="0" Style="{StaticResource Card}">
+                                    <Border Grid.Row="6" Grid.Column="0" Grid.ColumnSpan="3" Margin="0" Style="{StaticResource Card}">
                                         <StackPanel>
                                             <TextBlock Text="AI settings" Style="{StaticResource SectionTitle}" />
 
@@ -2056,7 +2073,7 @@
 
                                     <!-- Newsfeed settings (moved from the standalone Newsfeed settings window).
                                          Changes apply immediately. -->
-                                    <Border Grid.Row="0" Grid.Column="0" Grid.ColumnSpan="3" Margin="0"
+                                    <Border Grid.Row="0" Grid.Column="0" Margin="0"
                                             Style="{StaticResource Card}">
                                         <StackPanel>
                                             <TextBlock Text="General" Style="{StaticResource SectionTitle}" />
@@ -2116,18 +2133,42 @@
                             <StackPanel>
                                 <Border Style="{StaticResource Card}">
                                     <StackPanel>
-                                        <TextBlock Text="Chart Analysis AI" FontSize="22" FontWeight="Bold"
-                                                   Foreground="{StaticResource WhiteBrush}" />
+                                        <TextBlock Text="Chart Analysis AI" FontSize="26" FontWeight="Bold"
+                                                   Foreground="{StaticResource WhiteBrush}" TextWrapping="Wrap" />
                                         <TextBlock x:Name="AboutVersionText" Text="v0.1"
-                                                   Style="{StaticResource MutedText}" Margin="0,4,0,0" />
-                                    </StackPanel>
-                                </Border>
+                                                   FontSize="13" FontWeight="SemiBold"
+                                                   Foreground="{StaticResource AccentHoverBrush}" Margin="0,4,0,0" />
 
-                                <Border Style="{StaticResource Card}">
-                                    <StackPanel>
-                                        <TextBlock Text="What it does" Style="{StaticResource SectionTitle}" />
-                                        <TextBlock Style="{StaticResource MutedText}" LineHeight="19"
-                                                   Text="Screenshot → AI → verdict. Point the app at a window showing an index chart and capture it. The screenshot is sent to the configured OpenAI-compatible vision API, which reads the trend, reversal risk, key levels and price scenarios and returns a structured verdict - with the evidence, indicators and market news context shown alongside it." />
+                                        <Border Height="1" Background="{StaticResource CardBorderBrush}"
+                                                Margin="0,16,0,14" />
+
+                                        <Grid>
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="44" />
+                                                <ColumnDefinition Width="*" />
+                                            </Grid.ColumnDefinitions>
+                                            <Border Grid.Column="0" Width="36" Height="36" CornerRadius="18"
+                                                    Background="{StaticResource ControlBorderBrush}"
+                                                    BorderBrush="{StaticResource ButtonBorderBrush}" BorderThickness="1"
+                                                    VerticalAlignment="Center">
+                                                <TextBlock Text="J" FontSize="15" FontWeight="Bold"
+                                                           Foreground="{StaticResource WhiteBrush}"
+                                                           HorizontalAlignment="Center" VerticalAlignment="Center" />
+                                            </Border>
+                                            <StackPanel Grid.Column="1" VerticalAlignment="Center" Margin="8,0,0,0">
+                                                <TextBlock x:Name="AboutDeveloperNameText" Text="Jonathan"
+                                                           FontSize="15" FontWeight="SemiBold"
+                                                           Foreground="{StaticResource WhiteBrush}" TextWrapping="Wrap" />
+                                                <TextBlock x:Name="AboutDeveloperRoleText" Text="Developer"
+                                                           Style="{StaticResource MutedText}" Margin="0,1,0,0" />
+                                            </StackPanel>
+                                        </Grid>
+
+                                        <TextBlock x:Name="AboutDeveloperLocationText" Text="Hong Kong"
+                                                   Style="{StaticResource MutedText}" Margin="0,10,0,0" />
+
+                                        <TextBlock Style="{StaticResource MutedText}" LineHeight="20" Margin="0,14,0,0"
+                                                   Text="Chart Analysis AI captures a financial chart window, sends the screenshot to your configured vision AI model, and turns it into a structured technical verdict - trend, reversal risk, probabilities, price ladder, key levels and market news context. Built for fast, repeatable chart review on Windows." />
                                     </StackPanel>
                                 </Border>
 
@@ -2148,7 +2189,8 @@
         <!-- Full-screen preview for either captured image. Click the background (or press Esc) to
              close; the toolbar lets the snapshot be copied or saved as a PNG. -->
         <Grid x:Name="ImageViewerLayer" Grid.Row="0" Grid.RowSpan="2" Panel.ZIndex="30"
-              Visibility="Collapsed">
+              Visibility="Collapsed"
+              PreviewMouseWheel="ImageViewerLayer_PreviewMouseWheel">
             <Grid.RowDefinitions>
                 <RowDefinition Height="Auto" />
                 <RowDefinition Height="*" />
@@ -2162,6 +2204,30 @@
                         Margin="16,12,16,0">
                 <TextBlock x:Name="ViewerStatusText" Style="{StaticResource MutedText}"
                            VerticalAlignment="Center" Margin="0,0,12,0" />
+                <Button x:Name="ViewerZoomOutButton"
+                        Content="&#xE71F;"
+                        Width="28" Height="28" MinWidth="0" Padding="0" Margin="0,0,4,0"
+                        FontFamily="Segoe MDL2 Assets" FontSize="14"
+                        VerticalAlignment="Center"
+                        Click="ViewerZoomOutButton_Click"
+                        AutomationProperties.Name="Zoom out snapshot"
+                        ToolTip="Zoom out" />
+                <Button x:Name="ViewerZoomInButton"
+                        Content="&#xE8A3;"
+                        Width="28" Height="28" MinWidth="0" Padding="0" Margin="0,0,4,0"
+                        FontFamily="Segoe MDL2 Assets" FontSize="14"
+                        VerticalAlignment="Center"
+                        Click="ViewerZoomInButton_Click"
+                        AutomationProperties.Name="Zoom in snapshot"
+                        ToolTip="Zoom in" />
+                <Button x:Name="ViewerExpandButton"
+                        Content="&#xE740;"
+                        Width="28" Height="28" MinWidth="0" Padding="0" Margin="0,0,10,0"
+                        FontFamily="Segoe MDL2 Assets" FontSize="14"
+                        VerticalAlignment="Center"
+                        Click="ViewerExpandButton_Click"
+                        AutomationProperties.Name="Toggle fullscreen viewer"
+                        ToolTip="Toggle fullscreen" />
                 <Button x:Name="CopySnapshotButton" Content="Copy image" Margin="0,0,8,0"
                         Click="CopySnapshotButton_Click" />
                 <Button x:Name="SaveSnapshotButton" Content="Save as PNG…"
@@ -2170,7 +2236,11 @@
             </StackPanel>
 
             <Image x:Name="FullScreenImage" Grid.Row="1" Stretch="Uniform" Margin="16"
-                   IsHitTestVisible="False" />
+                   RenderTransformOrigin="0.5,0.5">
+                <Image.RenderTransform>
+                    <ScaleTransform x:Name="ViewerZoomTransform" ScaleX="1" ScaleY="1" />
+                </Image.RenderTransform>
+            </Image>
 
             <TextBlock Grid.Row="2" Text="Click the background or press Esc to close"
                        Style="{StaticResource MutedText}" HorizontalAlignment="Center"

@@ -1,5 +1,6 @@
 using System.IO;
 using System.Text.Json;
+using ChartAnalysis.Models;
 
 namespace ChartAnalysis.Services;
 
@@ -38,8 +39,9 @@ public static class ProviderSettingsFile
     };
 
     /// <summary>
-    /// The ChartAnalysis.json used by the running app. The writable copy lives beside the .exe,
-    /// so fall back to that directory when a temporary program copy is inside a bundle folder.
+    /// The ChartAnalysis.json used by the running app: always beside the executable in the
+    /// app's runtime directory (<see cref="AppContext.BaseDirectory"/>). No copy is read from
+    /// or written to any other directory.
     /// </summary>
     public static string FilePath
     {
@@ -47,53 +49,15 @@ public static class ProviderSettingsFile
         {
             var baseDirectory = AppContext.BaseDirectory.TrimEnd(
                 Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
-            var folder = Directory.GetParent(baseDirectory)?.Name;
-            if (string.Equals(folder, "bundle", StringComparison.OrdinalIgnoreCase))
-            {
-                baseDirectory = Directory.GetParent(baseDirectory)!.FullName;
-            }
-
             return Path.Combine(baseDirectory, FileName);
         }
     }
 
     /// <summary>
-    /// Same folder as the .exe when it is writable, otherwise the per-user application data
-    /// folder. Used only when the app has to create the file.
+    /// The file is always written beside the executable in the app's runtime directory.
+    /// No per-user AppData copy is ever created or consulted.
     /// </summary>
-    private static string WritablePath
-    {
-        get
-        {
-            var path = FilePath;
-            try
-            {
-                var directory = Path.GetDirectoryName(path);
-                if (!string.IsNullOrEmpty(directory))
-                {
-                    Directory.CreateDirectory(directory);
-                    var probe = Path.Combine(directory, "." + Guid.NewGuid().ToString("N") + ".tmp");
-                    using (File.Create(probe, 1, FileOptions.DeleteOnClose))
-                    {
-                    }
-
-                    return path;
-                }
-            }
-            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-            {
-            }
-
-            var fallback = AppDataPath;
-            Directory.CreateDirectory(Path.GetDirectoryName(fallback)!);
-            return fallback;
-        }
-    }
-
-    private static string AppDataPath => Path.Combine(
-        Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),
-        "ChartAnalysis",
-        FileName);
+    private static string WritablePath => FilePath;
 
     /// <summary>
     /// Loads every saved provider from ChartAnalysis.json. When only the old
@@ -116,10 +80,31 @@ public static class ProviderSettingsFile
     /// </summary>
     public static void Save(IEnumerable<SavedProviderEntry> entries, string? activeProviderId = null)
     {
+        // Preserve the newsfeed section stored in the same document.
+        var existing = ReadDocument();
         SaveDocument(new ProviderSettingsDocument
         {
             ActiveProvider = activeProviderId,
-            Providers = entries.ToList()
+            Providers = entries.ToList(),
+            Newsfeed = existing.Newsfeed
+        });
+    }
+
+    /// <summary>Loads the newsfeed settings stored in ChartAnalysis.json, or null when absent.</summary>
+    public static NewsfeedSettings? LoadNewsfeed() => ReadDocument().Newsfeed;
+
+    /// <summary>
+    /// Writes the newsfeed settings into ChartAnalysis.json beside the executable while
+    /// preserving any saved providers and the active provider selection.
+    /// </summary>
+    public static void SaveNewsfeed(NewsfeedSettings settings)
+    {
+        var existing = ReadDocument();
+        SaveDocument(new ProviderSettingsDocument
+        {
+            ActiveProvider = existing.ActiveProvider,
+            Providers = existing.Providers ?? new List<SavedProviderEntry>(),
+            Newsfeed = settings
         });
     }
 
@@ -180,7 +165,6 @@ public static class ProviderSettingsFile
     private static IEnumerable<string> JsonCandidates()
     {
         yield return FilePath;
-        yield return AppDataPath;
     }
 
     private static IEnumerable<string> LegacyCandidates()
@@ -189,12 +173,6 @@ public static class ProviderSettingsFile
         if (!string.IsNullOrEmpty(localDirectory))
         {
             yield return Path.Combine(localDirectory, LegacyFileName);
-        }
-
-        var fallbackDirectory = Path.GetDirectoryName(AppDataPath);
-        if (!string.IsNullOrEmpty(fallbackDirectory))
-        {
-            yield return Path.Combine(fallbackDirectory, LegacyFileName);
         }
     }
 
@@ -288,7 +266,8 @@ public static class ProviderSettingsFile
         {
             Version = CurrentVersion,
             ActiveProvider = document.ActiveProvider,
-            Providers = Order(document.Providers ?? new List<SavedProviderEntry>()).ToList()
+            Providers = Order(document.Providers ?? new List<SavedProviderEntry>()).ToList(),
+            Newsfeed = document.Newsfeed
         };
 
         var path = WritablePath;
@@ -315,5 +294,6 @@ public static class ProviderSettingsFile
         public int Version { get; set; } = CurrentVersion;
         public string? ActiveProvider { get; set; }
         public List<SavedProviderEntry>? Providers { get; set; } = new();
+        public NewsfeedSettings? Newsfeed { get; set; }
     }
 }

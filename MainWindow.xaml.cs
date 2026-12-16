@@ -58,14 +58,19 @@ namespace ChartAnalysis
         private static readonly SolidColorBrush ErrorBrush = BrushFromHex("#FCA5A5");
 
         // The right menu drawer's width bounds (see GetMenuDrawerWidth).
-        private const double MenuDrawerMaxWidth = 760;
-        private const double MenuDrawerMinWidth = 320;
+        // About one third of the former 760 px drawer.
+        private const double MenuDrawerMaxWidth = 256;
+        private const double MenuDrawerMinWidth = 116;
         private const double StackedResultsMinWidth = 860;
         private const double AnalysisCardsWideMinWidth = 1000;
         private const double ChartZoomMin = 1.0;
         private const double ChartZoomMax = 3.0;
         private const double ChartZoomStep = 0.25;
         private double _chartZoom = ChartZoomMin;
+        private double _viewerZoom = ChartZoomMin;
+        private bool _viewerWindowFullscreen;
+        private WindowState _viewerRestoreWindowState = WindowState.Maximized;
+        private WindowStyle _viewerRestoreWindowStyle = WindowStyle.SingleBorderWindow;
 
         private AppSettings _settings;
         private CancellationTokenSource? _analysisCts;
@@ -201,8 +206,11 @@ namespace ChartAnalysis
 
             _trendCache = new ConstituentTrendCache(ConstituentTrendCache.CreateLoader(_quoteService));
 
-            // The About page always shows the running build's short version.
+            // The About page always shows the running build's metadata.
             AboutVersionText.Text = AppInfo.DisplayVersion;
+            AboutDeveloperNameText.Text = AppInfo.DeveloperName;
+            AboutDeveloperRoleText.Text = AppInfo.DeveloperRole;
+            AboutDeveloperLocationText.Text = AppInfo.DeveloperLocation;
 
             IndexComboBox.ItemsSource = IndexCatalog.All;
             IndexConstituentsList.ItemsSource = _heavyweightItems;
@@ -314,8 +322,8 @@ namespace ChartAnalysis
                 return;
             }
 
-            PreviewColumn.Width = new GridLength(3, GridUnitType.Star);
-            VerdictColumn.Width = new GridLength(2, GridUnitType.Star);
+            PreviewColumn.Width = new GridLength(1, GridUnitType.Star);
+            VerdictColumn.Width = new GridLength(1, GridUnitType.Star);
 
             Grid.SetRow(CapturedImagesPanel, 0);
             Grid.SetColumn(CapturedImagesPanel, 0);
@@ -338,8 +346,8 @@ namespace ChartAnalysis
         }
 
         /// <summary>
-        /// The drawer's width: min(760, window width - 32) so it never passes the
-        /// content margin, clamped to the usable minimum of 320 for narrow windows.
+        /// The drawer's width: min(256, window width - 32) so it never passes the
+        /// content margin, clamped to the usable minimum of 116 for narrow windows.
         /// </summary>
         private double GetMenuDrawerWidth()
         {
@@ -570,7 +578,11 @@ namespace ChartAnalysis
             CopySnapshotButton.IsEnabled = canExport;
             SaveSnapshotButton.IsEnabled = canExport;
 
+            // Every snapshot starts at 1.0x.
+            _viewerZoom = ChartZoomMin;
+            ApplyViewerZoom();
             ImageViewerLayer.Visibility = Visibility.Visible;
+            UpdateViewerZoomButtons();
         }
 
         private void ZoomInButton_Click(object sender, RoutedEventArgs e)
@@ -624,6 +636,84 @@ namespace ChartAnalysis
             ImageViewerLayer.Visibility = Visibility.Collapsed;
             FullScreenImage.Source = null;
             _viewerImageBytes = null;
+            _viewerZoom = ChartZoomMin;
+            ApplyViewerZoom();
+            if (_viewerWindowFullscreen)
+            {
+                ToggleViewerWindowFullscreen(enter: false);
+            }
+        }
+
+        private void ViewerZoomInButton_Click(object sender, RoutedEventArgs e)
+        {
+            SetViewerZoom(_viewerZoom + ChartZoomStep);
+        }
+
+        private void ViewerZoomOutButton_Click(object sender, RoutedEventArgs e)
+        {
+            SetViewerZoom(_viewerZoom - ChartZoomStep);
+        }
+
+        private void ImageViewerLayer_PreviewMouseWheel(object sender, System.Windows.Input.MouseWheelEventArgs e)
+        {
+            if (ImageViewerLayer.Visibility != Visibility.Visible) return;
+            SetViewerZoom(_viewerZoom + (e.Delta > 0 ? ChartZoomStep : -ChartZoomStep));
+            e.Handled = true;
+        }
+
+        private void SetViewerZoom(double zoom)
+        {
+            _viewerZoom = Math.Clamp(
+                Math.Round(zoom / ChartZoomStep) * ChartZoomStep,
+                ChartZoomMin,
+                ChartZoomMax);
+            ApplyViewerZoom();
+            UpdateViewerZoomButtons();
+        }
+
+        private void ApplyViewerZoom()
+        {
+            if (ViewerZoomTransform is null) return;
+            ViewerZoomTransform.ScaleX = _viewerZoom;
+            ViewerZoomTransform.ScaleY = _viewerZoom;
+        }
+
+        private void UpdateViewerZoomButtons()
+        {
+            if (ViewerZoomInButton is null || ViewerZoomOutButton is null) return;
+            var hasImage = FullScreenImage?.Source is not null;
+            ViewerZoomInButton.IsEnabled = hasImage && _viewerZoom < ChartZoomMax - 0.0001;
+            ViewerZoomOutButton.IsEnabled = hasImage && _viewerZoom > ChartZoomMin + 0.0001;
+        }
+
+        private void ViewerExpandButton_Click(object sender, RoutedEventArgs e)
+        {
+            ToggleViewerWindowFullscreen(enter: !_viewerWindowFullscreen);
+        }
+
+        private void ToggleViewerWindowFullscreen(bool enter)
+        {
+            if (_viewerWindowFullscreen == enter) return;
+            _viewerWindowFullscreen = enter;
+            if (enter)
+            {
+                _viewerRestoreWindowState = WindowState;
+                _viewerRestoreWindowStyle = WindowStyle;
+                WindowStyle = WindowStyle.None;
+                WindowState = WindowState.Normal;
+                WindowState = WindowState.Maximized;
+            }
+            else
+            {
+                WindowStyle = _viewerRestoreWindowStyle;
+                WindowState = _viewerRestoreWindowState;
+            }
+
+            if (ViewerExpandButton is not null)
+            {
+                ViewerExpandButton.Content = enter ? "\uE73F" : "\uE740";
+                ViewerExpandButton.ToolTip = enter ? "Exit fullscreen" : "Toggle fullscreen";
+            }
         }
 
         private void SaveSnapshotButton_Click(object sender, RoutedEventArgs e)
@@ -1029,8 +1119,8 @@ namespace ChartAnalysis
             {
                 // The menu opens on top of the newsfeed view if it is showing; the
                 // newsfeed stays open underneath (no switch back to the main cards).
-                // Every open starts at the root page.
-                ShowMenuPage("root");
+                // Every open starts at the root page (instantly, without a page slide).
+                ShowMenuPage("root", animate: false);
 
                 MenuExpandFrame.Visibility = Visibility.Visible;
                 MainMenuLayer.Visibility = Visibility.Visible;
@@ -1082,17 +1172,107 @@ namespace ChartAnalysis
             });
         }
 
+        private string _currentMenuPage = "root";
+
+        private FrameworkElement? FindMenuPage(string page) => page switch
+        {
+            "root" => MenuRootPage,
+            "settings" => AiSettingsExpandPanel,
+            "about" => AboutExpandPanel,
+            _ => null
+        };
+
+        private static TranslateTransform EnsureMenuPageTransform(FrameworkElement page)
+        {
+            if (page.RenderTransform is TranslateTransform existing) return existing;
+            var transform = new TranslateTransform(0, 0);
+            page.RenderTransform = transform;
+            return transform;
+        }
+
+        private static void StopSlideAnimation(TranslateTransform transform)
+        {
+            transform.BeginAnimation(TranslateTransform.XProperty, null);
+        }
+
         /// <summary>
         /// Swaps the right drawer between its root entry page and the Settings/About
-        /// pages. The drawer itself stays fully open; only its content changes.
+        /// pages. The drawer itself stays fully open; the outgoing page slides left
+        /// out of the drawer while the new page slides in from the right, and the
+        /// reverse plays when returning to the root page. Opening the drawer jumps
+        /// straight to the root page without animating.
         /// </summary>
-        private void ShowMenuPage(string page)
+        private void ShowMenuPage(string page, bool animate = true)
         {
             if (!_menuOpen) return;
 
-            MenuRootPage.Visibility = page == "root" ? Visibility.Visible : Visibility.Collapsed;
-            AiSettingsExpandPanel.Visibility = page == "settings" ? Visibility.Visible : Visibility.Collapsed;
-            AboutExpandPanel.Visibility = page == "about" ? Visibility.Visible : Visibility.Collapsed;
+            var incoming = FindMenuPage(page);
+            var outgoing = FindMenuPage(_currentMenuPage);
+            if (incoming is null) return;
+
+            var pages = new[] { MenuRootPage, AiSettingsExpandPanel, AboutExpandPanel };
+            var incomingTransform = EnsureMenuPageTransform(incoming);
+            var outgoingTransform = outgoing is null ? null : EnsureMenuPageTransform(outgoing);
+
+            // The drawer itself is just opening or this is the initial state: reset
+            // every page without a transition.
+            if (!animate || outgoing is null || ReferenceEquals(outgoing, incoming) || !MenuExpandFrame.IsVisible)
+            {
+                foreach (var candidate in pages)
+                {
+                    var transform = EnsureMenuPageTransform(candidate);
+                    StopSlideAnimation(transform);
+                    transform.X = 0;
+                    candidate.Visibility = ReferenceEquals(candidate, incoming)
+                        ? Visibility.Visible
+                        : Visibility.Collapsed;
+                }
+
+                _currentMenuPage = page;
+                return;
+            }
+
+            var width = MenuExpandFrame.ActualWidth > 0
+                ? MenuExpandFrame.ActualWidth
+                : GetMenuDrawerWidth();
+
+            // Going deeper (root -> settings/about) moves the content left; going back
+            // to root moves it right. Settings <-> About still slides left like a
+            // forward navigation.
+            var movingForward = _currentMenuPage == "root" && page != "root";
+            var outgoingTarget = movingForward ? -width : width;
+            var incomingStart = movingForward ? width : -width;
+
+            foreach (var candidate in pages)
+            {
+                var transform = EnsureMenuPageTransform(candidate);
+                StopSlideAnimation(transform);
+                transform.X = 0;
+                if (!ReferenceEquals(candidate, incoming) && !ReferenceEquals(candidate, outgoing))
+                {
+                    candidate.Visibility = Visibility.Collapsed;
+                }
+            }
+
+            outgoing.Visibility = Visibility.Visible;
+            incoming.Visibility = Visibility.Visible;
+            outgoingTransform!.X = 0;
+            incomingTransform.X = incomingStart;
+
+            var easeOut = new CubicEase { EasingMode = EasingMode.EaseOut };
+            AnimateSlideX(outgoingTransform, 0, outgoingTarget, 200, easeOut, () =>
+            {
+                // Only collapse the outgoing page if no newer transition took over.
+                if (_currentMenuPage == page)
+                {
+                    StopSlideAnimation(outgoingTransform);
+                    outgoing.Visibility = Visibility.Collapsed;
+                    outgoingTransform.X = 0;
+                }
+            });
+            AnimateSlideX(incomingTransform, incomingStart, 0, 220, easeOut, null);
+
+            _currentMenuPage = page;
         }
 
         // ===== Merged Newsfeed drawer (ported from the standalone Newsfeed app) =====
@@ -1114,6 +1294,11 @@ namespace ChartAnalysis
                 new System.Windows.Input.MouseButtonEventHandler(NewsList_MouseLeftButtonUp), handledEventsToo: true);
             CalendarList.AddHandler(UIElement.MouseLeftButtonUpEvent,
                 new System.Windows.Input.MouseButtonEventHandler(CalendarList_MouseLeftButtonUp), handledEventsToo: true);
+
+            // Left-button drag scrolling for all three newsfeed lists.
+            AttachDragScroll(CalendarList);
+            AttachDragScroll(NewsList);
+            AttachDragScroll(IndexConstituentsList);
 
             _newsfeedTrayIcon = new NewsfeedTrayIconService();
             _newsfeedTrayIcon.OpenRequested += (_, _) => RestoreFromTray();
@@ -1992,6 +2177,116 @@ namespace ChartAnalysis
             return false;
         }
 
+        private static bool IsInsideScrollBar(object? source)
+        {
+            var dependency = source as DependencyObject;
+            while (dependency is not null)
+            {
+                if (dependency is System.Windows.Controls.Primitives.ScrollBar) return true;
+                dependency = VisualTreeHelper.GetParent(dependency);
+            }
+            return false;
+        }
+
+        // Drag-scroll state shared by the three newsfeed lists (one drag at a time).
+        private const double DragScrollThreshold = 5;
+        private bool _dragScrollCandidate;
+        private bool _dragScrolling;
+        private Point _dragScrollStartPoint;
+        private double _dragScrollStartOffset;
+        private ScrollViewer? _dragScrollViewer;
+        private UIElement? _dragScrollOwner;
+
+        /// <summary>
+        /// Lets a left-button press-and-drag anywhere in a list scroll it vertically
+        /// (mouse capture is taken only once the pointer moves past a small threshold,
+        /// so ordinary clicks, item expansion and buttons keep working).
+        /// </summary>
+        private void AttachDragScroll(UIElement list)
+        {
+            list.PreviewMouseLeftButtonDown += List_PreviewMouseLeftButtonDown;
+            list.PreviewMouseMove += List_PreviewMouseMove;
+            list.PreviewMouseLeftButtonUp += List_PreviewMouseLeftButtonUp;
+            list.LostMouseCapture += List_LostMouseCapture;
+        }
+
+        private void List_PreviewMouseLeftButtonDown(object sender, System.Windows.Input.MouseButtonEventArgs e)
+        {
+            _dragScrollCandidate = false;
+            _dragScrolling = false;
+            _dragScrollOwner = null;
+            _dragScrollViewer = null;
+
+            if (sender is not UIElement list) return;
+            if (ClickedOnButton(e.OriginalSource) || IsInsideScrollBar(e.OriginalSource)) return;
+            if (list is not ItemsControl itemsControl) return;
+
+            var viewer = GetListScrollViewer(itemsControl);
+            if (viewer is null || viewer.ScrollableHeight <= 0) return;
+
+            _dragScrollCandidate = true;
+            _dragScrollOwner = list;
+            _dragScrollViewer = viewer;
+            _dragScrollStartPoint = e.GetPosition(list);
+            _dragScrollStartOffset = viewer.VerticalOffset;
+        }
+
+        private void List_PreviewMouseMove(object sender, System.Windows.Input.MouseEventArgs e)
+        {
+            if (!_dragScrollCandidate && !_dragScrolling) return;
+            if (sender is not UIElement list || !ReferenceEquals(list, _dragScrollOwner)) return;
+            if (e.LeftButton != System.Windows.Input.MouseButtonState.Pressed)
+            {
+                EndDragScroll();
+                return;
+            }
+
+            var current = e.GetPosition(list);
+            var deltaY = current.Y - _dragScrollStartPoint.Y;
+
+            if (!_dragScrolling)
+            {
+                if (Math.Abs(deltaY) < DragScrollThreshold) return;
+                _dragScrolling = true;
+                _dragScrollCandidate = false;
+                list.CaptureMouse();
+            }
+
+            var viewer = _dragScrollViewer;
+            if (viewer is null || viewer.ScrollableHeight <= 0) return;
+
+            // Virtualized lists scroll in item units (CanContentScroll=True), so scale
+            // the pixel delta by the ratio of scrollable units to the viewport's pixels.
+            var unitsPerPixel = viewer.ScrollableHeight / Math.Max(1, viewer.ActualHeight);
+            viewer.ScrollToVerticalOffset(_dragScrollStartOffset - deltaY * unitsPerPixel);
+            e.Handled = true;
+        }
+
+        private void List_PreviewMouseLeftButtonUp(object sender, System.Windows.Input.MouseButtonEventArgs e)
+        {
+            if (!_dragScrolling) return;
+            EndDragScroll();
+            e.Handled = true;
+        }
+
+        private void List_LostMouseCapture(object sender, System.Windows.Input.MouseEventArgs e)
+        {
+            if (_dragScrolling) EndDragScroll();
+        }
+
+        private void EndDragScroll()
+        {
+            var owner = _dragScrollOwner;
+            _dragScrollCandidate = false;
+            _dragScrolling = false;
+            _dragScrollViewer = null;
+            _dragScrollOwner = null;
+            if (owner is not null && owner.IsMouseCaptured)
+            {
+                owner.ReleaseMouseCapture();
+            }
+        }
+
         private void OpenArticleButton_Click(object sender, RoutedEventArgs e)
         {
             if (sender is Button { Tag: string url } && !string.IsNullOrWhiteSpace(url))
@@ -2735,7 +3030,22 @@ namespace ChartAnalysis
                     return;
                 }
 
-                row.TrendCloses = closes;
+                // The mini-chart shows only the latest one day of data: use the most
+                // recent finite close. Two identical points render as a small flat
+                // 1-day sparkline with the existing sparkline control.
+                double? latestClose = null;
+                for (var i = closes.Count - 1; i >= 0; i--)
+                {
+                    if (double.IsFinite(closes[i]))
+                    {
+                        latestClose = closes[i];
+                        break;
+                    }
+                }
+
+                row.TrendCloses = latestClose is { } close
+                    ? new[] { close, close }
+                    : Array.Empty<double>();
             }
             catch (OperationCanceledException)
             {

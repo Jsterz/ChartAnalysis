@@ -17,5 +17,12 @@ public sealed class PriceLadderLevel
     public string Side { get; set; } = string.Empty;
 
     public decimal? Probability { get; set; }
+
+    /// <summary>Optional price target associated with this level, as returned by the AI.</summary>
+    public decimal? TargetPrice { get; set; }
+
+    /// <summary>Optional acceptable pullback percentage after reaching this level (0-100).</summary>
+    public double? PullbackPercent { get; set; }
+
     public string Reason { get; set; } = string.Empty;
 }

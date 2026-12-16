@@ -3,8 +3,8 @@ using System.Text.Json.Serialization;
 namespace ChartAnalysis.Models;
 
 /// <summary>
-/// Newsfeed settings, persisted to %AppData%\Newsfeed\settings.json
-/// (see Services/NewsfeedSettingsService.cs). Kept separate from
+/// Newsfeed settings, persisted in the shared ChartAnalysis.json document beside the
+/// executable (see Services/NewsfeedSettingsService.cs). Kept separate from
 /// <see cref="AppSettings"/> (the ChartAnalysis AI/capture settings).
 /// </summary>
 public sealed class NewsfeedSettings {

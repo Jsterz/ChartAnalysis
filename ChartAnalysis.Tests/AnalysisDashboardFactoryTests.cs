@@ -485,6 +485,51 @@ public sealed class AnalysisDashboardFactoryTests
         Assert.AreEqual("0%", ladder[2].ProbabilityText);
     }
 
+    [TestMethod]
+    public void BuildPriceLadder_FormatsPullbackAndTargetPrice()
+    {
+        var result = new AnalysisResult
+        {
+            CurrentPrice = 20500m,
+            PriceLadder =
+            {
+                new PriceLadderLevel
+                {
+                    Price = 21000m,
+                    Label = "Resistance 2",
+                    Side = "resistance",
+                    Probability = 20m,
+                    TargetPrice = 22500m,
+                    PullbackPercent = 45.5d
+                },
+                new PriceLadderLevel
+                {
+                    Price = 20000m,
+                    Label = "Support 2",
+                    Side = "support",
+                    PullbackPercent = 20d
+                }
+            }
+        };
+
+        var ladder = AnalysisDashboardFactory.BuildPriceLadder(result);
+
+        Assert.AreEqual(3, ladder.Count);
+
+        var resistance = ladder[0];
+        Assert.AreEqual(21000m, resistance.Price);
+        Assert.AreEqual("(45.5%)", resistance.PullbackText);
+        Assert.AreEqual("22,500.00", resistance.TargetPriceText);
+
+        var current = ladder[1];
+        Assert.AreEqual(string.Empty, current.PullbackText);
+        Assert.AreEqual(string.Empty, current.TargetPriceText);
+
+        var support = ladder[2];
+        Assert.AreEqual("(20%)", support.PullbackText);
+        Assert.AreEqual(string.Empty, support.TargetPriceText);
+    }
+
     // ------------------------------------------------------------------- model
 
     [TestMethod]

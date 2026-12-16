@@ -37,8 +37,24 @@ namespace ChartAnalysis.Controls;
 /// actually scrolled reveals its bars. The existing overlay scrollbar
 /// templates and the scroll offsets themselves are never touched.
 /// </remarks>
-internal static class AutoHideScrollBehavior
+public static class AutoHideScrollBehavior
 {
+    /// <summary>
+    /// Attached opt-out: set to true on a list or scroller whose scrollbar must stay visible
+    /// whenever its content overflows instead of folding away at idle. Inherited by child
+    /// ScrollViewers so setting it on the owning ListView/ListBox covers its inner scroller.
+    /// </summary>
+    public static readonly DependencyProperty KeepScrollBarVisibleProperty = DependencyProperty.RegisterAttached(
+        "KeepScrollBarVisible",
+        typeof(bool),
+        typeof(AutoHideScrollBehavior),
+        new FrameworkPropertyMetadata(false, FrameworkPropertyMetadataOptions.Inherits));
+
+    public static bool GetKeepScrollBarVisible(DependencyObject element) =>
+        (bool)element.GetValue(KeepScrollBarVisibleProperty);
+
+    public static void SetKeepScrollBarVisible(DependencyObject element, bool value) =>
+        element.SetValue(KeepScrollBarVisibleProperty, value);
     /// <summary>Idle delay after the last offset change before bars fold away again.</summary>
     internal static readonly TimeSpan HideDelay = TimeSpan.FromMilliseconds(700);
 
@@ -95,6 +111,7 @@ internal static class AutoHideScrollBehavior
     private static void OnViewerLoaded(object sender, RoutedEventArgs e)
     {
         if (sender is not ScrollViewer viewer) return;
+        if (GetKeepScrollBarVisible(viewer)) return;
         // First sight of the viewer: remember what the style/template
         // configured, then apply the idle state right away.
         Hide(viewer);
@@ -109,6 +126,7 @@ internal static class AutoHideScrollBehavior
     private static void OnViewerScrollChanged(object sender, ScrollChangedEventArgs e)
     {
         if (sender is not ScrollViewer viewer) return;
+        if (GetKeepScrollBarVisible(viewer)) return;
         // ScrollChanged bubbles, so this class handler also runs on every
         // ScrollViewer ANCESTOR of the viewer that actually scrolled:
         // sender is the ancestor, the deltas belong to the inner viewer
@@ -194,6 +212,7 @@ internal static class AutoHideScrollBehavior
         double viewportHeightChange = 0,
         double viewportWidthChange = 0)
     {
+        if (GetKeepScrollBarVisible(viewer)) return;
         var state = EnsureState(viewer);
 
         if (!IsOffsetChange(verticalChange, horizontalChange, extentHeightChange, extentWidthChange, viewportHeightChange, viewportWidthChange))

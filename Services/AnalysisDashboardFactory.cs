@@ -196,7 +196,9 @@ public static class AnalysisDashboardFactory
                 level.Price.Value,
                 level.Label ?? string.Empty,
                 RecognizeSide(level.Side),
-                level.Probability));
+                level.Probability,
+                level.TargetPrice,
+                level.PullbackPercent));
         }
 
         return rows;
@@ -218,7 +220,7 @@ public static class AnalysisDashboardFactory
             {
                 var price = AiAnalysisService.ParsePrice(target);
                 if (!price.HasValue) return;
-                rows.Add(new LadderRow(price.Value, label, string.Empty, probability));
+                rows.Add(new LadderRow(price.Value, label, string.Empty, probability, null, null));
             }
         }
 
@@ -240,7 +242,7 @@ public static class AnalysisDashboardFactory
             {
                 var price = AiAnalysisService.ParsePrice(level);
                 if (!price.HasValue) continue;
-                rows.Add(new LadderRow(price.Value, string.Empty, side, null));
+                rows.Add(new LadderRow(price.Value, string.Empty, side, null, null, null));
             }
         }
     }
@@ -264,6 +266,9 @@ public static class AnalysisDashboardFactory
         var probability = row.Probability.HasValue
             ? Math.Clamp(row.Probability.Value, 0m, 100m).ToString("0.#", CultureInfo.InvariantCulture) + "%"
             : string.Empty;
+        var pullback = row.PullbackPercent is { } pullbackValue && double.IsFinite(pullbackValue)
+            ? "(" + Math.Clamp(pullbackValue, 0d, 100d).ToString("0.#", CultureInfo.InvariantCulture) + "%)"
+            : string.Empty;
 
         return new PriceLadderDisplayItem
         {
@@ -271,6 +276,8 @@ public static class AnalysisDashboardFactory
             PriceText = FormatPrice(row.Price),
             LabelText = ResolveLabelText(row),
             ProbabilityText = probability,
+            PullbackText = pullback,
+            TargetPriceText = row.TargetPrice.HasValue ? FormatPrice(row.TargetPrice.Value) : string.Empty,
             Side = row.Side,
             IsCurrent = false
         };
@@ -284,6 +291,8 @@ public static class AnalysisDashboardFactory
             PriceText = FormatPrice(price),
             LabelText = "PRICE NOW",
             ProbabilityText = string.Empty,
+            PullbackText = string.Empty,
+            TargetPriceText = string.Empty,
             Side = "current",
             IsCurrent = true
         };
@@ -341,6 +350,12 @@ public static class AnalysisDashboardFactory
         return supplied;
     }
 
-    /// <summary>One ladder level before presentation: price, caption, side and reach chance.</summary>
-    private sealed record LadderRow(decimal Price, string Label, string Side, decimal? Probability);
+    /// <summary>One ladder level before presentation: price, caption, side, reach chance, target and pullback.</summary>
+    private sealed record LadderRow(
+        decimal Price,
+        string Label,
+        string Side,
+        decimal? Probability,
+        decimal? TargetPrice,
+        double? PullbackPercent);
 }

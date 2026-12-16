@@ -59,6 +59,22 @@ public sealed class AutoHideScrollBehaviorTests
         HorizontalScrollBarVisibility = horizontal,
     };
 
+    [TestMethod]
+    public void KeepScrollBarVisible_AttachedProperty_DefaultsFalseAndRoundTrips()
+    {
+        RunOnSta(() =>
+        {
+            var viewer = NewViewer(ScrollBarVisibility.Auto, ScrollBarVisibility.Auto);
+            Assert.IsFalse(AutoHideScrollBehavior.GetKeepScrollBarVisible(viewer));
+
+            AutoHideScrollBehavior.SetKeepScrollBarVisible(viewer, true);
+            Assert.IsTrue(AutoHideScrollBehavior.GetKeepScrollBarVisible(viewer));
+
+            AutoHideScrollBehavior.SetKeepScrollBarVisible(viewer, false);
+            Assert.IsFalse(AutoHideScrollBehavior.GetKeepScrollBarVisible(viewer));
+        });
+    }
+
     // --------------------------------------------------- Hide/Show state machine
 
     [TestMethod]

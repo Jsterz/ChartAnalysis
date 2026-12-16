@@ -22,6 +22,12 @@ public sealed class PriceLadderDisplayItem
     /// <summary>The reach probability as display text (e.g. "45%"), or blank when none was returned.</summary>
     public string ProbabilityText { get; init; } = string.Empty;
 
+    /// <summary>The acceptable pullback as parenthesized display text (e.g. "(20%)"), or blank.</summary>
+    public string PullbackText { get; init; } = string.Empty;
+
+    /// <summary>The target price formatted like <see cref="PriceText"/>, or blank when none was returned.</summary>
+    public string TargetPriceText { get; init; } = string.Empty;
+
     /// <summary>
     /// Which side of the current price the row sits on: "resistance", "support", or
     /// "current" for the inserted current-price row. Empty when the side is unknown.

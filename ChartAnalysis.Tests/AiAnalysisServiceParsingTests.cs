@@ -403,6 +403,47 @@ public sealed class AiAnalysisServiceParsingTests
     }
 
     [TestMethod]
+    public void ParseResult_LadderTargetPriceAndPullback_AliasesAndStrings()
+    {
+        const string response = """
+            {
+              "priceLadder": [
+                {
+                  "price": 20000,
+                  "label": "Resistance 2",
+                  "side": "resistance",
+                  "probability": 25,
+                  "targetPrice": "21,000",
+                  "pullbackPercent": "20%"
+                },
+                {
+                  "price": 19500,
+                  "label": "Support 2",
+                  "side": "support",
+                  "target": 21000,
+                  "pullback": 15.5
+                },
+                { "price": 19000, "label": "Support 3", "side": "support" }
+              ]
+            }
+            """;
+
+        var result = AiAnalysisService.ParseResult(response);
+
+        Assert.AreEqual(3, result.PriceLadder.Count);
+
+        Assert.AreEqual(21000m, result.PriceLadder[0].TargetPrice);
+        Assert.AreEqual(20d, result.PriceLadder[0].PullbackPercent);
+
+        Assert.AreEqual(21000m, result.PriceLadder[1].TargetPrice);
+        Assert.AreEqual(15.5d, result.PriceLadder[1].PullbackPercent);
+
+        // Missing new fields stay null rather than defaulting to zero.
+        Assert.IsNull(result.PriceLadder[2].TargetPrice);
+        Assert.IsNull(result.PriceLadder[2].PullbackPercent);
+    }
+
+    [TestMethod]
     public void ParsePrice_AcceptsFormattedNumericTextAndRejectsTheRest()
     {
         Assert.AreEqual(22354.21m, AiAnalysisService.ParsePrice("22354.21"));

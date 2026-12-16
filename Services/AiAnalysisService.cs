@@ -130,6 +130,8 @@ public sealed class AiAnalysisService
               "label": "short level label, e.g. 'Resistance 1' or 'Support 1'",
               "side": "resistance | support",
               "probability": "numeric 0-100 or null",
+              "targetPrice": "numeric target price for this level or null",
+              "pullbackPercent": "numeric acceptable pullback percent after reaching this level (0-100) or null",
               "reason": "short reason naming the visible chart feature this level reacts to"
             }
           ],
@@ -160,7 +162,7 @@ public sealed class AiAnalysisService
 
         Additional rules:
         - bullProbability and bearProbability must be plain numbers in the 0-100 range and must sum to 100.
-        - priceLadder must list the two nearest meaningful levels above the current price with side "resistance" and the two nearest meaningful levels below it with side "support". Each entry is an object with numeric price, string label, string side ("resistance" or "support"), numeric or null probability, and string reason. Do not duplicate the current price as a ladder row.
+        - priceLadder must list the two nearest meaningful levels above the current price with side "resistance" and the two nearest meaningful levels below it with side "support". Each entry is an object with numeric price, string label, string side ("resistance" or "support"), numeric or null probability, numeric or null targetPrice, numeric or null pullbackPercent (acceptable pullback after reaching the level), and string reason. Do not duplicate the current price as a ladder row.
         - newsHighlight is an object with headline, source, age and summary, or null. Copy headline, source and age only from the supplied news context. Use null when no relevant supplied item exists, and never invent headlines, sources, ages or citations.
         - Display mappings: rationale = AI Executive Insight; recommendation = Recommendation; evidence = bullets; indicators = chips; currentPrice = PRICE NOW; reversalSignal, reversalProbability, reversalTimeframe, swingHorizon, timeframe and decisionTimeframe = verdict badges.
         """;
@@ -1056,6 +1058,8 @@ public sealed class AiAnalysisService
                 Label = GetString(item, "label", "name").Trim(),
                 Side = GetString(item, "side", "kind", "type").Trim().ToLowerInvariant(),
                 Probability = ParsePercent(GetString(item, "probability", "percent", "chance")),
+                TargetPrice = ParsePrice(GetString(item, "targetPrice", "target_price", "target")),
+                PullbackPercent = (double?)ParsePercent(GetString(item, "pullbackPercent", "pullback_percent", "pullback")),
                 Reason = GetString(item, "reason", "rationale").Trim()
             });
         }
