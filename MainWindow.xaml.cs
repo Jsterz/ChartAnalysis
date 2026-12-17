@@ -58,9 +58,11 @@ namespace ChartAnalysis
         private static readonly SolidColorBrush ErrorBrush = BrushFromHex("#FCA5A5");
 
         // The right menu drawer's width bounds (see GetMenuDrawerWidth).
-        // About one third of the former 760 px drawer.
-        private const double MenuDrawerMaxWidth = 256;
-        private const double MenuDrawerMinWidth = 116;
+        // About half of the previous 256 px drawer.
+        private const double MenuDrawerMaxWidth = 128;
+        private const double MenuDrawerMinWidth = 128;
+         private const double MenuSubpageWidth = 380;
+         private const double MenuBesideMinWindowWidth = 684;
         private const double StackedResultsMinWidth = 860;
         private const double AnalysisCardsWideMinWidth = 1000;
         private const double ChartZoomMin = 1.0;
@@ -1202,6 +1204,8 @@ namespace ChartAnalysis
         /// reverse plays when returning to the root page. Opening the drawer jumps
         /// straight to the root page without animating.
         /// </summary>
+        private bool IsMenuBesideMode() => ActualWidth >= MenuBesideMinWindowWidth;
+
         private void ShowMenuPage(string page, bool animate = true)
         {
             if (!_menuOpen) return;
@@ -1214,8 +1218,37 @@ namespace ChartAnalysis
             var incomingTransform = EnsureMenuPageTransform(incoming);
             var outgoingTransform = outgoing is null ? null : EnsureMenuPageTransform(outgoing);
 
-            // The drawer itself is just opening or this is the initial state: reset
-            // every page without a transition.
+            var beside = IsMenuBesideMode();
+            var expandedWidth = beside
+                ? Math.Min(MenuDrawerMaxWidth + MenuSubpageWidth, ActualWidth - 32)
+                : GetMenuDrawerWidth();
+            if (expandedWidth < MenuDrawerMinWidth) expandedWidth = MenuDrawerMinWidth;
+
+            if (beside)
+            {
+                var subWidth = expandedWidth - MenuDrawerMaxWidth;
+                MenuExpandFrame.Width = expandedWidth;
+                // The root menu sits on the right side of the expanded drawer; the
+                // extra section slides out to its left, anchored at the menu's
+                // (drawer's) left edge rather than the window's left edge.
+                MenuRootPage.Width = MenuDrawerMaxWidth;
+                MenuRootPage.Margin = new Thickness(subWidth, 0, 0, 0);
+                foreach (var sub in new[] { AiSettingsExpandPanel, AboutExpandPanel })
+                {
+                    sub.Width = subWidth;
+                    sub.Margin = new Thickness(0);
+                }
+            }
+            else
+            {
+                MenuExpandFrame.Width = GetMenuDrawerWidth();
+                foreach (var candidate in pages)
+                {
+                    candidate.Width = double.NaN;
+                    candidate.Margin = new Thickness(0);
+                }
+            }
+
             if (!animate || outgoing is null || ReferenceEquals(outgoing, incoming) || !MenuExpandFrame.IsVisible)
             {
                 foreach (var candidate in pages)
@@ -1223,9 +1256,25 @@ namespace ChartAnalysis
                     var transform = EnsureMenuPageTransform(candidate);
                     StopSlideAnimation(transform);
                     transform.X = 0;
-                    candidate.Visibility = ReferenceEquals(candidate, incoming)
-                        ? Visibility.Visible
-                        : Visibility.Collapsed;
+                    if (beside)
+                    {
+                        if (ReferenceEquals(candidate, MenuRootPage))
+                        {
+                            candidate.Visibility = Visibility.Visible;
+                        }
+                        else
+                        {
+                            candidate.Visibility = ReferenceEquals(candidate, incoming)
+                                ? Visibility.Visible
+                                : Visibility.Collapsed;
+                        }
+                    }
+                    else
+                    {
+                        candidate.Visibility = ReferenceEquals(candidate, incoming)
+                            ? Visibility.Visible
+                            : Visibility.Collapsed;
+                    }
                 }
 
                 _currentMenuPage = page;
@@ -1234,11 +1283,51 @@ namespace ChartAnalysis
 
             var width = MenuExpandFrame.ActualWidth > 0
                 ? MenuExpandFrame.ActualWidth
-                : GetMenuDrawerWidth();
+                : expandedWidth;
 
-            // Going deeper (root -> settings/about) moves the content left; going back
-            // to root moves it right. Settings <-> About still slides left like a
-            // forward navigation.
+            if (beside)
+            {
+                var subWidth = expandedWidth - MenuDrawerMaxWidth;
+                if (page == "root")
+                {
+                    if (outgoing is not null && !ReferenceEquals(outgoing, MenuRootPage))
+                    {
+                        var t = EnsureMenuPageTransform(outgoing);
+                        StopSlideAnimation(t);
+                        t.X = 0;
+                        var easeIn = new CubicEase { EasingMode = EasingMode.EaseIn };
+                        AnimateSlideX(t, 0, -subWidth, 180, easeIn, () =>
+                        {
+                            if (_currentMenuPage == page)
+                            {
+                                StopSlideAnimation(t);
+                                outgoing.Visibility = Visibility.Collapsed;
+                                t.X = 0;
+                            }
+                        });
+                    }
+                    _currentMenuPage = page;
+                    return;
+                }
+
+                foreach (var candidate in new[] { AiSettingsExpandPanel, AboutExpandPanel })
+                {
+                    if (!ReferenceEquals(candidate, incoming))
+                    {
+                        var t = EnsureMenuPageTransform(candidate);
+                        StopSlideAnimation(t);
+                        t.X = 0;
+                        candidate.Visibility = Visibility.Collapsed;
+                    }
+                }
+                incoming.Visibility = Visibility.Visible;
+                incomingTransform.X = -subWidth;
+                var easeOut = new CubicEase { EasingMode = EasingMode.EaseOut };
+                AnimateSlideX(incomingTransform, -subWidth, 0, 220, easeOut, null);
+                _currentMenuPage = page;
+                return;
+            }
+
             var movingForward = _currentMenuPage == "root" && page != "root";
             var outgoingTarget = movingForward ? -width : width;
             var incomingStart = movingForward ? width : -width;
@@ -1259,10 +1348,9 @@ namespace ChartAnalysis
             outgoingTransform!.X = 0;
             incomingTransform.X = incomingStart;
 
-            var easeOut = new CubicEase { EasingMode = EasingMode.EaseOut };
-            AnimateSlideX(outgoingTransform, 0, outgoingTarget, 200, easeOut, () =>
+            var easeOut2 = new CubicEase { EasingMode = EasingMode.EaseOut };
+            AnimateSlideX(outgoingTransform, 0, outgoingTarget, 200, easeOut2, () =>
             {
-                // Only collapse the outgoing page if no newer transition took over.
                 if (_currentMenuPage == page)
                 {
                     StopSlideAnimation(outgoingTransform);
@@ -1270,7 +1358,7 @@ namespace ChartAnalysis
                     outgoingTransform.X = 0;
                 }
             });
-            AnimateSlideX(incomingTransform, incomingStart, 0, 220, easeOut, null);
+            AnimateSlideX(incomingTransform, incomingStart, 0, 220, easeOut2, null);
 
             _currentMenuPage = page;
         }
@@ -3015,11 +3103,18 @@ namespace ChartAnalysis
 
             try
             {
-                var closes = await _trendCache.GetClosesAsync(quoteSymbol);
+                IReadOnlyList<double> closes = Array.Empty<double>();
+                for (var attempt = 0; attempt < 2; attempt++)
+                {
+                    if (_closed) return;
+                    closes = await _trendCache.GetClosesAsync(quoteSymbol);
+                    if (closes.Count >= 2) break;
+                    if (attempt == 0)
+                    {
+                        await Task.Delay(750);
+                    }
+                }
 
-                // The window may have closed, or the virtualized row may have been
-                // recycled/replaced for another symbol while the request was in
-                // flight; only the same row still bound to this symbol may be updated.
                 if (_closed) return;
                 if (!ReferenceEquals(element.DataContext, row)) return;
                 if (!string.Equals(
@@ -3030,21 +3125,8 @@ namespace ChartAnalysis
                     return;
                 }
 
-                // The mini-chart shows only the latest one day of data: use the most
-                // recent finite close. Two identical points render as a small flat
-                // 1-day sparkline with the existing sparkline control.
-                double? latestClose = null;
-                for (var i = closes.Count - 1; i >= 0; i--)
-                {
-                    if (double.IsFinite(closes[i]))
-                    {
-                        latestClose = closes[i];
-                        break;
-                    }
-                }
-
-                row.TrendCloses = latestClose is { } close
-                    ? new[] { close, close }
+                row.TrendCloses = closes.Count >= 2
+                    ? closes
                     : Array.Empty<double>();
             }
             catch (OperationCanceledException)
@@ -3781,21 +3863,28 @@ namespace ChartAnalysis
 
         private async void AnalyzeNowButton_Click(object sender, RoutedEventArgs e)
         {
-            // While auto mode is running the capture icon shortcuts the wait: it points the timer
-            // at "now" instead of starting a second, competing run.
+            if (_isBusy)
+            {
+                CancelCurrentRun();
+                return;
+            }
+
             if (_autoTimer.IsEnabled)
             {
                 RequestAutoCaptureNow();
                 return;
             }
 
-            if (_isBusy)
-            {
-                StopCurrentRun();
-                return;
-            }
-
             await RunCaptureAndAnalyzeAsync();
+        }
+
+        private void CancelCurrentRun()
+        {
+            var cts = _analysisCts;
+            if (cts is null || cts.IsCancellationRequested) return;
+
+            cts.Cancel();
+            SetStatus("Analysis stopped.");
         }
 
         private void RequestAutoCaptureNow()
@@ -4745,15 +4834,15 @@ namespace ChartAnalysis
             // Auto mode locks inputs for its whole lifetime, not just while a capture is running.
             var autoOn = _autoTimer.IsEnabled;
             var lockInputs = busy || autoOn;
-            var manualStop = busy && !autoOn;
 
-            // Auto mode uses the same button as its stop control (pressed-in look while on),
-            // but the capture icon stays enabled: pressing it while auto mode runs brings
-            // the next capture forward to now.
             AnalyzeNowButton.IsEnabled = true;
-            AnalyzeNowButton.ToolTip = autoOn
-                ? (_isBusy ? "Capture now - queued after the current analysis" : "Capture now")
-                : manualStop ? "Stop analysis" : "Capture & Analyze";
+            AnalyzeNowButton.Content = busy ? "Stop" : "Capture & Analyze";
+            System.Windows.Automation.AutomationProperties.SetName(
+                AnalyzeNowButton,
+                busy ? "Stop" : "Capture & Analyze");
+            AnalyzeNowButton.ToolTip = busy
+                ? "Stop analysis"
+                : autoOn ? "Capture now" : "Capture & Analyze";
             RefreshWindowsButton.IsEnabled = !lockInputs && !_isRefreshingWindows;
             TargetWindowCombo.IsEnabled = !lockInputs;
             IndexComboBox.IsEnabled = !lockInputs;
