@@ -324,15 +324,19 @@
             <Setter Property="VerticalAlignment" Value="Top" />
         </Style>
 
-        <!-- Flat menu entry used by the right drawer's root page. The chevron on the
-             right hints that the entry swaps the drawer to its page. -->
+        <!-- Pill menu entry used by the right drawer's root page. The dot on the
+             left mirrors the reference layout; the entry expands its page to the
+             left of the menu (the menu itself stays in place). The active entry is
+             highlighted while its page is open. -->
         <Style x:Key="MenuEntryButton" TargetType="Button">
             <Setter Property="Foreground" Value="{StaticResource LightTextBrush}" />
-            <Setter Property="Background" Value="Transparent" />
+            <Setter Property="Background" Value="{StaticResource ButtonBackgroundBrush}" />
+            <Setter Property="BorderBrush" Value="Transparent" />
+            <Setter Property="BorderThickness" Value="1" />
             <Setter Property="Height" Value="40" />
-            <Setter Property="Padding" Value="12,0" />
-            <Setter Property="Margin" Value="0" />
-            <Setter Property="HorizontalContentAlignment" Value="Left" />
+            <Setter Property="Padding" Value="10,0" />
+            <Setter Property="Margin" Value="0,0,0,8" />
+            <Setter Property="HorizontalContentAlignment" Value="Stretch" />
             <Setter Property="Cursor" Value="Hand" />
             <Setter Property="FontWeight" Value="SemiBold" />
             <Setter Property="FocusVisualStyle" Value="{x:Null}" />
@@ -341,32 +345,96 @@
                     <ControlTemplate TargetType="Button">
                         <Border x:Name="MenuEntryBorder"
                                 Background="{TemplateBinding Background}"
-                                CornerRadius="4">
-                            <Grid>
-                                <ContentPresenter HorizontalAlignment="Left" VerticalAlignment="Center"
-                                                   Margin="12,0,12,0" />
-
-                             </Grid>
+                                BorderBrush="{TemplateBinding BorderBrush}"
+                                BorderThickness="{TemplateBinding BorderThickness}"
+                                CornerRadius="8"
+                                SnapsToDevicePixels="True">
+                            <ContentPresenter HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}"
+                                              VerticalAlignment="Center"
+                                              Margin="{TemplateBinding Padding}" />
                         </Border>
-                        <ControlTemplate.Triggers>
-                            <Trigger Property="IsMouseOver" Value="True">
-                                <Setter TargetName="MenuEntryBorder" Property="Background" Value="{StaticResource ButtonHoverBrush}" />
-                                <Setter Property="Foreground" Value="{StaticResource WhiteBrush}" />
-                            </Trigger>
-                            <Trigger Property="IsPressed" Value="True">
-                                <Setter TargetName="MenuEntryBorder" Property="Background" Value="{StaticResource ButtonPressedBrush}" />
-                                <Setter Property="Foreground" Value="{StaticResource WhiteBrush}" />
-                            </Trigger>
-                            <Trigger Property="IsEnabled" Value="False">
-                                <Setter Property="Foreground" Value="{StaticResource ButtonDisabledTextBrush}" />
-                                <Setter Property="FontWeight" Value="Normal" />
-                                <Setter Property="Opacity" Value="1" />
-                                <Setter Property="Cursor" Value="Arrow" />
-                            </Trigger>
-                        </ControlTemplate.Triggers>
                     </ControlTemplate>
                 </Setter.Value>
             </Setter>
+            <Style.Triggers>
+                <Trigger Property="IsMouseOver" Value="True">
+                    <Setter Property="Background" Value="{StaticResource ButtonHoverBrush}" />
+                    <Setter Property="BorderBrush" Value="{StaticResource ButtonHoverBorderBrush}" />
+                    <Setter Property="Foreground" Value="{StaticResource WhiteBrush}" />
+                </Trigger>
+                <Trigger Property="IsPressed" Value="True">
+                    <Setter Property="Background" Value="{StaticResource ButtonPressedBrush}" />
+                    <Setter Property="BorderBrush" Value="{StaticResource WhiteBrush}" />
+                    <Setter Property="Foreground" Value="{StaticResource WhiteBrush}" />
+                </Trigger>
+                <Trigger Property="local:ToggleButtonState.IsActive" Value="True">
+                    <Setter Property="Background" Value="{StaticResource ButtonHoverBrush}" />
+                    <Setter Property="BorderBrush" Value="{StaticResource AccentBrush}" />
+                    <Setter Property="Foreground" Value="{StaticResource WhiteBrush}" />
+                </Trigger>
+                <Trigger Property="IsEnabled" Value="False">
+                    <Setter Property="Foreground" Value="{StaticResource ButtonDisabledTextBrush}" />
+                    <Setter Property="FontWeight" Value="Normal" />
+                    <Setter Property="Opacity" Value="0.6" />
+                    <Setter Property="Cursor" Value="Arrow" />
+                </Trigger>
+            </Style.Triggers>
+        </Style>
+
+        <!-- Header menu button: the large rounded square beside the action buttons,
+             using the same state colours as the Auto button (dark rest face, blue
+             active face) while staying in place as the menu's toggle. -->
+        <Style x:Key="MenuButton" TargetType="Button">
+            <Setter Property="Width" Value="38" />
+            <Setter Property="Height" Value="38" />
+            <Setter Property="MinWidth" Value="0" />
+            <Setter Property="Padding" Value="0" />
+            <Setter Property="FontSize" Value="16" />
+            <Setter Property="FontWeight" Value="SemiBold" />
+            <Setter Property="Background" Value="{StaticResource ButtonBackgroundBrush}" />
+            <Setter Property="Foreground" Value="{StaticResource WhiteBrush}" />
+            <Setter Property="BorderBrush" Value="{StaticResource ButtonBorderBrush}" />
+            <Setter Property="BorderThickness" Value="1" />
+            <Setter Property="Cursor" Value="Hand" />
+            <Setter Property="FocusVisualStyle" Value="{x:Null}" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border x:Name="MenuButtonBorder"
+                                Background="{TemplateBinding Background}"
+                                BorderBrush="{TemplateBinding BorderBrush}"
+                                BorderThickness="{TemplateBinding BorderThickness}"
+                                CornerRadius="8"
+                                SnapsToDevicePixels="True">
+                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" />
+                        </Border>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+            <Style.Triggers>
+                <Trigger Property="IsMouseOver" Value="True">
+                    <Setter Property="Background" Value="{StaticResource ButtonHoverBrush}" />
+                    <Setter Property="BorderBrush" Value="{StaticResource ButtonHoverBorderBrush}" />
+                    <Setter Property="Foreground" Value="{StaticResource WhiteBrush}" />
+                </Trigger>
+                <Trigger Property="IsPressed" Value="True">
+                    <Setter Property="Background" Value="{StaticResource ButtonPressedBrush}" />
+                    <Setter Property="BorderBrush" Value="{StaticResource WhiteBrush}" />
+                    <Setter Property="Foreground" Value="{StaticResource WhiteBrush}" />
+                </Trigger>
+                <Trigger Property="local:ToggleButtonState.IsActive" Value="True">
+                    <Setter Property="Background" Value="{StaticResource ButtonActiveBrush}" />
+                    <Setter Property="BorderBrush" Value="{StaticResource WhiteBrush}" />
+                    <Setter Property="Foreground" Value="{StaticResource WhiteBrush}" />
+                </Trigger>
+                <Trigger Property="IsEnabled" Value="False">
+                    <Setter Property="Background" Value="{StaticResource ButtonDisabledBrush}" />
+                    <Setter Property="BorderBrush" Value="{StaticResource ButtonDisabledBorderBrush}" />
+                    <Setter Property="Foreground" Value="{StaticResource ButtonDisabledTextBrush}" />
+                    <Setter Property="FontWeight" Value="Normal" />
+                    <Setter Property="Cursor" Value="Arrow" />
+                </Trigger>
+            </Style.Triggers>
         </Style>
 
         <!-- Stock codes in the heavyweight list act as links that open the daily chart. -->
@@ -632,13 +700,13 @@
             <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center" Margin="12,0,0,0">
                 <Button x:Name="AnalyzeNowButton" Content="Capture &amp; Analyze"
                         Style="{StaticResource AccentButton}"
-                        Height="28" Padding="12,0" Margin="0,0,6,0"
+                        Height="38" Padding="12,0" Margin="0,0,6,0"
                         VerticalAlignment="Center"
                         Click="AnalyzeNowButton_Click"
                         AutomationProperties.Name="Capture &amp; Analyze"
                         ToolTip="Capture &amp; Analyze" />
                 <Button x:Name="AutoModeButton"
-                        Height="28" Padding="10,0" Margin="0,0,6,0"
+                        Height="38" Padding="10,0" Margin="0,0,6,0"
                         VerticalAlignment="Center"
                         Click="AutoModeButton_Click"
                         AutomationProperties.Name="Auto mode"
@@ -652,14 +720,14 @@
                     </StackPanel>
                 </Button>
                 <Button x:Name="NewsfeedButton" Content="Newsfeed"
-                        Height="28" Padding="12,0" Margin="0,0,6,0"
+                        Height="38" Padding="12,0" Margin="0,0,6,0"
                         VerticalAlignment="Center"
                         Click="NewsfeedButton_Click"
                         AutomationProperties.Name="Open newsfeed"
                         ToolTip="Newsfeed - headlines, economic calendar &amp; heavyweights" />
                 <Button x:Name="MainMenuButton" Content="☰"
-                        Width="28" Height="28" Padding="0" Margin="0"
-                        VerticalAlignment="Center" FontSize="14"
+                        Style="{StaticResource MenuButton}"
+                        VerticalAlignment="Center"
                         Click="MainMenuButton_Click"
                         AutomationProperties.Name="Open menu"
                         ToolTip="Open menu" />
@@ -1869,51 +1937,80 @@
 
         
 
-        <!-- Main menu: a full-height drawer anchored to the right edge. It opens over a
-             dimming backdrop (the hamburger toggles it; the backdrop click and Escape
-             close it) and starts on its root page; clicking an entry swaps to that page
-             inside the same fully opened drawer. -->
-        <Grid x:Name="MainMenuLayer" Grid.Row="0" Grid.RowSpan="2" Panel.ZIndex="25"
+        <!-- Main menu: a right-docked panel that slides in below the header, like
+             the reference app. The header and its ☰ button stay visible and clickable,
+             so the same button opens and closes the menu at the same location. There
+             is no dimming backdrop: the menu itself is the only overlay. Clicking a
+             menu entry expands its page to the left of the menu (the menu stays put),
+             and the page's ✕ closes it back to the menu. Negative margins let the
+             panel reach the window's right/bottom edge (the outer grid is inset 16). -->
+        <Grid x:Name="MainMenuLayer" Grid.Row="1" Margin="-16,-12,-16,-16" Panel.ZIndex="25"
               Visibility="Collapsed">
-            <Border x:Name="MainMenuBackdrop" Background="{StaticResource BlackBrush}" Opacity="0"
-                    MouseLeftButtonDown="MainMenuBackdrop_MouseLeftButtonDown" />
-
-            <!-- Drawer: slides in from the right (X to 0) and back out on close. Its
-                 width is set in code (see GetMenuDrawerWidth); it collapses only once
-                 the closing slide has finished. -->
-            <Border x:Name="MenuExpandFrame" Width="256"
+            <!-- Menu panel: slides in from the right (X to 0) and back out on close.
+                 Its width is set in code (see GetMenuDrawerWidth); it collapses only
+                 once the closing slide has finished. -->
+            <Border x:Name="MenuExpandFrame" Width="322"
                     HorizontalAlignment="Right" VerticalAlignment="Stretch"
                     Visibility="Collapsed" ClipToBounds="True"
-                    Background="{StaticResource CardBackgroundBrush}" BorderBrush="{StaticResource CardBorderBrush}" BorderThickness="1"
-                    CornerRadius="10">
+                    Background="{StaticResource BlackBrush}" BorderBrush="{StaticResource CardBorderBrush}"
+                    BorderThickness="1,0,0,0">
                 <Border.RenderTransform>
                     <TranslateTransform X="0" />
                 </Border.RenderTransform>
 
                 <Grid>
-                    <!-- Root page: the drawer's entry list. -->
+                    <!-- Root page: the menu's pill entry list. -->
                     <Grid x:Name="MenuRootPage" Margin="16">
                         <Grid.RowDefinitions>
                             <RowDefinition Height="Auto" />
                             <RowDefinition Height="*" />
                         </Grid.RowDefinitions>
+                        <!-- Divider between an expanded page and the menu. Sits on the
+                             menu's left edge in beside mode and is clipped otherwise. -->
+                        <Border Grid.RowSpan="2" HorizontalAlignment="Left" Width="1" Margin="-16,0,0,0"
+                                Background="{StaticResource CardBorderBrush}" />
                         <TextBlock Text="MENU" Foreground="{StaticResource MutedTextBrush}" FontSize="11"
-                                   FontWeight="SemiBold" Margin="12,8,12,6" />
-                        <StackPanel Grid.Row="1">
-                            <Button x:Name="SettingsMenuItem" Content="Settings"
+                                   FontWeight="SemiBold" Margin="0,8,0,0" />
+                        <StackPanel Grid.Row="1" Margin="0,12,0,0">
+                            <Button x:Name="SettingsMenuItem"
                                     Style="{StaticResource MenuEntryButton}"
                                     Click="SettingsMenuItem_Click"
-                                    AutomationProperties.Name="Open settings" />
-                            <Button x:Name="AboutMenuItem" Content="About"
+                                    AutomationProperties.Name="Open settings">
+                                <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                    <TextBlock Text="·" FontSize="16" Foreground="{StaticResource MutedTextBrush}"
+                                               Margin="0,0,8,0" VerticalAlignment="Center" />
+                                    <TextBlock Text="Settings" FontSize="12.5" VerticalAlignment="Center"
+                                               Foreground="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" />
+                                </StackPanel>
+                            </Button>
+                            <Button x:Name="AboutMenuItem"
                                     Style="{StaticResource MenuEntryButton}"
                                     Click="AboutMenuItem_Click"
-                                    AutomationProperties.Name="About Chart Analysis AI" />
+                                    AutomationProperties.Name="About Chart Analysis AI">
+                                <Grid>
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="Auto" />
+                                    </Grid.ColumnDefinitions>
+                                    <StackPanel Grid.Column="0" Orientation="Horizontal" VerticalAlignment="Center">
+                                        <TextBlock Text="·" FontSize="16" Foreground="{StaticResource MutedTextBrush}"
+                                                   Margin="0,0,8,0" VerticalAlignment="Center" />
+                                        <TextBlock Text="About" FontSize="12.5" VerticalAlignment="Center"
+                                                   Foreground="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" />
+                                    </StackPanel>
+                                    <Border Grid.Column="1" Background="#1B2A3A" CornerRadius="8"
+                                            Padding="7,1" VerticalAlignment="Center">
+                                        <TextBlock x:Name="MenuVersionText" Text="v0.1" FontSize="10.5"
+                                                   Foreground="{StaticResource MutedTextBrush}" />
+                                    </Border>
+                                </Grid>
+                            </Button>
                         </StackPanel>
                     </Grid>
 
                     <!-- Settings page: capture, news, options and AI provider
-                         configuration. The content below is unchanged; a Back button
-                         returns to the root page. -->
+                         configuration. It expands to the left of the menu; ✕ closes
+                         it back to the menu. -->
                     <Grid x:Name="AiSettingsExpandPanel" Margin="16" Visibility="Collapsed">
                         <Grid.RowDefinitions>
                             <RowDefinition Height="Auto" />
@@ -1925,14 +2022,14 @@
                                     Width="28" Height="28" MinWidth="0" Padding="0" Margin="8,0,0,0"
                                     FontFamily="Segoe MDL2 Assets" FontSize="14"
                                     VerticalAlignment="Center"
-                                    Click="MenuPageBackButton_Click"
-                                    AutomationProperties.Name="Back to menu"
-                                    ToolTip="Back to menu" />
-                            <TextBlock Text="Settings" FontSize="20" FontWeight="SemiBold"
+                                    Click="MenuPageCloseButton_Click"
+                                    AutomationProperties.Name="Close settings panel"
+                                    ToolTip="Close panel" />
+                            <TextBlock Text="Settings" FontSize="16" FontWeight="SemiBold"
                                        Foreground="{StaticResource WhiteBrush}" VerticalAlignment="Center" />
                         </DockPanel>
                             <ScrollViewer Grid.Row="1" Style="{StaticResource OverlayScrollViewer}" Padding="0">
-                                <Grid>
+                                <Grid MaxWidth="760" HorizontalAlignment="Center">
                                     <Grid.ColumnDefinitions>
                                         <ColumnDefinition Width="*" />
                                     </Grid.ColumnDefinitions>
@@ -2121,14 +2218,14 @@
                                     Width="28" Height="28" MinWidth="0" Padding="0" Margin="8,0,0,0"
                                     FontFamily="Segoe MDL2 Assets" FontSize="14"
                                     VerticalAlignment="Center"
-                                    Click="MenuPageBackButton_Click"
-                                    AutomationProperties.Name="Back to menu"
-                                    ToolTip="Back to menu" />
-                            <TextBlock Text="About" FontSize="20" FontWeight="SemiBold"
+                                    Click="MenuPageCloseButton_Click"
+                                    AutomationProperties.Name="Close about panel"
+                                    ToolTip="Close panel" />
+                            <TextBlock Text="About" FontSize="16" FontWeight="SemiBold"
                                        Foreground="{StaticResource WhiteBrush}" VerticalAlignment="Center" />
                         </DockPanel>
                         <ScrollViewer Grid.Row="1" Style="{StaticResource OverlayScrollViewer}" Padding="0">
-                            <StackPanel>
+                            <StackPanel MaxWidth="760" HorizontalAlignment="Center">
                                 <Border Style="{StaticResource Card}">
                                     <StackPanel>
                                         <TextBlock Text="Chart Analysis AI" FontSize="26" FontWeight="Bold"

@@ -57,12 +57,12 @@ namespace ChartAnalysis
         private static readonly SolidColorBrush CountdownIdleBrush = BrushFromHex("#888888");
         private static readonly SolidColorBrush ErrorBrush = BrushFromHex("#FCA5A5");
 
-        // The right menu drawer's width bounds (see GetMenuDrawerWidth).
-        // About half of the previous 256 px drawer.
-        private const double MenuDrawerMaxWidth = 128;
-        private const double MenuDrawerMinWidth = 128;
-         private const double MenuSubpageWidth = 380;
-         private const double MenuBesideMinWindowWidth = 684;
+        // Right menu sidebar width (matches the reference layout) and the minimum
+        // width a page beside it needs. Below the combined width the menu becomes a
+        // full-width page surface and pages swap inside it (see ShowMenuPage).
+        private const double MenuDrawerMaxWidth = 322;
+        private const double MenuSubpageMinWidth = 380;
+        private const double MenuBesideMinWindowWidth = MenuDrawerMaxWidth + MenuSubpageMinWidth;
         private const double StackedResultsMinWidth = 860;
         private const double AnalysisCardsWideMinWidth = 1000;
         private const double ChartZoomMin = 1.0;
@@ -184,6 +184,10 @@ namespace ChartAnalysis
         // collapsed, so the next open slides it in from offscreen.
         private double _menuDrawerSlideX = double.NaN;
 
+        // Guards page-expansion width animations so a stale Completed callback
+        // from an interrupted transition cannot overwrite a newer layout.
+        private int _menuPageVersion;
+
         // The stock-chart overlay's intended state and slide offset, following the
         // same rule as the drawer fields above (see ShowStockChartFrame and
         // HideStockChart): _stockChartOpen says whether the frame is meant to be
@@ -208,8 +212,10 @@ namespace ChartAnalysis
 
             _trendCache = new ConstituentTrendCache(ConstituentTrendCache.CreateLoader(_quoteService));
 
-            // The About page always shows the running build's metadata.
+            // The About page always shows the running build's metadata; the menu
+            // entry's version badge mirrors it.
             AboutVersionText.Text = AppInfo.DisplayVersion;
+            MenuVersionText.Text = AppInfo.DisplayVersion;
             AboutDeveloperNameText.Text = AppInfo.DeveloperName;
             AboutDeveloperRoleText.Text = AppInfo.DeveloperRole;
             AboutDeveloperLocationText.Text = AppInfo.DeveloperLocation;
@@ -344,19 +350,30 @@ namespace ChartAnalysis
         {
             if (MenuExpandFrame is null) return;
 
-            MenuExpandFrame.Width = GetMenuDrawerWidth();
+            // Re-lay the open menu/page against the new window width; while the
+            // menu is closed only its own sidebar width matters.
+            if (_menuOpen) ShowMenuPage(_currentMenuPage, animate: false);
+            else MenuExpandFrame.Width = GetMenuDrawerWidth();
         }
 
         /// <summary>
-        /// The drawer's width: min(256, window width - 32) so it never passes the
-        /// content margin, clamped to the usable minimum of 116 for narrow windows.
+        /// The menu panel's width: the fixed 322 sidebar when a page can sit beside
+        /// it, otherwise the full content width so the menu reads as a full page.
         /// </summary>
         private double GetMenuDrawerWidth()
         {
-            return Math.Clamp(
-                Math.Min(MenuDrawerMaxWidth, ActualWidth - 32),
-                MenuDrawerMinWidth,
-                MenuDrawerMaxWidth);
+            return IsMenuBesideMode() ? MenuDrawerMaxWidth : MenuLayerWidth();
+        }
+
+        /// <summary>
+        /// Width the menu layer spans: the full client area (its negative margins
+        /// cancel the content grid's 16px inset). Falls back to the window width
+        /// while the layer has not been laid out yet.
+        /// </summary>
+        private double MenuLayerWidth()
+        {
+            if (MainMenuLayer is { ActualWidth: > 0 }) return MainMenuLayer.ActualWidth;
+            return Math.Max(ActualWidth - 16, MenuDrawerMaxWidth);
         }
 
         /// <summary>
@@ -524,11 +541,6 @@ namespace ChartAnalysis
             SetMainMenuOpen(!_menuOpen);
         }
 
-        private void MainMenuBackdrop_MouseLeftButtonDown(object sender, System.Windows.Input.MouseButtonEventArgs e)
-        {
-            SetMainMenuOpen(false);
-        }
-
         private void SettingsMenuItem_Click(object sender, RoutedEventArgs e)
         {
             ShowMenuPage("settings");
@@ -540,10 +552,11 @@ namespace ChartAnalysis
         }
 
         /// <summary>
-        /// Both drawer pages share one Back button handler: it swaps the drawer back
-        /// to its root page without moving the drawer itself.
+        /// Both expanded pages share one ✕ handler: it closes the page. In beside
+        /// mode the menu stays visible at the right; in the narrow full-width layout
+        /// the menu swaps back to its root page.
         /// </summary>
-        private void MenuPageBackButton_Click(object sender, RoutedEventArgs e)
+        private void MenuPageCloseButton_Click(object sender, RoutedEventArgs e)
         {
             ShowMenuPage("root");
         }
@@ -1096,47 +1109,40 @@ namespace ChartAnalysis
         }
 
         /// <summary>
-        /// Opens or closes the right menu drawer. Opening slides the drawer in from the
-        /// right over the dimming backdrop - it stays above the Analysis cards and the
-        /// newsfeed view, which keeps running underneath - and closing slides it back
-        /// out, collapsing it only once the slide has finished. The intended X offset is
-        /// tracked in <see cref="_menuDrawerSlideX"/> so rapid toggles never jump (the
-        /// same rule <see cref="SetNewsfeedOpen"/> uses for its two panels).
+        /// Opens or closes the right menu panel. Opening slides the panel in from the
+        /// right edge below the header - the header and its ☰ button stay in place, so
+        /// the same button closes it - and closing slides it back out, collapsing it
+        /// only once the slide has finished. There is no dimming backdrop. The intended
+        /// X offset is tracked in <see cref="_menuDrawerSlideX"/> so rapid toggles never
+        /// jump (the same rule <see cref="SetNewsfeedOpen"/> uses for its two panels).
         /// </summary>
         private void SetMainMenuOpen(bool open)
         {
             if (_menuOpen == open) return;
-            _menuOpen = open;
-
-            SetToggleButtonPressed(MainMenuButton, pressed: open);
-
-            // Size the drawer for the window now so the layout and the slide targets
-            // agree with what is on screen.
-            var width = GetMenuDrawerWidth();
-            MenuExpandFrame.Width = width;
 
             var transform = (TranslateTransform)MenuExpandFrame.RenderTransform;
+            var easeOut = new CubicEase { EasingMode = EasingMode.EaseOut };
+            var easeIn = new CubicEase { EasingMode = EasingMode.EaseIn };
 
             if (open)
             {
+                _menuOpen = true;
+                SetToggleButtonPressed(MainMenuButton, pressed: true);
+
                 // The menu opens on top of the newsfeed view if it is showing; the
                 // newsfeed stays open underneath (no switch back to the main cards).
-                // Every open starts at the root page (instantly, without a page slide).
+                // Every open starts at the root page (instantly, no page expanded).
                 ShowMenuPage("root", animate: false);
 
+                var width = GetMenuDrawerWidth();
+                MenuExpandFrame.Width = width;
                 MenuExpandFrame.Visibility = Visibility.Visible;
                 MainMenuLayer.Visibility = Visibility.Visible;
-                MainMenuBackdrop.Opacity = 0;
-
-                var easeOut = new CubicEase { EasingMode = EasingMode.EaseOut };
-                MainMenuBackdrop.BeginAnimation(
-                    UIElement.OpacityProperty,
-                    new DoubleAnimation(0, 0.35, TimeSpan.FromMilliseconds(160)) { EasingFunction = easeOut });
 
                 // Restart from the intended offset (the field), not from
                 // TranslateTransform.X: a mid-flight toggle would otherwise read an
                 // in-between frame - or a stale base after an interrupt - and jump.
-                // A collapsed drawer (NaN) always enters from offscreen.
+                // A collapsed panel (NaN) always enters from offscreen.
                 var from = double.IsNaN(_menuDrawerSlideX) ? width : _menuDrawerSlideX;
                 _menuDrawerSlideX = 0;
 
@@ -1147,18 +1153,22 @@ namespace ChartAnalysis
                 return;
             }
 
-            var easeIn = new CubicEase { EasingMode = EasingMode.EaseIn };
+            // Reset to the menu-only state while _menuOpen is still true, so any
+            // expanded page closes and the panel shrinks back to the sidebar width
+            // before it slides out to the right.
+            ShowMenuPage("root", animate: false);
+
+            _menuOpen = false;
+            SetToggleButtonPressed(MainMenuButton, pressed: false);
+
+            var closeWidth = GetMenuDrawerWidth();
+            MenuExpandFrame.Width = closeWidth;
 
             // Same intended-offset rule for the reverse direction.
             var outFrom = _menuDrawerSlideX;
-            _menuDrawerSlideX = width;
+            _menuDrawerSlideX = closeWidth;
 
-            // The backdrop dims back out alongside the slide.
-            MainMenuBackdrop.BeginAnimation(
-                UIElement.OpacityProperty,
-                new DoubleAnimation(0.35, 0, TimeSpan.FromMilliseconds(180)) { EasingFunction = easeIn });
-
-            AnimateSlideX(transform, outFrom, width, 180, easeIn, () =>
+            AnimateSlideX(transform, outFrom, closeWidth, 180, easeIn, () =>
             {
                 if (_menuOpen) return;
 
@@ -1167,9 +1177,7 @@ namespace ChartAnalysis
                 _menuDrawerSlideX = double.NaN;
                 MenuExpandFrame.Visibility = Visibility.Collapsed;
                 transform.BeginAnimation(TranslateTransform.XProperty, null);
-                transform.X = width;
-                MainMenuBackdrop.BeginAnimation(UIElement.OpacityProperty, null);
-                MainMenuBackdrop.Opacity = 0;
+                transform.X = closeWidth;
                 MainMenuLayer.Visibility = Visibility.Collapsed;
             });
         }
@@ -1198,142 +1206,234 @@ namespace ChartAnalysis
         }
 
         /// <summary>
-        /// Swaps the right drawer between its root entry page and the Settings/About
-        /// pages. The drawer itself stays fully open; the outgoing page slides left
-        /// out of the drawer while the new page slides in from the right, and the
-        /// reverse plays when returning to the root page. Opening the drawer jumps
-        /// straight to the root page without animating.
+        /// Wide enough for the menu sidebar and a content page side by side. Narrower
+        /// windows fall back to full-width pages that swap inside the panel.
         /// </summary>
-        private bool IsMenuBesideMode() => ActualWidth >= MenuBesideMinWindowWidth;
+        private bool IsMenuBesideMode() => MenuLayerWidth() >= MenuBesideMinWindowWidth;
 
+        /// <summary>Highlights the menu entry whose page is currently expanded.</summary>
+        private void UpdateMenuTabStates()
+        {
+            ToggleButtonState.SetIsActive(SettingsMenuItem, _currentMenuPage == "settings");
+            ToggleButtonState.SetIsActive(AboutMenuItem, _currentMenuPage == "about");
+        }
+
+        private static void AnimateWidth(
+            FrameworkElement element,
+            double from,
+            double to,
+            int milliseconds,
+            CubicEase ease,
+            Action? completed = null)
+        {
+            element.BeginAnimation(FrameworkElement.WidthProperty, null);
+            element.Width = from;
+
+            var animation = new DoubleAnimation(from, to, TimeSpan.FromMilliseconds(milliseconds))
+            {
+                EasingFunction = ease
+            };
+            if (completed is not null)
+            {
+                animation.Completed += (_, _) => completed();
+            }
+
+            element.BeginAnimation(FrameworkElement.WidthProperty, animation);
+        }
+
+        private static void StopWidthAnimation(FrameworkElement element, double width)
+        {
+            element.BeginAnimation(FrameworkElement.WidthProperty, null);
+            element.Width = width;
+        }
+
+        private double CurrentMenuPanelWidth(double fallback)
+        {
+            var width = MenuExpandFrame.Width;
+            if (double.IsNaN(width) || width <= 0) width = MenuExpandFrame.ActualWidth;
+            if (double.IsNaN(width) || width <= 0) width = fallback;
+            return width;
+        }
+
+        /// <summary>
+        /// Beside layout: the root menu stays pinned to the panel's right edge and the
+        /// expanded pages sit to its left. The pages stretch into the space revealed as
+        /// the panel width grows from the sidebar width, so they expand out from the
+        /// menu boundary leftwards rather than sliding in from the left edge.
+        /// </summary>
+        private void ApplyBesideMenuLayout()
+        {
+            MenuRootPage.HorizontalAlignment = HorizontalAlignment.Right;
+            MenuRootPage.Width = MenuDrawerMaxWidth - 32;
+            MenuRootPage.Margin = new Thickness(0, 16, 16, 16);
+            var rootTransform = EnsureMenuPageTransform(MenuRootPage);
+            StopSlideAnimation(rootTransform);
+            rootTransform.X = 0;
+
+            foreach (var sub in new[] { AiSettingsExpandPanel, AboutExpandPanel })
+            {
+                sub.HorizontalAlignment = HorizontalAlignment.Stretch;
+                sub.Width = double.NaN;
+                sub.Margin = new Thickness(16, 16, MenuDrawerMaxWidth + 16, 16);
+                var transform = EnsureMenuPageTransform(sub);
+                StopSlideAnimation(transform);
+                transform.X = 0;
+            }
+        }
+
+        /// <summary>
+        /// Swaps the menu between its root entry list and the Settings/About pages.
+        /// In beside mode the panel keeps the 322 menu on the right and the chosen
+        /// page expands leftwards out of the menu boundary (the panel width grows from
+        /// 322 to the full available width, with the page pinned to the menu edge);
+        /// the root menu stays visible the whole time and ✕ closes the page back into
+        /// the menu. In the narrow layout the panel is the full content width and pages
+        /// swap inside it.
+        /// </summary>
         private void ShowMenuPage(string page, bool animate = true)
         {
             if (!_menuOpen) return;
 
             var incoming = FindMenuPage(page);
-            var outgoing = FindMenuPage(_currentMenuPage);
             if (incoming is null) return;
 
+            var outgoing = FindMenuPage(_currentMenuPage);
+            var subs = new[] { AiSettingsExpandPanel, AboutExpandPanel };
             var pages = new[] { MenuRootPage, AiSettingsExpandPanel, AboutExpandPanel };
-            var incomingTransform = EnsureMenuPageTransform(incoming);
-            var outgoingTransform = outgoing is null ? null : EnsureMenuPageTransform(outgoing);
 
             var beside = IsMenuBesideMode();
-            var expandedWidth = beside
-                ? Math.Min(MenuDrawerMaxWidth + MenuSubpageWidth, ActualWidth - 32)
-                : GetMenuDrawerWidth();
-            if (expandedWidth < MenuDrawerMinWidth) expandedWidth = MenuDrawerMinWidth;
+            var clientWidth = Math.Max(MenuLayerWidth(), MenuDrawerMaxWidth);
+            var version = ++_menuPageVersion;
+            var targetWidth = beside
+                ? MenuDrawerMaxWidth + (page == "root" ? 0 : Math.Max(clientWidth - MenuDrawerMaxWidth, 0))
+                : clientWidth;
 
             if (beside)
             {
-                var subWidth = expandedWidth - MenuDrawerMaxWidth;
-                MenuExpandFrame.Width = expandedWidth;
-                // The root menu sits on the right side of the expanded drawer; the
-                // extra section slides out to its left, anchored at the menu's
-                // (drawer's) left edge rather than the window's left edge.
-                MenuRootPage.Width = MenuDrawerMaxWidth;
-                MenuRootPage.Margin = new Thickness(subWidth, 0, 0, 0);
-                foreach (var sub in new[] { AiSettingsExpandPanel, AboutExpandPanel })
-                {
-                    sub.Width = subWidth;
-                    sub.Margin = new Thickness(0);
-                }
-            }
-            else
-            {
-                MenuExpandFrame.Width = GetMenuDrawerWidth();
-                foreach (var candidate in pages)
-                {
-                    candidate.Width = double.NaN;
-                    candidate.Margin = new Thickness(0);
-                }
-            }
+                ApplyBesideMenuLayout();
+                MenuRootPage.Visibility = Visibility.Visible;
 
-            if (!animate || outgoing is null || ReferenceEquals(outgoing, incoming) || !MenuExpandFrame.IsVisible)
-            {
-                foreach (var candidate in pages)
+                var animateNow = animate
+                    && MenuExpandFrame.IsVisible
+                    && outgoing is not null
+                    && !ReferenceEquals(outgoing, incoming);
+
+                if (!animateNow)
                 {
-                    var transform = EnsureMenuPageTransform(candidate);
-                    StopSlideAnimation(transform);
-                    transform.X = 0;
-                    if (beside)
+                    StopWidthAnimation(MenuExpandFrame, targetWidth);
+                    foreach (var sub in subs)
                     {
-                        if (ReferenceEquals(candidate, MenuRootPage))
-                        {
-                            candidate.Visibility = Visibility.Visible;
-                        }
-                        else
-                        {
-                            candidate.Visibility = ReferenceEquals(candidate, incoming)
-                                ? Visibility.Visible
-                                : Visibility.Collapsed;
-                        }
-                    }
-                    else
-                    {
-                        candidate.Visibility = ReferenceEquals(candidate, incoming)
+                        sub.Visibility = ReferenceEquals(sub, incoming)
                             ? Visibility.Visible
                             : Visibility.Collapsed;
                     }
-                }
 
-                _currentMenuPage = page;
-                return;
-            }
-
-            var width = MenuExpandFrame.ActualWidth > 0
-                ? MenuExpandFrame.ActualWidth
-                : expandedWidth;
-
-            if (beside)
-            {
-                var subWidth = expandedWidth - MenuDrawerMaxWidth;
-                if (page == "root")
-                {
-                    if (outgoing is not null && !ReferenceEquals(outgoing, MenuRootPage))
-                    {
-                        var t = EnsureMenuPageTransform(outgoing);
-                        StopSlideAnimation(t);
-                        t.X = 0;
-                        var easeIn = new CubicEase { EasingMode = EasingMode.EaseIn };
-                        AnimateSlideX(t, 0, -subWidth, 180, easeIn, () =>
-                        {
-                            if (_currentMenuPage == page)
-                            {
-                                StopSlideAnimation(t);
-                                outgoing.Visibility = Visibility.Collapsed;
-                                t.X = 0;
-                            }
-                        });
-                    }
                     _currentMenuPage = page;
+                    UpdateMenuTabStates();
                     return;
                 }
 
-                foreach (var candidate in new[] { AiSettingsExpandPanel, AboutExpandPanel })
+                if (page == "root")
                 {
-                    if (!ReferenceEquals(candidate, incoming))
+                    if (ReferenceEquals(outgoing, MenuRootPage))
                     {
-                        var t = EnsureMenuPageTransform(candidate);
-                        StopSlideAnimation(t);
-                        t.X = 0;
-                        candidate.Visibility = Visibility.Collapsed;
+                        StopWidthAnimation(MenuExpandFrame, MenuDrawerMaxWidth);
+                        _currentMenuPage = page;
+                        UpdateMenuTabStates();
+                        return;
                     }
+
+                    // Collapse the expanded page back into the menu boundary.
+                    foreach (var sub in subs)
+                    {
+                        sub.Visibility = ReferenceEquals(sub, outgoing)
+                            ? Visibility.Visible
+                            : Visibility.Collapsed;
+                    }
+
+                    var collapseFrom = CurrentMenuPanelWidth(targetWidth);
+                    var easeIn = new CubicEase { EasingMode = EasingMode.EaseIn };
+                    AnimateWidth(MenuExpandFrame, collapseFrom, MenuDrawerMaxWidth, 180, easeIn, () =>
+                    {
+                        if (version != _menuPageVersion || _currentMenuPage != page) return;
+                        StopWidthAnimation(MenuExpandFrame, MenuDrawerMaxWidth);
+                        foreach (var sub in subs) sub.Visibility = Visibility.Collapsed;
+                    });
+
+                    _currentMenuPage = page;
+                    UpdateMenuTabStates();
+                    return;
                 }
-                incoming.Visibility = Visibility.Visible;
-                incomingTransform.X = -subWidth;
+
                 var easeOut = new CubicEase { EasingMode = EasingMode.EaseOut };
-                AnimateSlideX(incomingTransform, -subWidth, 0, 220, easeOut, null);
+
+                if (ReferenceEquals(outgoing, MenuRootPage))
+                {
+                    // Grow the selected page out of the menu's left edge, leftwards.
+                    foreach (var sub in subs)
+                    {
+                        sub.Visibility = ReferenceEquals(sub, incoming)
+                            ? Visibility.Visible
+                            : Visibility.Collapsed;
+                    }
+
+                    var expandFrom = Math.Max(CurrentMenuPanelWidth(MenuDrawerMaxWidth), MenuDrawerMaxWidth);
+                    AnimateWidth(MenuExpandFrame, expandFrom, targetWidth, 220, easeOut, () =>
+                    {
+                        if (version != _menuPageVersion || _currentMenuPage != page) return;
+                        StopWidthAnimation(MenuExpandFrame, targetWidth);
+                    });
+
+                    _currentMenuPage = page;
+                    UpdateMenuTabStates();
+                    return;
+                }
+
+                // Switching directly between Settings and About: fold the outgoing
+                // page back to the menu, then expand the incoming page leftwards.
+                foreach (var sub in subs)
+                {
+                    sub.Visibility = ReferenceEquals(sub, outgoing)
+                        ? Visibility.Visible
+                        : Visibility.Collapsed;
+                }
+
+                var switchFrom = CurrentMenuPanelWidth(targetWidth);
+                var foldEase = new CubicEase { EasingMode = EasingMode.EaseIn };
+                AnimateWidth(MenuExpandFrame, switchFrom, MenuDrawerMaxWidth, 130, foldEase, () =>
+                {
+                    if (version != _menuPageVersion || _currentMenuPage != page) return;
+                    StopWidthAnimation(MenuExpandFrame, MenuDrawerMaxWidth);
+                    foreach (var sub in subs)
+                    {
+                        sub.Visibility = ReferenceEquals(sub, incoming)
+                            ? Visibility.Visible
+                            : Visibility.Collapsed;
+                    }
+
+                    var unfoldEase = new CubicEase { EasingMode = EasingMode.EaseOut };
+                    AnimateWidth(MenuExpandFrame, MenuDrawerMaxWidth, targetWidth, 190, unfoldEase, () =>
+                    {
+                        if (version != _menuPageVersion || _currentMenuPage != page) return;
+                        StopWidthAnimation(MenuExpandFrame, targetWidth);
+                    });
+                });
+
                 _currentMenuPage = page;
+                UpdateMenuTabStates();
                 return;
             }
 
-            var movingForward = _currentMenuPage == "root" && page != "root";
-            var outgoingTarget = movingForward ? -width : width;
-            var incomingStart = movingForward ? width : -width;
+            // Narrow layout: the full-width pages swap inside the panel.
+            StopWidthAnimation(MenuExpandFrame, clientWidth);
+            var incomingTransform = EnsureMenuPageTransform(incoming);
+            var outgoingTransform = outgoing is null ? null : EnsureMenuPageTransform(outgoing);
 
             foreach (var candidate in pages)
             {
+                candidate.HorizontalAlignment = HorizontalAlignment.Stretch;
+                candidate.Width = double.NaN;
+                candidate.Margin = new Thickness(16);
                 var transform = EnsureMenuPageTransform(candidate);
                 StopSlideAnimation(transform);
                 transform.X = 0;
@@ -1343,6 +1443,25 @@ namespace ChartAnalysis
                 }
             }
 
+            if (!animate || outgoing is null || ReferenceEquals(outgoing, incoming) || !MenuExpandFrame.IsVisible)
+            {
+                foreach (var candidate in pages)
+                {
+                    candidate.Visibility = ReferenceEquals(candidate, incoming)
+                        ? Visibility.Visible
+                        : Visibility.Collapsed;
+                }
+
+                _currentMenuPage = page;
+                UpdateMenuTabStates();
+                return;
+            }
+
+            var width = clientWidth;
+            var movingForward = _currentMenuPage == "root" && page != "root";
+            var outgoingTarget = movingForward ? -width : width;
+            var incomingStart = movingForward ? width : -width;
+
             outgoing.Visibility = Visibility.Visible;
             incoming.Visibility = Visibility.Visible;
             outgoingTransform!.X = 0;
@@ -1351,16 +1470,15 @@ namespace ChartAnalysis
             var easeOut2 = new CubicEase { EasingMode = EasingMode.EaseOut };
             AnimateSlideX(outgoingTransform, 0, outgoingTarget, 200, easeOut2, () =>
             {
-                if (_currentMenuPage == page)
-                {
-                    StopSlideAnimation(outgoingTransform);
-                    outgoing.Visibility = Visibility.Collapsed;
-                    outgoingTransform.X = 0;
-                }
+                if (version != _menuPageVersion || _currentMenuPage != page) return;
+                StopSlideAnimation(outgoingTransform);
+                outgoing.Visibility = Visibility.Collapsed;
+                outgoingTransform.X = 0;
             });
             AnimateSlideX(incomingTransform, incomingStart, 0, 220, easeOut2, null);
 
             _currentMenuPage = page;
+            UpdateMenuTabStates();
         }
 
         // ===== Merged Newsfeed drawer (ported from the standalone Newsfeed app) =====
