@@ -18,7 +18,7 @@
         <Grid.RowDefinitions>
             <RowDefinition Height="Auto" />
             <RowDefinition Height="Auto" />
-            <RowDefinition Height="32" />
+            <RowDefinition Height="Auto" />
             <RowDefinition Height="*" />
         </Grid.RowDefinitions>
 
@@ -177,7 +177,7 @@
             </Grid>
         </Border>
 
-        <Grid Grid.Row="3">
+        <Grid Grid.Row="3" Margin="0,12,0,0">
             <Grid.ColumnDefinitions>
                 <ColumnDefinition Width="*" />
             </Grid.ColumnDefinitions>
@@ -454,9 +454,12 @@
                                     Style="{StaticResource Card}" Margin="0">
                                 <StackPanel>
                                     <TextBlock Text="PRICE LADDER &amp; SCENARIOS" Style="{StaticResource SectionTitle}" />
-                                    <!-- Shared size groups keep price / probability / target columns
-                                         aligned across every row even though each row is its own Grid.
-                                         The pullback "(x%)" suffix is intentionally not shown. -->
+                                    <!-- Shared size groups keep the label / price / probability /
+                                         target columns aligned across every row even though each
+                                         row is its own Grid. The label column is auto-sized so
+                                         each row reads label, price, percentage, target with the
+                                         values lined up. The pullback "(x%)" suffix is
+                                         intentionally not shown. -->
                                     <ItemsControl x:Name="PriceLadderList" Grid.IsSharedSizeScope="True">
                                         <ItemsControl.ItemTemplate>
                                             <DataTemplate>
@@ -465,7 +468,7 @@
                                                     <Grid>
                                                         <Grid.ColumnDefinitions>
                                                             <ColumnDefinition Width="16" />
-                                                            <ColumnDefinition Width="*" />
+                                                            <ColumnDefinition Width="Auto" SharedSizeGroup="LadderLabel" />
                                                             <ColumnDefinition Width="Auto" SharedSizeGroup="LadderPrice" />
                                                             <ColumnDefinition Width="Auto" SharedSizeGroup="LadderProbability" />
                                                             <ColumnDefinition Width="Auto" SharedSizeGroup="LadderTarget" />
@@ -1120,8 +1123,8 @@
                                                                             <ColumnDefinition x:Name="ChangeUp2Column" Width="0*" />
                                                                         </Grid.ColumnDefinitions>
                                                                         <Border x:Name="ChangeDown2Bar" Grid.Column="0" Background="{DynamicResource DangerBrush}" Margin="0,0,1,0" />
-                                                                        <Border x:Name="ChangeDownBar" Grid.Column="1" Background="{DynamicResource DangerBrush}" Margin="0,0,1,0" />
-                                                                        <Border x:Name="ChangeUpBar" Grid.Column="2" Background="{DynamicResource SuccessBrush}" Margin="0,0,1,0" />
+                                                                        <Border x:Name="ChangeDownBar" Grid.Column="1" Background="{DynamicResource DangerLightBrush}" Margin="0,0,1,0" />
+                                                                        <Border x:Name="ChangeUpBar" Grid.Column="2" Background="{DynamicResource SuccessLightBrush}" Margin="0,0,1,0" />
                                                                         <Border x:Name="ChangeUp2Bar" Grid.Column="3" Background="{DynamicResource SuccessBrush}" />
                                                                     </Grid>
 
@@ -1136,20 +1139,20 @@
                                                                                        VerticalAlignment="Center" />
                                                                         </StackPanel>
                                                                         <StackPanel Orientation="Horizontal" HorizontalAlignment="Center">
-                                                                            <Border Width="7" Height="7" CornerRadius="2" Background="{DynamicResource DangerBrush}"
+                                                                            <Border Width="7" Height="7" CornerRadius="2" Background="{DynamicResource DangerLightBrush}"
                                                                                     VerticalAlignment="Center" Margin="0,0,3,0" />
                                                                             <TextBlock Text="(-2-0%):" Foreground="{DynamicResource MutedBrush}" FontSize="10"
                                                                                        VerticalAlignment="Center" />
-                                                                            <TextBlock x:Name="ChangeDownCountText" Text="0" Foreground="{DynamicResource DangerBrush}"
+                                                                            <TextBlock x:Name="ChangeDownCountText" Text="0" Foreground="{DynamicResource DangerLightBrush}"
                                                                                        FontSize="10" FontWeight="SemiBold" Margin="3,0,0,0"
                                                                                        VerticalAlignment="Center" />
                                                                         </StackPanel>
                                                                         <StackPanel Orientation="Horizontal" HorizontalAlignment="Center">
-                                                                            <Border Width="7" Height="7" CornerRadius="2" Background="{DynamicResource SuccessBrush}"
+                                                                            <Border Width="7" Height="7" CornerRadius="2" Background="{DynamicResource SuccessLightBrush}"
                                                                                     VerticalAlignment="Center" Margin="0,0,3,0" />
                                                                             <TextBlock Text="(0-2%):" Foreground="{DynamicResource MutedBrush}" FontSize="10"
                                                                                        VerticalAlignment="Center" />
-                                                                            <TextBlock x:Name="ChangeUpCountText" Text="0" Foreground="{DynamicResource SuccessBrush}"
+                                                                            <TextBlock x:Name="ChangeUpCountText" Text="0" Foreground="{DynamicResource SuccessLightBrush}"
                                                                                        FontSize="10" FontWeight="SemiBold" Margin="3,0,0,0"
                                                                                        VerticalAlignment="Center" />
                                                                         </StackPanel>
@@ -1447,11 +1450,11 @@
                                     </Grid.ColumnDefinitions>
                                     <Grid.RowDefinitions>
                                         <RowDefinition Height="Auto" />
-                                        <RowDefinition Height="16" />
+                                        <RowDefinition Height="24" />
                                         <RowDefinition Height="Auto" />
-                                        <RowDefinition Height="16" />
+                                        <RowDefinition Height="24" />
                                         <RowDefinition Height="Auto" />
-                                        <RowDefinition Height="16" />
+                                        <RowDefinition Height="24" />
                                         <RowDefinition Height="Auto" />
                                     </Grid.RowDefinitions>
 

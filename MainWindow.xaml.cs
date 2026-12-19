@@ -55,7 +55,7 @@ namespace ChartAnalysis
         // Countdowns brighten while active so a running timer stands out from static grey info.
 
         private const double StackedResultsMinWidth = 860;
-        private const double AnalysisCardsWideMinWidth = 1000;
+        private const double AnalysisCardsWideMinWidth = 720;
         private const double ChartZoomMin = 1.0;
         private const double ChartZoomMax = 3.0;
         private const double ChartZoomStep = 0.25;
@@ -520,8 +520,26 @@ namespace ChartAnalysis
         }
 
         // Menu tab buttons switch the expanded page (or return to the menu root).
-        private void MenuSettings_Click(object sender, RoutedEventArgs e) => ShowSettingsPanel();
-        private void MenuAbout_Click(object sender, RoutedEventArgs e) => ShowAboutPanel();
+        private void MenuSettings_Click(object sender, RoutedEventArgs e)
+        {
+            // Clicking the already-active tab collapses its page back to the menu.
+            if (_activeMenuPage == MenuPage.Settings)
+            {
+                HideSettingsPanel();
+                return;
+            }
+            ShowSettingsPanel();
+        }
+
+        private void MenuAbout_Click(object sender, RoutedEventArgs e)
+        {
+            if (_activeMenuPage == MenuPage.About)
+            {
+                HideAboutPanel();
+                return;
+            }
+            ShowAboutPanel();
+        }
 
         // The expanded pages' close buttons contract the page back to the menu.
         private void CloseSettingsPanel_Click(object sender, RoutedEventArgs e)
