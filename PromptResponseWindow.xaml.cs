@@ -49,12 +49,12 @@ namespace ChartAnalysis
             UpdateEntry(prompt, response, chartPng);
         }
 
-        /// <summary>Match the main window's gray (#262626) immersive-dark title bar.</summary>
+        /// <summary>Match the main window's title bar shade to the active colour theme.</summary>
         protected override void OnSourceInitialized(EventArgs e)
         {
             base.OnSourceInitialized(e);
             var handle = new WindowInteropHelper(this).Handle;
-            NativeMethods.TryApplyDarkGrayTitleBar(handle);
+            WindowTheme.ApplyTitleBar(this);
 
             // CenterOwner can place a dialog taller than the work area above the top of
             // the screen, which hides its title bar and both viewers. Keep the window

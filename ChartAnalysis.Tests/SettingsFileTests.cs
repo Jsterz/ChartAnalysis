@@ -29,6 +29,10 @@ public sealed class SettingsFileTests
 
             NewsfeedSettingsService.Save(new NewsfeedSettings { RefreshIntervalSeconds = 45 });
             Assert.AreEqual(45, NewsfeedSettingsService.Load().RefreshIntervalSeconds);
+            Assert.AreEqual(ThemeCatalog.DefaultName, ProviderSettingsFile.LoadTheme());
+
+            ProviderSettingsFile.SaveTheme("Nordic");
+            Assert.AreEqual("Nordic", ProviderSettingsFile.LoadTheme());
 
             ProviderSettingsFile.Save(new[]
             {
@@ -41,18 +45,24 @@ public sealed class SettingsFileTests
                 }
             }, "Alpha");
 
-            // Saving providers keeps the newsfeed section.
+            // Saving providers keeps the newsfeed section and the selected theme.
             Assert.AreEqual(45, NewsfeedSettingsService.Load().RefreshIntervalSeconds);
             Assert.AreEqual("Alpha", ProviderSettingsFile.LoadActiveProvider());
             Assert.AreEqual(1, ProviderSettingsFile.Load().Count);
+            Assert.AreEqual("Nordic", ProviderSettingsFile.LoadTheme());
 
             NewsfeedSettingsService.Save(new NewsfeedSettings { RefreshIntervalSeconds = 120 });
 
-            // Saving newsfeed keeps the provider section and active selection.
+            // Saving newsfeed keeps the provider section, active selection and theme.
             Assert.AreEqual(120, NewsfeedSettingsService.Load().RefreshIntervalSeconds);
             Assert.AreEqual("Alpha", ProviderSettingsFile.LoadActiveProvider());
+            Assert.AreEqual("Nordic", ProviderSettingsFile.LoadTheme());
             var provider = ProviderSettingsFile.Load().Single();
             Assert.AreEqual("https://example.test/v1", provider.ApiBaseUrl);
+
+            // Unknown theme names fall back to Default.
+            ProviderSettingsFile.SaveTheme("NotATheme");
+            Assert.AreEqual(ThemeCatalog.DefaultName, ProviderSettingsFile.LoadTheme());
         }
         finally
         {

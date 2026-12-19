@@ -49,6 +49,10 @@ namespace ChartAnalysis
             // layout on.
             AutoHideScrollBehavior.Register();
 
+            // Apply the saved colour theme before the main window is created so the
+            // first frame already uses the selected palette.
+            ThemeManager.Apply(ProviderSettingsFile.LoadTheme());
+
             var mainWindow = new MainWindow();
             MainWindow = mainWindow;
             mainWindow.Show();

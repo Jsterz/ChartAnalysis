@@ -53,16 +53,7 @@ namespace ChartAnalysis
         private static readonly Dictionary<string, SolidColorBrush> BrushCache = new(StringComparer.OrdinalIgnoreCase);
 
         // Countdowns brighten while active so a running timer stands out from static grey info.
-        private static readonly SolidColorBrush CountdownActiveBrush = BrushFromHex("#E8E8E8");
-        private static readonly SolidColorBrush CountdownIdleBrush = BrushFromHex("#888888");
-        private static readonly SolidColorBrush ErrorBrush = BrushFromHex("#FCA5A5");
 
-        // Right menu sidebar width (matches the reference layout) and the minimum
-        // width a page beside it needs. Below the combined width the menu becomes a
-        // full-width page surface and pages swap inside it (see ShowMenuPage).
-        private const double MenuDrawerMaxWidth = 322;
-        private const double MenuSubpageMinWidth = 380;
-        private const double MenuBesideMinWindowWidth = MenuDrawerMaxWidth + MenuSubpageMinWidth;
         private const double StackedResultsMinWidth = 860;
         private const double AnalysisCardsWideMinWidth = 1000;
         private const double ChartZoomMin = 1.0;
@@ -89,7 +80,6 @@ namespace ChartAnalysis
         private bool _isBusy;
         private bool _autoRunNowRequested;
         private bool _forceAutoCapture;
-        private bool _menuOpen;
         private bool _hasIndexQuotes;
         private CancellationTokenSource? _quoteCts;
         private CancellationTokenSource? _enumerateWindowsCts;
@@ -179,15 +169,6 @@ namespace ChartAnalysis
         private double _resultsSlideX;
         private double _newsfeedSlideX = double.NaN;
 
-        // Intended X offset for the right menu drawer's slide, following the same rule
-        // as the two fields above (see SetMainMenuOpen): NaN while the drawer is fully
-        // collapsed, so the next open slides it in from offscreen.
-        private double _menuDrawerSlideX = double.NaN;
-
-        // Guards page-expansion width animations so a stale Completed callback
-        // from an interrupted transition cannot overwrite a newer layout.
-        private int _menuPageVersion;
-
         // The stock-chart overlay's intended state and slide offset, following the
         // same rule as the drawer fields above (see ShowStockChartFrame and
         // HideStockChart): _stockChartOpen says whether the frame is meant to be
@@ -212,10 +193,8 @@ namespace ChartAnalysis
 
             _trendCache = new ConstituentTrendCache(ConstituentTrendCache.CreateLoader(_quoteService));
 
-            // The About page always shows the running build's metadata; the menu
-            // entry's version badge mirrors it.
+            // The About page always shows the running build's metadata.
             AboutVersionText.Text = AppInfo.DisplayVersion;
-            MenuVersionText.Text = AppInfo.DisplayVersion;
             AboutDeveloperNameText.Text = AppInfo.DeveloperName;
             AboutDeveloperRoleText.Text = AppInfo.DeveloperRole;
             AboutDeveloperLocationText.Text = AppInfo.DeveloperLocation;
@@ -238,6 +217,7 @@ namespace ChartAnalysis
             }
 
             InitializeNewsfeed();
+            InitializeThemeSettings();
 
             _autoTimer.Tick += AutoTimer_Tick;
             _countdownTimer.Interval = TimeSpan.FromSeconds(1);
@@ -251,6 +231,8 @@ namespace ChartAnalysis
             SizeChanged += MainWindow_SizeChanged;
             Loaded += MainWindow_Loaded;
             Closing += MainWindow_Closing;
+            Closed += (_, _) => ThemeManager.ThemeChanged -= ThemeManager_ThemeChanged;
+            ThemeManager.ThemeChanged += ThemeManager_ThemeChanged;
 
             // The 1 Hz coming-up countdown only drives on-screen labels: while
             // the window sits in the tray there is nothing to count down, so
@@ -281,7 +263,7 @@ namespace ChartAnalysis
         {
             UpdateResponsiveLayout();
             UpdateAnalysisCardsLayout();
-            UpdateMenuDrawerLayout();
+            UpdatePanelWidths();
 
             // Debounced: a resize drag fires SizeChanged continuously, and re-laying
             // the newsfeed columns on every step churned containers while dragging.
@@ -289,15 +271,11 @@ namespace ChartAnalysis
             _newsfeedLayoutTimer.Start();
         }
 
-        /// <summary>
-        /// System Monitor-style title bar: immersive dark mode with a gray (#262626)
-        /// caption colour and white caption text, instead of the default Windows chrome.
-        /// </summary>
+        /// <summary>Matches the Windows title bar shade to the active colour theme.</summary>
         protected override void OnSourceInitialized(EventArgs e)
         {
             base.OnSourceInitialized(e);
-            var handle = new WindowInteropHelper(this).Handle;
-            NativeMethods.TryApplyDarkGrayTitleBar(handle);
+            WindowTheme.ApplyTitleBar(this);
         }
 
         /// <summary>
@@ -340,40 +318,6 @@ namespace ChartAnalysis
 
             CapturedImagesPanel.Margin = new Thickness(0, 0, 6, 0);
             VerdictPanel.Margin = new Thickness(6, 0, 0, 0);
-        }
-
-        /// <summary>
-        /// Keeps the right menu drawer sized for the window as it resizes
-        /// (see <see cref="GetMenuDrawerWidth"/>).
-        /// </summary>
-        private void UpdateMenuDrawerLayout()
-        {
-            if (MenuExpandFrame is null) return;
-
-            // Re-lay the open menu/page against the new window width; while the
-            // menu is closed only its own sidebar width matters.
-            if (_menuOpen) ShowMenuPage(_currentMenuPage, animate: false);
-            else MenuExpandFrame.Width = GetMenuDrawerWidth();
-        }
-
-        /// <summary>
-        /// The menu panel's width: the fixed 322 sidebar when a page can sit beside
-        /// it, otherwise the full content width so the menu reads as a full page.
-        /// </summary>
-        private double GetMenuDrawerWidth()
-        {
-            return IsMenuBesideMode() ? MenuDrawerMaxWidth : MenuLayerWidth();
-        }
-
-        /// <summary>
-        /// Width the menu layer spans: the full client area (its negative margins
-        /// cancel the content grid's 16px inset). Falls back to the window width
-        /// while the layer has not been laid out yet.
-        /// </summary>
-        private double MenuLayerWidth()
-        {
-            if (MainMenuLayer is { ActualWidth: > 0 }) return MainMenuLayer.ActualWidth;
-            return Math.Max(ActualWidth - 16, MenuDrawerMaxWidth);
         }
 
         /// <summary>
@@ -446,6 +390,7 @@ namespace ChartAnalysis
 
             UpdateResponsiveLayout();
             UpdateAnalysisCardsLayout();
+            UpdatePanelWidths();
 
             if (TargetWindowCombo.Items.Count > 0 && TargetWindowCombo.SelectedIndex < 0)
             {
@@ -536,30 +481,201 @@ namespace ChartAnalysis
             ClearResults(showStatus: false);
         }
 
+        // ===== Menu (right-docked panel with Settings / About tabs) =====
+
+        private const double MenuSidebarWidth = 322;
+        private const double SideBySideMinWidth = MenuSidebarWidth + 380;
+
+        private enum MenuPage { None, Settings, About }
+
+        private MenuPage _activeMenuPage = MenuPage.None;
+        private MenuPage? _pendingMenuPage;
+        private int _menuAnimationVersion;
+        private bool _menuAnimating;
+        private bool _menuClosing;
+        private double _sidePanelWidth;
+
+        // Client width of the content grid (its 16px margin insets the window).
+        private double ClientWidth => ActualWidth > 0 ? ActualWidth - 32 : 0;
+
+        // Header menu button toggles the docked menu panel.
         private void MainMenuButton_Click(object sender, RoutedEventArgs e)
         {
-            SetMainMenuOpen(!_menuOpen);
+            // Ignore clicks while the slide animation is running so rapid repeated
+            // clicks cannot restart or conflict with the in-flight width animation.
+            if (_menuAnimating) return;
+
+            if (MenuPanel.Visibility == Visibility.Visible)
+            {
+                CloseMenuAndSettings();
+                return;
+            }
+
+            // Opening the menu slides it leftwards from the right edge, and (when there
+            // is room for the split layout) expands its first item (Settings) to the
+            // left of the menu.
+            ShowMenuPanel(onShown: IsSideBySideLayout ? ShowSettingsPanel : null);
+            UpdateMenuButtonState();
+            UpdateMenuTabStates();
         }
 
-        private void SettingsMenuItem_Click(object sender, RoutedEventArgs e)
+        // Menu tab buttons switch the expanded page (or return to the menu root).
+        private void MenuSettings_Click(object sender, RoutedEventArgs e) => ShowSettingsPanel();
+        private void MenuAbout_Click(object sender, RoutedEventArgs e) => ShowAboutPanel();
+
+        // The expanded pages' close buttons contract the page back to the menu.
+        private void CloseSettingsPanel_Click(object sender, RoutedEventArgs e)
         {
-            ShowMenuPage("settings");
+            CancelPendingPanelShow();
+            HideSettingsPanel();
+        }
+        private void CloseAboutPanel_Click(object sender, RoutedEventArgs e)
+        {
+            CancelPendingPanelShow();
+            HideAboutPanel();
         }
 
-        private void AboutMenuItem_Click(object sender, RoutedEventArgs e)
+        // No-engine banner buttons (parity with LocalAiServer). ChartAnalysis has no
+        // engine detection yet, so the banner itself stays collapsed; the handlers
+        // route like the reference.
+        private void OpenInstallGuide_Click(object sender, RoutedEventArgs e) => ShowAboutPanel();
+        private void RecheckEngines_Click(object sender, RoutedEventArgs e)
         {
-            ShowMenuPage("about");
+            // No engine detection in ChartAnalysis yet; nothing to re-check.
         }
 
-        /// <summary>
-        /// Both expanded pages share one ✕ handler: it closes the page. In beside
-        /// mode the menu stays visible at the right; in the narrow full-width layout
-        /// the menu swaps back to its root page.
-        /// </summary>
-        private void MenuPageCloseButton_Click(object sender, RoutedEventArgs e)
+        private bool IsSideBySideLayout => ClientWidth >= SideBySideMinWidth;
+
+        private double MenuPanelTargetWidth() => IsSideBySideLayout ? MenuSidebarWidth : ClientWidth;
+
+        private void UpdateMenuButtonState()
         {
-            ShowMenuPage("root");
+            var open = MenuPanel.Visibility == Visibility.Visible;
+            MainMenuButton.Background = (Brush)FindResource(open ? "AccentButtonBrush" : "CardHoverBrush");
+            MainMenuButton.Foreground = (Brush)FindResource(open ? "AccentButtonForegroundBrush" : "TextBrush");
+            MainMenuButton.FontWeight = open ? FontWeights.SemiBold : FontWeights.Normal;
+            MainMenuButton.RenderTransform = null;
         }
+
+        private void UpdatePanelWidths()
+        {
+            var clientWidth = ClientWidth;
+            if (clientWidth <= 0) return;
+
+            var sideBySide = IsSideBySideLayout;
+            var menuWidth = sideBySide ? MenuSidebarWidth : clientWidth;
+            // While the menu's width is animating, let the animation own MenuPanel.Width
+            // and lay the content panels out against the logical target width instead
+            // of the intermediate animated value.
+            if (!_menuAnimating)
+            {
+                MenuPanel.Width = menuWidth;
+            }
+
+            if (sideBySide)
+            {
+                _sidePanelWidth = Math.Max(0, clientWidth - menuWidth);
+                var menuOffset = new Thickness(0, 0, menuWidth, 0);
+                SettingsPanel.Margin = menuOffset;
+                AboutPanel.Margin = menuOffset;
+            }
+            else
+            {
+                _sidePanelWidth = clientWidth;
+                SettingsPanel.Margin = new Thickness(0);
+                AboutPanel.Margin = new Thickness(0);
+            }
+
+            SettingsPanel.Width = _sidePanelWidth;
+            AboutPanel.Width = _sidePanelWidth;
+        }
+
+        /// <summary>Shows the menu panel with a leftward width slide (0 → sidebar/page width, EaseOut, 180 ms).</summary>
+        private void ShowMenuPanel(bool animate = true, Action? onShown = null)
+        {
+            if (MenuPanel.Visibility == Visibility.Visible && !_menuClosing)
+            {
+                onShown?.Invoke();
+                return;
+            }
+
+            var version = ++_menuAnimationVersion;
+            var targetWidth = MenuPanelTargetWidth();
+            if (!animate)
+            {
+                _menuAnimating = false;
+                _menuClosing = false;
+                MenuPanel.BeginAnimation(WidthProperty, null);
+                MenuPanel.Width = targetWidth;
+                MenuPanel.Visibility = Visibility.Visible;
+                onShown?.Invoke();
+                return;
+            }
+
+            _menuAnimating = true;
+            _menuClosing = false;
+            MenuPanel.BeginAnimation(WidthProperty, null);
+            MenuPanel.Width = 0;
+            MenuPanel.Visibility = Visibility.Visible;
+            var showAnimation = new DoubleAnimation(0, targetWidth, TimeSpan.FromMilliseconds(180))
+            {
+                EasingFunction = new QuadraticEase { EasingMode = EasingMode.EaseOut }
+            };
+            showAnimation.Completed += (_, _) =>
+            {
+                if (version != _menuAnimationVersion) return;
+                _menuAnimating = false;
+                _menuClosing = false;
+                MenuPanel.BeginAnimation(WidthProperty, null);
+                MenuPanel.Width = MenuPanelTargetWidth();
+                UpdateMenuButtonState();
+                onShown?.Invoke();
+            };
+            MenuPanel.BeginAnimation(WidthProperty, showAnimation);
+        }
+
+        /// <summary>Hides the menu panel with a rightward width slide (ActualWidth → 0, EaseIn, 150 ms), then collapses it.</summary>
+        private void HideMenuPanel(bool animate = true)
+        {
+            if (MenuPanel.Visibility != Visibility.Visible) return;
+
+            if (!animate)
+            {
+                _menuAnimationVersion++;
+                _menuAnimating = false;
+                _menuClosing = false;
+                MenuPanel.BeginAnimation(WidthProperty, null);
+                MenuPanel.Width = MenuPanelTargetWidth();
+                MenuPanel.Visibility = Visibility.Collapsed;
+                UpdateMenuButtonState();
+                return;
+            }
+
+            // Already sliding out: let that animation finish instead of restarting it.
+            if (_menuAnimating && _menuClosing) return;
+
+            var currentWidth = MenuPanel.ActualWidth > 0 ? MenuPanel.ActualWidth : MenuPanel.Width;
+            if (double.IsNaN(currentWidth) || currentWidth <= 0) currentWidth = MenuPanelTargetWidth();
+            var version = ++_menuAnimationVersion;
+            _menuAnimating = true;
+            _menuClosing = true;
+            var hideAnimation = new DoubleAnimation(currentWidth, 0, TimeSpan.FromMilliseconds(150))
+            {
+                EasingFunction = new QuadraticEase { EasingMode = EasingMode.EaseIn }
+            };
+            hideAnimation.Completed += (_, _) =>
+            {
+                if (version != _menuAnimationVersion) return;
+                _menuAnimating = false;
+                _menuClosing = false;
+                MenuPanel.BeginAnimation(WidthProperty, null);
+                MenuPanel.Width = MenuPanelTargetWidth();
+                MenuPanel.Visibility = Visibility.Collapsed;
+                UpdateMenuButtonState();
+            };
+            MenuPanel.BeginAnimation(WidthProperty, hideAnimation);
+        }
+
 
         private void PreviewImage_MouseLeftButtonDown(object sender, System.Windows.Input.MouseButtonEventArgs e)
         {
@@ -1091,11 +1207,11 @@ namespace ChartAnalysis
                 return;
             }
 
-            // The right drawer sits above the newsfeed view, so Escape dismisses the
-            // drawer before the newsfeed view itself.
-            if (e.Key == System.Windows.Input.Key.Escape && _menuOpen)
+            // The right drawer sits above the newsfeed view, so Escape dismisses
+            // the drawer before the newsfeed view itself.
+            if (e.Key == System.Windows.Input.Key.Escape && MenuPanel.Visibility == Visibility.Visible)
             {
-                SetMainMenuOpen(false);
+                HideMenuPanel();
                 e.Handled = true;
                 return;
             }
@@ -1108,378 +1224,192 @@ namespace ChartAnalysis
             }
         }
 
-        /// <summary>
-        /// Opens or closes the right menu panel. Opening slides the panel in from the
-        /// right edge below the header - the header and its ☰ button stay in place, so
-        /// the same button closes it - and closing slides it back out, collapsing it
-        /// only once the slide has finished. There is no dimming backdrop. The intended
-        /// X offset is tracked in <see cref="_menuDrawerSlideX"/> so rapid toggles never
-        /// jump (the same rule <see cref="SetNewsfeedOpen"/> uses for its two panels).
-        /// </summary>
-        private void SetMainMenuOpen(bool open)
+        /// <summary>Shows the menu panel if it is hidden (or still sliding out) for a direct tab/panel open path.</summary>
+        private void ShowMenuPanelIfHidden()
         {
-            if (_menuOpen == open) return;
-
-            var transform = (TranslateTransform)MenuExpandFrame.RenderTransform;
-            var easeOut = new CubicEase { EasingMode = EasingMode.EaseOut };
-            var easeIn = new CubicEase { EasingMode = EasingMode.EaseIn };
-
-            if (open)
-            {
-                _menuOpen = true;
-                SetToggleButtonPressed(MainMenuButton, pressed: true);
-
-                // The menu opens on top of the newsfeed view if it is showing; the
-                // newsfeed stays open underneath (no switch back to the main cards).
-                // Every open starts at the root page (instantly, no page expanded).
-                ShowMenuPage("root", animate: false);
-
-                var width = GetMenuDrawerWidth();
-                MenuExpandFrame.Width = width;
-                MenuExpandFrame.Visibility = Visibility.Visible;
-                MainMenuLayer.Visibility = Visibility.Visible;
-
-                // Restart from the intended offset (the field), not from
-                // TranslateTransform.X: a mid-flight toggle would otherwise read an
-                // in-between frame - or a stale base after an interrupt - and jump.
-                // A collapsed panel (NaN) always enters from offscreen.
-                var from = double.IsNaN(_menuDrawerSlideX) ? width : _menuDrawerSlideX;
-                _menuDrawerSlideX = 0;
-
-                AnimateSlideX(transform, from, 0, 220, easeOut, () =>
-                {
-                    if (_menuOpen) _menuDrawerSlideX = 0;
-                });
-                return;
-            }
-
-            // Reset to the menu-only state while _menuOpen is still true, so any
-            // expanded page closes and the panel shrinks back to the sidebar width
-            // before it slides out to the right.
-            ShowMenuPage("root", animate: false);
-
-            _menuOpen = false;
-            SetToggleButtonPressed(MainMenuButton, pressed: false);
-
-            var closeWidth = GetMenuDrawerWidth();
-            MenuExpandFrame.Width = closeWidth;
-
-            // Same intended-offset rule for the reverse direction.
-            var outFrom = _menuDrawerSlideX;
-            _menuDrawerSlideX = closeWidth;
-
-            AnimateSlideX(transform, outFrom, closeWidth, 180, easeIn, () =>
-            {
-                if (_menuOpen) return;
-
-                // Collapsed and resting offscreen: NaN marks "slide in from
-                // offscreen next time".
-                _menuDrawerSlideX = double.NaN;
-                MenuExpandFrame.Visibility = Visibility.Collapsed;
-                transform.BeginAnimation(TranslateTransform.XProperty, null);
-                transform.X = closeWidth;
-                MainMenuLayer.Visibility = Visibility.Collapsed;
-            });
+            if (MenuPanel.Visibility == Visibility.Visible && !_menuClosing) return;
+            ShowMenuPanel();
         }
 
-        private string _currentMenuPage = "root";
-
-        private FrameworkElement? FindMenuPage(string page) => page switch
+        private void CloseMenuAndSettings()
         {
-            "root" => MenuRootPage,
-            "settings" => AiSettingsExpandPanel,
-            "about" => AboutExpandPanel,
-            _ => null
-        };
-
-        private static TranslateTransform EnsureMenuPageTransform(FrameworkElement page)
-        {
-            if (page.RenderTransform is TranslateTransform existing) return existing;
-            var transform = new TranslateTransform(0, 0);
-            page.RenderTransform = transform;
-            return transform;
-        }
-
-        private static void StopSlideAnimation(TranslateTransform transform)
-        {
-            transform.BeginAnimation(TranslateTransform.XProperty, null);
-        }
-
-        /// <summary>
-        /// Wide enough for the menu sidebar and a content page side by side. Narrower
-        /// windows fall back to full-width pages that swap inside the panel.
-        /// </summary>
-        private bool IsMenuBesideMode() => MenuLayerWidth() >= MenuBesideMinWindowWidth;
-
-        /// <summary>Highlights the menu entry whose page is currently expanded.</summary>
-        private void UpdateMenuTabStates()
-        {
-            ToggleButtonState.SetIsActive(SettingsMenuItem, _currentMenuPage == "settings");
-            ToggleButtonState.SetIsActive(AboutMenuItem, _currentMenuPage == "about");
-        }
-
-        private static void AnimateWidth(
-            FrameworkElement element,
-            double from,
-            double to,
-            int milliseconds,
-            CubicEase ease,
-            Action? completed = null)
-        {
-            element.BeginAnimation(FrameworkElement.WidthProperty, null);
-            element.Width = from;
-
-            var animation = new DoubleAnimation(from, to, TimeSpan.FromMilliseconds(milliseconds))
-            {
-                EasingFunction = ease
-            };
-            if (completed is not null)
-            {
-                animation.Completed += (_, _) => completed();
-            }
-
-            element.BeginAnimation(FrameworkElement.WidthProperty, animation);
-        }
-
-        private static void StopWidthAnimation(FrameworkElement element, double width)
-        {
-            element.BeginAnimation(FrameworkElement.WidthProperty, null);
-            element.Width = width;
-        }
-
-        private double CurrentMenuPanelWidth(double fallback)
-        {
-            var width = MenuExpandFrame.Width;
-            if (double.IsNaN(width) || width <= 0) width = MenuExpandFrame.ActualWidth;
-            if (double.IsNaN(width) || width <= 0) width = fallback;
-            return width;
-        }
-
-        /// <summary>
-        /// Beside layout: the root menu stays pinned to the panel's right edge and the
-        /// expanded pages sit to its left. The pages stretch into the space revealed as
-        /// the panel width grows from the sidebar width, so they expand out from the
-        /// menu boundary leftwards rather than sliding in from the left edge.
-        /// </summary>
-        private void ApplyBesideMenuLayout()
-        {
-            MenuRootPage.HorizontalAlignment = HorizontalAlignment.Right;
-            MenuRootPage.Width = MenuDrawerMaxWidth - 32;
-            MenuRootPage.Margin = new Thickness(0, 16, 16, 16);
-            var rootTransform = EnsureMenuPageTransform(MenuRootPage);
-            StopSlideAnimation(rootTransform);
-            rootTransform.X = 0;
-
-            foreach (var sub in new[] { AiSettingsExpandPanel, AboutExpandPanel })
-            {
-                sub.HorizontalAlignment = HorizontalAlignment.Stretch;
-                sub.Width = double.NaN;
-                sub.Margin = new Thickness(16, 16, MenuDrawerMaxWidth + 16, 16);
-                var transform = EnsureMenuPageTransform(sub);
-                StopSlideAnimation(transform);
-                transform.X = 0;
-            }
-        }
-
-        /// <summary>
-        /// Swaps the menu between its root entry list and the Settings/About pages.
-        /// In beside mode the panel keeps the 322 menu on the right and the chosen
-        /// page expands leftwards out of the menu boundary (the panel width grows from
-        /// 322 to the full available width, with the page pinned to the menu edge);
-        /// the root menu stays visible the whole time and ✕ closes the page back into
-        /// the menu. In the narrow layout the panel is the full content width and pages
-        /// swap inside it.
-        /// </summary>
-        private void ShowMenuPage(string page, bool animate = true)
-        {
-            if (!_menuOpen) return;
-
-            var incoming = FindMenuPage(page);
-            if (incoming is null) return;
-
-            var outgoing = FindMenuPage(_currentMenuPage);
-            var subs = new[] { AiSettingsExpandPanel, AboutExpandPanel };
-            var pages = new[] { MenuRootPage, AiSettingsExpandPanel, AboutExpandPanel };
-
-            var beside = IsMenuBesideMode();
-            var clientWidth = Math.Max(MenuLayerWidth(), MenuDrawerMaxWidth);
-            var version = ++_menuPageVersion;
-            var targetWidth = beside
-                ? MenuDrawerMaxWidth + (page == "root" ? 0 : Math.Max(clientWidth - MenuDrawerMaxWidth, 0))
-                : clientWidth;
-
-            if (beside)
-            {
-                ApplyBesideMenuLayout();
-                MenuRootPage.Visibility = Visibility.Visible;
-
-                var animateNow = animate
-                    && MenuExpandFrame.IsVisible
-                    && outgoing is not null
-                    && !ReferenceEquals(outgoing, incoming);
-
-                if (!animateNow)
-                {
-                    StopWidthAnimation(MenuExpandFrame, targetWidth);
-                    foreach (var sub in subs)
-                    {
-                        sub.Visibility = ReferenceEquals(sub, incoming)
-                            ? Visibility.Visible
-                            : Visibility.Collapsed;
-                    }
-
-                    _currentMenuPage = page;
-                    UpdateMenuTabStates();
-                    return;
-                }
-
-                if (page == "root")
-                {
-                    if (ReferenceEquals(outgoing, MenuRootPage))
-                    {
-                        StopWidthAnimation(MenuExpandFrame, MenuDrawerMaxWidth);
-                        _currentMenuPage = page;
-                        UpdateMenuTabStates();
-                        return;
-                    }
-
-                    // Collapse the expanded page back into the menu boundary.
-                    foreach (var sub in subs)
-                    {
-                        sub.Visibility = ReferenceEquals(sub, outgoing)
-                            ? Visibility.Visible
-                            : Visibility.Collapsed;
-                    }
-
-                    var collapseFrom = CurrentMenuPanelWidth(targetWidth);
-                    var easeIn = new CubicEase { EasingMode = EasingMode.EaseIn };
-                    AnimateWidth(MenuExpandFrame, collapseFrom, MenuDrawerMaxWidth, 180, easeIn, () =>
-                    {
-                        if (version != _menuPageVersion || _currentMenuPage != page) return;
-                        StopWidthAnimation(MenuExpandFrame, MenuDrawerMaxWidth);
-                        foreach (var sub in subs) sub.Visibility = Visibility.Collapsed;
-                    });
-
-                    _currentMenuPage = page;
-                    UpdateMenuTabStates();
-                    return;
-                }
-
-                var easeOut = new CubicEase { EasingMode = EasingMode.EaseOut };
-
-                if (ReferenceEquals(outgoing, MenuRootPage))
-                {
-                    // Grow the selected page out of the menu's left edge, leftwards.
-                    foreach (var sub in subs)
-                    {
-                        sub.Visibility = ReferenceEquals(sub, incoming)
-                            ? Visibility.Visible
-                            : Visibility.Collapsed;
-                    }
-
-                    var expandFrom = Math.Max(CurrentMenuPanelWidth(MenuDrawerMaxWidth), MenuDrawerMaxWidth);
-                    AnimateWidth(MenuExpandFrame, expandFrom, targetWidth, 220, easeOut, () =>
-                    {
-                        if (version != _menuPageVersion || _currentMenuPage != page) return;
-                        StopWidthAnimation(MenuExpandFrame, targetWidth);
-                    });
-
-                    _currentMenuPage = page;
-                    UpdateMenuTabStates();
-                    return;
-                }
-
-                // Switching directly between Settings and About: fold the outgoing
-                // page back to the menu, then expand the incoming page leftwards.
-                foreach (var sub in subs)
-                {
-                    sub.Visibility = ReferenceEquals(sub, outgoing)
-                        ? Visibility.Visible
-                        : Visibility.Collapsed;
-                }
-
-                var switchFrom = CurrentMenuPanelWidth(targetWidth);
-                var foldEase = new CubicEase { EasingMode = EasingMode.EaseIn };
-                AnimateWidth(MenuExpandFrame, switchFrom, MenuDrawerMaxWidth, 130, foldEase, () =>
-                {
-                    if (version != _menuPageVersion || _currentMenuPage != page) return;
-                    StopWidthAnimation(MenuExpandFrame, MenuDrawerMaxWidth);
-                    foreach (var sub in subs)
-                    {
-                        sub.Visibility = ReferenceEquals(sub, incoming)
-                            ? Visibility.Visible
-                            : Visibility.Collapsed;
-                    }
-
-                    var unfoldEase = new CubicEase { EasingMode = EasingMode.EaseOut };
-                    AnimateWidth(MenuExpandFrame, MenuDrawerMaxWidth, targetWidth, 190, unfoldEase, () =>
-                    {
-                        if (version != _menuPageVersion || _currentMenuPage != page) return;
-                        StopWidthAnimation(MenuExpandFrame, targetWidth);
-                    });
-                });
-
-                _currentMenuPage = page;
-                UpdateMenuTabStates();
-                return;
-            }
-
-            // Narrow layout: the full-width pages swap inside the panel.
-            StopWidthAnimation(MenuExpandFrame, clientWidth);
-            var incomingTransform = EnsureMenuPageTransform(incoming);
-            var outgoingTransform = outgoing is null ? null : EnsureMenuPageTransform(outgoing);
-
-            foreach (var candidate in pages)
-            {
-                candidate.HorizontalAlignment = HorizontalAlignment.Stretch;
-                candidate.Width = double.NaN;
-                candidate.Margin = new Thickness(16);
-                var transform = EnsureMenuPageTransform(candidate);
-                StopSlideAnimation(transform);
-                transform.X = 0;
-                if (!ReferenceEquals(candidate, incoming) && !ReferenceEquals(candidate, outgoing))
-                {
-                    candidate.Visibility = Visibility.Collapsed;
-                }
-            }
-
-            if (!animate || outgoing is null || ReferenceEquals(outgoing, incoming) || !MenuExpandFrame.IsVisible)
-            {
-                foreach (var candidate in pages)
-                {
-                    candidate.Visibility = ReferenceEquals(candidate, incoming)
-                        ? Visibility.Visible
-                        : Visibility.Collapsed;
-                }
-
-                _currentMenuPage = page;
-                UpdateMenuTabStates();
-                return;
-            }
-
-            var width = clientWidth;
-            var movingForward = _currentMenuPage == "root" && page != "root";
-            var outgoingTarget = movingForward ? -width : width;
-            var incomingStart = movingForward ? width : -width;
-
-            outgoing.Visibility = Visibility.Visible;
-            incoming.Visibility = Visibility.Visible;
-            outgoingTransform!.X = 0;
-            incomingTransform.X = incomingStart;
-
-            var easeOut2 = new CubicEase { EasingMode = EasingMode.EaseOut };
-            AnimateSlideX(outgoingTransform, 0, outgoingTarget, 200, easeOut2, () =>
-            {
-                if (version != _menuPageVersion || _currentMenuPage != page) return;
-                StopSlideAnimation(outgoingTransform);
-                outgoing.Visibility = Visibility.Collapsed;
-                outgoingTransform.X = 0;
-            });
-            AnimateSlideX(incomingTransform, incomingStart, 0, 220, easeOut2, null);
-
-            _currentMenuPage = page;
+            CancelPendingPanelShow();
+            HideSettingsPanel(animate: false);
+            HideAboutPanel(animate: false);
+            HideMenuPanel(animate: true);
             UpdateMenuTabStates();
         }
+
+        private void CancelPendingPanelShow()
+        {
+            _pendingMenuPage = null;
+        }
+
+        private void ShowPendingPanel()
+        {
+            var page = _pendingMenuPage ?? MenuPage.None;
+            _pendingMenuPage = null;
+            switch (page)
+            {
+                case MenuPage.Settings: ShowSettingsPanel(); break;
+                case MenuPage.About: ShowAboutPanel(); break;
+            }
+        }
+
+        /// <summary>Highlights the menu tab whose page is currently open.</summary>
+        private void UpdateMenuTabStates()
+        {
+            ApplyMenuTabState(SettingsTab, _activeMenuPage == MenuPage.Settings, "TabSettingsBrush", "TabSettingsBorderBrush");
+            ApplyMenuTabState(AboutTab, _activeMenuPage == MenuPage.About, "TabAboutBrush", "TabAboutBorderBrush");
+        }
+
+        private void ApplyMenuTabState(Button tab, bool active, string activeBackgroundKey, string activeBorderKey)
+        {
+            tab.Background = (Brush)FindResource(active ? activeBackgroundKey : "TabInactiveBrush");
+            tab.BorderBrush = active ? (Brush)FindResource(activeBorderKey) : Brushes.Transparent;
+            tab.Foreground = (Brush)FindResource(active ? "TextBrush" : "LabelBrush");
+        }
+
+        private void ShowSettingsPanel()
+        {
+            // Switching tabs: contract the currently open tab first, then expand this
+            // one once it has finished (ShowPendingPanel).
+            if (_activeMenuPage == MenuPage.About)
+            {
+                _pendingMenuPage = MenuPage.Settings;
+                HideAboutPanel(animate: true, onHidden: ShowPendingPanel);
+                return;
+            }
+            CancelPendingPanelShow();
+
+            HideAboutPanel(animate: false);
+
+            _activeMenuPage = MenuPage.Settings;
+            UpdatePanelWidths();
+
+            // Opens anchored to the menu's left edge and expands leftwards.
+            ShowMenuPanelIfHidden();
+            SettingsPanel.Visibility = Visibility.Visible;
+            var showAnimation = new DoubleAnimation(0, _sidePanelWidth, TimeSpan.FromMilliseconds(180))
+            {
+                EasingFunction = new QuadraticEase { EasingMode = EasingMode.EaseOut }
+            };
+            // Detach on completion: a held animation value would mask later Width
+            // assignments, so the panel would stay frozen at its open-time width.
+            showAnimation.Completed += (_, _) =>
+            {
+                SettingsPanel.BeginAnimation(WidthProperty, null);
+                SettingsPanel.Width = _sidePanelWidth;
+            };
+            SettingsPanel.BeginAnimation(WidthProperty, showAnimation);
+            UpdateMenuButtonState();
+            UpdateMenuTabStates();
+        }
+
+        private void HideSettingsPanel(bool animate = true, Action? onHidden = null)
+        {
+            if (_activeMenuPage == MenuPage.Settings)
+            {
+                _activeMenuPage = MenuPage.None;
+                UpdateMenuTabStates();
+            }
+
+            if (SettingsPanel.Visibility != Visibility.Visible)
+            {
+                onHidden?.Invoke();
+                return;
+            }
+
+            if (!animate)
+            {
+                SettingsPanel.BeginAnimation(WidthProperty, null);
+                SettingsPanel.Width = _sidePanelWidth;
+                SettingsPanel.Visibility = Visibility.Collapsed;
+                return;
+            }
+
+            var animation = new DoubleAnimation(SettingsPanel.ActualWidth, 0, TimeSpan.FromMilliseconds(150))
+            {
+                EasingFunction = new QuadraticEase { EasingMode = EasingMode.EaseIn }
+            };
+            animation.Completed += (_, _) =>
+            {
+                SettingsPanel.Visibility = Visibility.Collapsed;
+                SettingsPanel.BeginAnimation(WidthProperty, null);
+                SettingsPanel.Width = _sidePanelWidth;
+                onHidden?.Invoke();
+            };
+            SettingsPanel.BeginAnimation(WidthProperty, animation);
+        }
+
+        private void ShowAboutPanel()
+        {
+            if (_activeMenuPage == MenuPage.Settings)
+            {
+                _pendingMenuPage = MenuPage.About;
+                HideSettingsPanel(animate: true, onHidden: ShowPendingPanel);
+                return;
+            }
+            CancelPendingPanelShow();
+
+            HideSettingsPanel(animate: false);
+
+            _activeMenuPage = MenuPage.About;
+            UpdatePanelWidths();
+
+            // Opens anchored to the menu's left edge and expands leftwards.
+            ShowMenuPanelIfHidden();
+            AboutPanel.Visibility = Visibility.Visible;
+            var showAnimation = new DoubleAnimation(0, _sidePanelWidth, TimeSpan.FromMilliseconds(180))
+            {
+                EasingFunction = new QuadraticEase { EasingMode = EasingMode.EaseOut }
+            };
+            showAnimation.Completed += (_, _) =>
+            {
+                AboutPanel.BeginAnimation(WidthProperty, null);
+                AboutPanel.Width = _sidePanelWidth;
+            };
+            AboutPanel.BeginAnimation(WidthProperty, showAnimation);
+            UpdateMenuButtonState();
+            UpdateMenuTabStates();
+        }
+
+        private void HideAboutPanel(bool animate = true, Action? onHidden = null)
+        {
+            if (_activeMenuPage == MenuPage.About)
+            {
+                _activeMenuPage = MenuPage.None;
+                UpdateMenuTabStates();
+            }
+
+            if (AboutPanel.Visibility != Visibility.Visible)
+            {
+                onHidden?.Invoke();
+                return;
+            }
+
+            if (!animate)
+            {
+                AboutPanel.BeginAnimation(WidthProperty, null);
+                AboutPanel.Width = _sidePanelWidth;
+                AboutPanel.Visibility = Visibility.Collapsed;
+                return;
+            }
+
+            var animation = new DoubleAnimation(AboutPanel.ActualWidth, 0, TimeSpan.FromMilliseconds(150))
+            {
+                EasingFunction = new QuadraticEase { EasingMode = EasingMode.EaseIn }
+            };
+            animation.Completed += (_, _) =>
+            {
+                AboutPanel.Visibility = Visibility.Collapsed;
+                AboutPanel.BeginAnimation(WidthProperty, null);
+                AboutPanel.Width = _sidePanelWidth;
+                onHidden?.Invoke();
+            };
+            AboutPanel.BeginAnimation(WidthProperty, animation);
+        }
+
 
         // ===== Merged Newsfeed drawer (ported from the standalone Newsfeed app) =====
 
@@ -1537,6 +1467,61 @@ namespace ChartAnalysis
             UpdateNewsfeedComingUp();
         }
 
+        private bool _loadingThemeSelection;
+
+        private void InitializeThemeSettings()
+        {
+            if (ThemeCombo.Items.Count == 0)
+            {
+                foreach (var themeName in ThemeCatalog.ThemeNames) ThemeCombo.Items.Add(themeName);
+            }
+
+            var currentTheme = ProviderSettingsFile.LoadTheme();
+            ThemeManager.Apply(currentTheme);
+
+            _loadingThemeSelection = true;
+            try
+            {
+                ThemeCombo.SelectedItem = currentTheme;
+                if (ThemeCombo.SelectedIndex < 0) ThemeCombo.SelectedIndex = 0;
+            }
+            finally
+            {
+                _loadingThemeSelection = false;
+            }
+        }
+
+        private void ThemeCombo_SelectionChanged(object sender, SelectionChangedEventArgs e)
+        {
+            if (_loadingThemeSelection) return;
+            if (ThemeCombo.SelectedItem is not string selected) return;
+
+            var themeName = ThemeCatalog.Normalize(selected);
+            try
+            {
+                ProviderSettingsFile.SaveTheme(themeName);
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                if (!_newsfeedOpen) SetStatus($"Couldn't save theme: {ex.Message}");
+            }
+
+            ThemeManager.Apply(themeName);
+        }
+
+        /// <summary>Re-applies code-set theme colours after a theme switch.</summary>
+        private void ThemeManager_ThemeChanged()
+        {
+            if (!Dispatcher.CheckAccess())
+            {
+                Dispatcher.BeginInvoke(new Action(ThemeManager_ThemeChanged));
+                return;
+            }
+
+            UpdateMenuButtonState();
+            UpdateMenuTabStates();
+        }
+
         private void NewsfeedButton_Click(object sender, RoutedEventArgs e)
         {
             SetNewsfeedOpen(!_newsfeedOpen);
@@ -1575,7 +1560,7 @@ namespace ChartAnalysis
                 // outlive a closed newsfeed (see the close branch below), so this
                 // is a defensive reset that guarantees a clean columns view on
                 // entry.
-                if (_menuOpen) SetMainMenuOpen(false);
+                CloseMenuAndSettings();
                 HideStockChart(animate: false);
 
                 NewsfeedLayer.Visibility = Visibility.Visible;
@@ -2853,7 +2838,7 @@ namespace ChartAnalysis
             StockChartTitleText.Text = $"{stock.Name} · {stock.Code}";
             StockChartSubtitleText.Text = "Historical daily OHLC · last 180 trading sessions";
             StockChartStatsText.Text = string.Empty;
-            StockChartStatusText.Foreground = CountdownIdleBrush;
+            SetTextBrush(StockChartStatusText, "MutedBrush");
 
             if (string.IsNullOrWhiteSpace(stock.QuoteSymbol))
             {
@@ -2888,14 +2873,14 @@ namespace ChartAnalysis
                 if (prices.Count == 0)
                 {
                     StockChart.SetPrices(Array.Empty<DailyPrice>(), "No daily history returned.");
-                    StockChartStatusText.Foreground = ErrorBrush;
+                    SetTextBrush(StockChartStatusText, "DangerBrush");
                     StockChartStatusText.Text = "No daily history returned for this stock.";
                     return;
                 }
 
                 StockChart.SetPrices(prices);
                 StockChartStatsText.Text = BuildStockStats(prices);
-                StockChartStatusText.Foreground = CountdownIdleBrush;
+                SetTextBrush(StockChartStatusText, "MutedBrush");
                 StockChartStatusText.Text =
                     $"Updated {FormatLocalTime(DateTime.Now)} · {prices.Count} sessions";
             }
@@ -2907,7 +2892,7 @@ namespace ChartAnalysis
                     && ReferenceEquals(_stockHistoryCts, cts) && _stockHistoryCode == stock.Code)
                 {
                     StockChart.SetPrices(Array.Empty<DailyPrice>(), "Daily history request timed out.");
-                    StockChartStatusText.Foreground = ErrorBrush;
+                    SetTextBrush(StockChartStatusText, "DangerBrush");
                     StockChartStatusText.Text = "Daily history request timed out. Click the code to retry.";
                 }
             }
@@ -2917,7 +2902,7 @@ namespace ChartAnalysis
                     && ReferenceEquals(_stockHistoryCts, cts) && _stockHistoryCode == stock.Code)
                 {
                     StockChart.SetPrices(Array.Empty<DailyPrice>(), "Daily history unavailable.");
-                    StockChartStatusText.Foreground = ErrorBrush;
+                    SetTextBrush(StockChartStatusText, "DangerBrush");
                     StockChartStatusText.Text = "Daily history unavailable: " + ex.Message;
                 }
             }
@@ -3040,7 +3025,7 @@ namespace ChartAnalysis
             StockChartTitleText.Text = "Daily chart";
             StockChartSubtitleText.Text = "Click a stock code to load its history.";
             StockChartStatsText.Text = string.Empty;
-            StockChartStatusText.Foreground = CountdownIdleBrush;
+            SetTextBrush(StockChartStatusText, "MutedBrush");
             StockChartStatusText.Text = "Click a stock code to load its daily history.";
         }
 
@@ -3095,7 +3080,7 @@ namespace ChartAnalysis
                     marketContext: string.Empty);
 
                 ClearChangeDistribution();
-                IndexDrawerQuoteStatusText.Foreground = CountdownIdleBrush;
+                SetTextBrush(IndexDrawerQuoteStatusText, "MutedBrush");
                 IndexDrawerQuoteStatusText.Text = statusText;
 
                 return;
@@ -3105,7 +3090,7 @@ namespace ChartAnalysis
             var cts = new CancellationTokenSource(TimeSpan.FromSeconds(15));
             _quoteCts = cts;
 
-            IndexDrawerQuoteStatusText.Foreground = CountdownIdleBrush;
+            SetTextBrush(IndexDrawerQuoteStatusText, "MutedBrush");
             IndexDrawerQuoteStatusText.Text = "Loading latest changes…";
 
             try
@@ -3198,7 +3183,7 @@ namespace ChartAnalysis
 
             HeavyweightSync.Sync(_heavyweightItems, items);
             UpdateChangeDistribution(items);
-            IndexDrawerQuoteStatusText.Foreground = CountdownIdleBrush;
+            SetTextBrush(IndexDrawerQuoteStatusText, "MutedBrush");
             IndexDrawerQuoteStatusText.Text = statusText;
         }
 
@@ -3300,9 +3285,7 @@ namespace ChartAnalysis
                 ClearChangeDistribution();
             }
 
-            IndexDrawerQuoteStatusText.Foreground = snapshot.StatusIsError
-                ? ErrorBrush
-                : CountdownIdleBrush;
+            SetTextBrush(IndexDrawerQuoteStatusText, snapshot.StatusIsError ? "DangerBrush" : "MutedBrush");
             IndexDrawerQuoteStatusText.Text = snapshot.StatusText;
         }
 
@@ -3321,9 +3304,7 @@ namespace ChartAnalysis
                     snapshot.MarketContext);
             }
 
-            IndexDrawerQuoteStatusText.Foreground = statusIsError
-                ? ErrorBrush
-                : CountdownIdleBrush;
+            SetTextBrush(IndexDrawerQuoteStatusText, statusIsError ? "DangerBrush" : "MutedBrush");
             IndexDrawerQuoteStatusText.Text = statusText;
         }
 
@@ -3919,7 +3900,7 @@ namespace ChartAnalysis
         private void ShowProviderFileStatus(string message, bool isError)
         {
             ProviderFileStatusText.Text = message;
-            ProviderFileStatusText.Foreground = isError ? ErrorBrush : CountdownIdleBrush;
+            SetTextBrush(ProviderFileStatusText, isError ? "DangerBrush" : "MutedBrush");
         }
 
         /// <summary>
@@ -4207,7 +4188,7 @@ namespace ChartAnalysis
 
             var seconds = Math.Ceiling((_analysisDeadline.Value - DateTime.Now).TotalSeconds);
             AnalysisTimeoutText.Visibility = Visibility.Visible;
-            AnalysisTimeoutText.Foreground = CountdownActiveBrush;
+            SetTextBrush(AnalysisTimeoutText, "TextBrush");
             AnalysisTimeoutText.Text = seconds <= 0
                 ? "AI timeout - stopping…"
                 : $"AI timeout in {seconds:0}s";
@@ -4702,7 +4683,7 @@ namespace ChartAnalysis
                 hasQuotes: false,
                 marketContext: string.Empty);
 
-            IndexDrawerQuoteStatusText.Foreground = CountdownIdleBrush;
+            SetTextBrush(IndexDrawerQuoteStatusText, "MutedBrush");
             IndexDrawerQuoteStatusText.Text = statusText;
 
             if (index.HasQuoteData && loadQuotes)
@@ -5066,11 +5047,11 @@ namespace ChartAnalysis
             if (!_autoTimer.IsEnabled)
             {
                 NextRunText.Text = "Next run: -";
-                NextRunText.Foreground = CountdownIdleBrush;
+                SetTextBrush(NextRunText, "MutedBrush");
                 return;
             }
 
-            NextRunText.Foreground = CountdownActiveBrush;
+            SetTextBrush(NextRunText, "TextBrush");
 
             // Outside market hours the next capture waits for the next open, so show that
             // countdown instead of the interval that is currently armed.
@@ -5118,10 +5099,13 @@ namespace ChartAnalysis
                 : $"{remaining.Seconds}s";
         }
 
+        private static void SetTextBrush(TextBlock target, string resourceKey) =>
+            target.SetResourceReference(TextBlock.ForegroundProperty, resourceKey);
+
         private void SetStatus(string message, bool isError = false)
         {
             StatusText.Text = message;
-            StatusText.Foreground = isError ? ErrorBrush : CountdownIdleBrush;
+            SetTextBrush(StatusText, isError ? "DangerBrush" : "MutedBrush");
         }
 
         private void UpdatePreview(byte[] png)
@@ -5241,7 +5225,7 @@ namespace ChartAnalysis
             RenderSignals(new[] { "Scanning…" }, null);
             ConfidenceText.Text = "confidence n/a";
             TrendText.Text = "Analyzing…";
-            TrendText.Foreground = BrushFromHex("#93A1B3");
+            SetTextBrush(TrendText, "MutedBrush");
             RenderBullBearSplit(null);
             ReversalText.Text = "Working…";
             SwingTimeframeText.Text = "Reversal TF: -";
@@ -5257,7 +5241,7 @@ namespace ChartAnalysis
             RenderEvidenceAndIndicators(null, "Analyzing…");
             RenderNewsContext(null, "…");
 
-            ReversalBadge.Background = BrushFromHex("#333333");
+            ReversalBadge.SetResourceReference(Border.BackgroundProperty, "NeutralPillBrush");
         }
 
         private void ResetVerdict()
@@ -5265,7 +5249,7 @@ namespace ChartAnalysis
             RenderSignals(Array.Empty<string>(), null);
             ConfidenceText.Text = "confidence n/a";
             TrendText.Text = "No analysis yet";
-            TrendText.Foreground = BrushFromHex("#F3F6FB");
+            SetTextBrush(TrendText, "TextBrush");
             RenderBullBearSplit(null);
             ReversalText.Text = "-";
             SwingTimeframeText.Text = "Reversal TF: -";
@@ -5285,7 +5269,7 @@ namespace ChartAnalysis
             RenderNewsContext(null);
             ResetChartZoom();
 
-            ReversalBadge.Background = BrushFromHex("#333333");
+            ReversalBadge.SetResourceReference(Border.BackgroundProperty, "NeutralPillBrush");
         }
 
         private void DisplayResult(AnalysisResult result)
@@ -5297,12 +5281,12 @@ namespace ChartAnalysis
                 : $"confidence {result.TrendConfidence.Trim()}";
 
             TrendText.Text = result.TrendNormalized;
-            TrendText.Foreground = BrushFromHex(result.TrendNormalized switch
+            SetTextBrush(TrendText, result.TrendNormalized switch
             {
-                "Bullish" => "#35C78A",
-                "Bearish" => "#F26D7D",
-                "Sideways" => "#93A1B3",
-                _ => "#F3F6FB"
+                "Bullish" => "SuccessBrush",
+                "Bearish" => "DangerBrush",
+                "Sideways" => "MutedBrush",
+                _ => "TextBrush"
             });
             RenderBullBearSplit(result);
 
@@ -5329,12 +5313,11 @@ namespace ChartAnalysis
                 ReversalText.Text += $" ({result.ReversalProbability})";
             }
 
-            ReversalBadge.Background = BrushFromHex(result.ReversalNormalized switch
+            ReversalBadge.SetResourceReference(Border.BackgroundProperty, result.ReversalNormalized switch
             {
-                "Bullish reversal" => "#166534",
-                "Bearish reversal" => "#991B1B",
-                "Reversal warning" => "#444444",
-                _ => "#333333"
+                "Bullish reversal" => "SuccessPillBrush",
+                "Bearish reversal" => "ErrorPillBrush",
+                _ => "NeutralPillBrush"
             });
 
             SummaryText.Text = string.IsNullOrWhiteSpace(result.Rationale)
@@ -5373,8 +5356,8 @@ namespace ChartAnalysis
                 BearPercentText.Text = "Bear -";
                 BullBarColumn.Width = new GridLength(1, GridUnitType.Star);
                 BearBarColumn.Width = new GridLength(1, GridUnitType.Star);
-                BullBarSegment.Background = BrushFromHex("#4E6076");
-                BearBarSegment.Background = BrushFromHex("#4E6076");
+                BullBarSegment.SetResourceReference(Border.BackgroundProperty, "LabelBrush");
+                BearBarSegment.SetResourceReference(Border.BackgroundProperty, "LabelBrush");
                 return;
             }
 
@@ -5383,8 +5366,8 @@ namespace ChartAnalysis
             BearPercentText.Text = $"Bear {bear.ToString("0.#", CultureInfo.InvariantCulture)}%";
             BullBarColumn.Width = new GridLength((double)Math.Max(bull, 0m), GridUnitType.Star);
             BearBarColumn.Width = new GridLength((double)Math.Max(bear, 0m), GridUnitType.Star);
-            BullBarSegment.Background = BrushFromHex("#35C78A");
-            BearBarSegment.Background = BrushFromHex("#F26D7D");
+            BullBarSegment.SetResourceReference(Border.BackgroundProperty, "SuccessBrush");
+            BearBarSegment.SetResourceReference(Border.BackgroundProperty, "DangerBrush");
         }
 
         /// <summary>
@@ -5692,22 +5675,24 @@ namespace ChartAnalysis
 
             foreach (var item in items)
             {
-                var color = item.Contains("bear", StringComparison.OrdinalIgnoreCase) ? "#F87171"
-                          : item.Contains("bull", StringComparison.OrdinalIgnoreCase) ? "#4ADE80"
-                          : "#D0D0D0";
+                var colorKey = item.Contains("bear", StringComparison.OrdinalIgnoreCase) ? "DangerBrush"
+                             : item.Contains("bull", StringComparison.OrdinalIgnoreCase) ? "SuccessBrush"
+                             : "TextBrush";
+
+                var label = new TextBlock
+                {
+                    Text = item,
+                    FontWeight = FontWeights.SemiBold,
+                    TextWrapping = TextWrapping.Wrap
+                };
+                label.SetResourceReference(TextBlock.ForegroundProperty, colorKey);
 
                 var badge = new Border
                 {
                     Style = (Style)FindResource("Badge"),
-                    Background = BrushFromHex("#1C1C1C"),
-                    Child = new TextBlock
-                    {
-                        Text = item,
-                        Foreground = BrushFromHex(color),
-                        FontWeight = FontWeights.SemiBold,
-                        TextWrapping = TextWrapping.Wrap
-                    }
+                    Child = label
                 };
+                badge.SetResourceReference(Border.BackgroundProperty, "BadgeBrush");
 
                 SignalBadgesPanel.Children.Add(badge);
             }

@@ -5,7 +5,7 @@
         Width="900" Height="600" MinWidth="560" MinHeight="360"
         WindowStartupLocation="CenterOwner"
         Icon="/ChartAnalysis;component/Assets/icon.png"
-        Background="{StaticResource BlackBrush}"
+        Background="{DynamicResource BgBrush}"
         PreviewKeyDown="PromptResponseWindow_PreviewKeyDown">
     <Window.Resources>
         <!-- Default TextBlock and Button looks come from App.xaml. -->
@@ -18,7 +18,7 @@
         <!-- Read-only, selectable text viewer used by both sections. -->
         <Style x:Key="ViewerTextBox" TargetType="TextBox">
             <Setter Property="Background" Value="Transparent" />
-            <Setter Property="Foreground" Value="{StaticResource LightTextBrush}" />
+            <Setter Property="Foreground" Value="{DynamicResource TextBrush}" />
             <Setter Property="BorderThickness" Value="0" />
             <Setter Property="IsReadOnly" Value="True" />
             <Setter Property="IsReadOnlyCaretVisible" Value="True" />
@@ -26,8 +26,8 @@
             <Setter Property="FontSize" Value="12" />
             <Setter Property="Padding" Value="10,8" />
             <Setter Property="Margin" Value="0" />
-            <Setter Property="CaretBrush" Value="{StaticResource LightTextBrush}" />
-            <Setter Property="SelectionBrush" Value="{StaticResource MidGreyBrush}" />
+            <Setter Property="CaretBrush" Value="{DynamicResource TextBrush}" />
+            <Setter Property="SelectionBrush" Value="{DynamicResource LabelBrush}" />
             <Setter Property="TextWrapping" Value="Wrap" />
             <Setter Property="VerticalScrollBarVisibility" Value="Auto" />
             <Setter Property="HorizontalScrollBarVisibility" Value="Disabled" />
@@ -59,12 +59,12 @@
                         ToolTip="Copy the chart screenshot used in this prompt."
                         AutomationProperties.Name="Copy the chart screenshot" />
                 <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                    <TextBlock Text="Input prompt" FontSize="13" FontWeight="SemiBold" Foreground="{StaticResource WhiteBrush}" />
-                    <TextBlock Text="(exactly what was sent to the AI)" FontSize="11" Foreground="{StaticResource MutedTextBrush}"
+                    <TextBlock Text="Input prompt" FontSize="13" FontWeight="SemiBold" Foreground="{DynamicResource TextBrush}" />
+                    <TextBlock Text="(exactly what was sent to the AI)" FontSize="11" Foreground="{DynamicResource MutedBrush}"
                                Margin="8,1,0,0" VerticalAlignment="Center" />
                 </StackPanel>
             </DockPanel>
-            <Border Grid.Row="1" Background="{StaticResource CardBackgroundBrush}" BorderBrush="{StaticResource CardBorderBrush}"
+            <Border Grid.Row="1" Background="{DynamicResource CardBrush}" BorderBrush="{DynamicResource BorderBrush}"
                     BorderThickness="1" CornerRadius="8">
                 <TextBox x:Name="PromptBox" Style="{StaticResource ViewerTextBox}" />
             </Border>
@@ -86,12 +86,12 @@
                         Click="CopyResponseButton_Click"
                         AutomationProperties.Name="Copy the raw API response" />
                 <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                    <TextBlock Text="API response" FontSize="13" FontWeight="SemiBold" Foreground="{StaticResource WhiteBrush}" />
-                    <TextBlock Text="(formatted for readability)" FontSize="11" Foreground="{StaticResource MutedTextBrush}"
+                    <TextBlock Text="API response" FontSize="13" FontWeight="SemiBold" Foreground="{DynamicResource TextBrush}" />
+                    <TextBlock Text="(formatted for readability)" FontSize="11" Foreground="{DynamicResource MutedBrush}"
                                Margin="8,1,0,0" VerticalAlignment="Center" />
                 </StackPanel>
             </DockPanel>
-            <Border Grid.Row="1" Background="{StaticResource CardBackgroundBrush}" BorderBrush="{StaticResource CardBorderBrush}"
+            <Border Grid.Row="1" Background="{DynamicResource CardBrush}" BorderBrush="{DynamicResource BorderBrush}"
                     BorderThickness="1" CornerRadius="8">
                 <TextBox x:Name="ResponseBox" Style="{StaticResource ViewerTextBox}" />
             </Border>

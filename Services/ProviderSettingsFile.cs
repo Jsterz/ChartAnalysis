@@ -86,7 +86,8 @@ public static class ProviderSettingsFile
         {
             ActiveProvider = activeProviderId,
             Providers = entries.ToList(),
-            Newsfeed = existing.Newsfeed
+            Newsfeed = existing.Newsfeed,
+            Theme = existing.Theme
         });
     }
 
@@ -104,7 +105,27 @@ public static class ProviderSettingsFile
         {
             ActiveProvider = existing.ActiveProvider,
             Providers = existing.Providers ?? new List<SavedProviderEntry>(),
-            Newsfeed = settings
+            Newsfeed = settings,
+            Theme = existing.Theme
+        });
+    }
+
+    /// <summary>Loads the selected colour theme, normalized and falling back to Default.</summary>
+    public static string LoadTheme() => ThemeCatalog.Normalize(ReadDocument().Theme);
+
+    /// <summary>
+    /// Writes the selected colour theme into ChartAnalysis.json while preserving any saved
+    /// providers, the active provider selection and the newsfeed settings.
+    /// </summary>
+    public static void SaveTheme(string? theme)
+    {
+        var existing = ReadDocument();
+        SaveDocument(new ProviderSettingsDocument
+        {
+            ActiveProvider = existing.ActiveProvider,
+            Providers = existing.Providers ?? new List<SavedProviderEntry>(),
+            Newsfeed = existing.Newsfeed,
+            Theme = ThemeCatalog.Normalize(theme)
         });
     }
 
@@ -267,7 +288,8 @@ public static class ProviderSettingsFile
             Version = CurrentVersion,
             ActiveProvider = document.ActiveProvider,
             Providers = Order(document.Providers ?? new List<SavedProviderEntry>()).ToList(),
-            Newsfeed = document.Newsfeed
+            Newsfeed = document.Newsfeed,
+            Theme = document.Theme
         };
 
         var path = WritablePath;
@@ -295,5 +317,6 @@ public static class ProviderSettingsFile
         public string? ActiveProvider { get; set; }
         public List<SavedProviderEntry>? Providers { get; set; } = new();
         public NewsfeedSettings? Newsfeed { get; set; }
+        public string? Theme { get; set; }
     }
 }
