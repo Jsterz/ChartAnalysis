@@ -80,14 +80,15 @@ public static class ProviderSettingsFile
     /// </summary>
     public static void Save(IEnumerable<SavedProviderEntry> entries, string? activeProviderId = null)
     {
-        // Preserve the newsfeed section stored in the same document.
+        // Preserve the newsfeed/theme/app sections stored in the same document.
         var existing = ReadDocument();
         SaveDocument(new ProviderSettingsDocument
         {
             ActiveProvider = activeProviderId,
             Providers = entries.ToList(),
             Newsfeed = existing.Newsfeed,
-            Theme = existing.Theme
+            Theme = existing.Theme,
+            App = existing.App
         });
     }
 
@@ -101,12 +102,19 @@ public static class ProviderSettingsFile
     public static void SaveNewsfeed(NewsfeedSettings settings)
     {
         var existing = ReadDocument();
+        if (existing.App is not null)
+        {
+            existing.App.MinimizeToTrayOnMinimize = settings.MinimizeToTray;
+            existing.App.MinimizeToTrayOnClose = settings.CloseToTray;
+            existing.App.RunAtStartup = settings.AutoStartOnWindowsStartup;
+        }
         SaveDocument(new ProviderSettingsDocument
         {
             ActiveProvider = existing.ActiveProvider,
             Providers = existing.Providers ?? new List<SavedProviderEntry>(),
             Newsfeed = settings,
-            Theme = existing.Theme
+            Theme = existing.Theme,
+            App = existing.App
         });
     }
 
@@ -120,12 +128,65 @@ public static class ProviderSettingsFile
     public static void SaveTheme(string? theme)
     {
         var existing = ReadDocument();
+        if (existing.App is not null)
+        {
+            existing.App.Theme = ThemeCatalog.Normalize(theme);
+        }
         SaveDocument(new ProviderSettingsDocument
         {
             ActiveProvider = existing.ActiveProvider,
             Providers = existing.Providers ?? new List<SavedProviderEntry>(),
             Newsfeed = existing.Newsfeed,
-            Theme = ThemeCatalog.Normalize(theme)
+            Theme = ThemeCatalog.Normalize(theme),
+            App = existing.App
+        });
+    }
+
+    /// <summary>
+    /// Loads the merged shell/app settings from ChartAnalysis.json. Files written before the
+    /// AppTemplate shell merge have no app section; their legacy newsfeed/theme values are
+    /// mapped so existing user preferences are preserved.
+    /// </summary>
+    public static AppSettings LoadAppSettings()
+    {
+        var document = ReadDocument();
+        if (document.App is not null)
+        {
+            document.App.Theme = ThemeCatalog.Normalize(document.App.Theme ?? document.Theme);
+            return document.App;
+        }
+
+        var settings = new AppSettings();
+        if (document.Newsfeed is not null)
+        {
+            settings.RunAtStartup = document.Newsfeed.AutoStartOnWindowsStartup;
+            settings.MinimizeToTrayOnMinimize = document.Newsfeed.MinimizeToTray;
+            settings.MinimizeToTrayOnClose = document.Newsfeed.CloseToTray;
+        }
+        settings.Theme = ThemeCatalog.Normalize(document.Theme);
+        return settings;
+    }
+
+    /// <summary>
+    /// Writes the merged shell/app settings into ChartAnalysis.json beside the executable,
+    /// keeping the legacy newsfeed behaviour flags and top-level theme in sync.
+    /// </summary>
+    public static void SaveAppSettings(AppSettings settings)
+    {
+        var existing = ReadDocument();
+        var newsfeed = existing.Newsfeed ?? new NewsfeedSettings();
+        newsfeed.MinimizeToTray = settings.MinimizeToTrayOnMinimize;
+        newsfeed.CloseToTray = settings.MinimizeToTrayOnClose;
+        newsfeed.AutoStartOnWindowsStartup = settings.RunAtStartup;
+
+        settings.Theme = ThemeCatalog.Normalize(settings.Theme);
+        SaveDocument(new ProviderSettingsDocument
+        {
+            ActiveProvider = existing.ActiveProvider,
+            Providers = existing.Providers ?? new List<SavedProviderEntry>(),
+            Newsfeed = newsfeed,
+            Theme = settings.Theme,
+            App = settings
         });
     }
 
@@ -289,7 +350,8 @@ public static class ProviderSettingsFile
             ActiveProvider = document.ActiveProvider,
             Providers = Order(document.Providers ?? new List<SavedProviderEntry>()).ToList(),
             Newsfeed = document.Newsfeed,
-            Theme = document.Theme
+            Theme = document.Theme,
+            App = document.App
         };
 
         var path = WritablePath;
@@ -318,5 +380,6 @@ public static class ProviderSettingsFile
         public List<SavedProviderEntry>? Providers { get; set; } = new();
         public NewsfeedSettings? Newsfeed { get; set; }
         public string? Theme { get; set; }
+        public AppSettings? App { get; set; }
     }
 }

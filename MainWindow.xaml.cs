@@ -61,11 +61,31 @@ namespace ChartAnalysis
         private const double ChartZoomStep = 0.25;
         private double _chartZoom = ChartZoomMin;
         private double _viewerZoom = ChartZoomMin;
+        private const double PanDragThreshold = 3;
+        private bool _chartPanning;
+        private bool _chartPanMoved;
+        private Point _chartPanStartPoint;
+        private double _chartPanStartX;
+        private double _chartPanStartY;
+        private double _chartPanX;
+        private double _chartPanY;
+        private bool _viewerPanning;
+        private bool _viewerPanMoved;
+        private Point _viewerPanStartPoint;
+        private double _viewerPanStartX;
+        private double _viewerPanStartY;
+        private double _viewerPanX;
+        private double _viewerPanY;
         private bool _viewerWindowFullscreen;
         private WindowState _viewerRestoreWindowState = WindowState.Maximized;
         private WindowStyle _viewerRestoreWindowStyle = WindowStyle.SingleBorderWindow;
 
+        private readonly SettingsService _settingsService;
         private AppSettings _settings;
+        private bool _forceClose;
+        private bool _trayHintShown;
+        private bool _loadingSettings;
+        private bool _loadingAiFields;
         private CancellationTokenSource? _analysisCts;
         private CancellationTokenSource? _stockHistoryCts;
         private string? _stockHistoryCode;
@@ -135,7 +155,6 @@ namespace ChartAnalysis
 
         // Debounces UpdateNewsfeedLayout during resize drags (see MainWindow_SizeChanged).
         private readonly DispatcherTimer _newsfeedLayoutTimer = new();
-        private NewsfeedTrayIconService? _newsfeedTrayIcon;
         private CalendarItem? _nextCalendarEvent;
         // Render cache for the coming-up labels: the 1 Hz tick would otherwise
         // rebuild the same strings every second; re-render only when the event
@@ -148,12 +167,8 @@ namespace ChartAnalysis
         // exists, so NextEventText does not sit blank on a fresh start.
         private bool _comingUpRendered;
         private bool _newsfeedRefreshing;
-        private bool _newsfeedExitRequested;
 
-        // Last non-minimized window state (the window starts Maximized per
-        // MainWindow.xaml), so restoring from minimized/tray returns to it
-        // instead of dropping to Normal.
-        private WindowState _windowStateBeforeMinimize = WindowState.Maximized;
+        private TrayIcon? CurrentTray => (System.Windows.Application.Current as App)?.Tray;
         private bool _newsfeedOpen;
         private bool _newsfeedImportantOnly;
         private bool _newsfeedPrewarmed;
@@ -187,14 +202,30 @@ namespace ChartAnalysis
         // ScrollViewer instance.
         private readonly Dictionary<ItemsControl, ScrollViewer> _listScrollViewerCache = new();
 
-        public MainWindow()
+        public MainWindow(SettingsService settingsService)
         {
             InitializeComponent();
+
+            // Any button outside the menu chrome (header actions, content/banner/viewer
+            // buttons) closes an open menu automatically.
+            AddHandler(
+                System.Windows.Controls.Primitives.ButtonBase.ClickEvent,
+                new RoutedEventHandler(WindowButton_ClickCloseMenu),
+                handledEventsToo: true);
+
+            _settingsService = settingsService;
+            _settings = settingsService.Settings;
+
+            // Fit inside the work area on smaller/portrait screens.
+            var workArea = SystemParameters.WorkArea;
+            if (Width > workArea.Width) Width = workArea.Width;
+            if (Height > workArea.Height) Height = workArea.Height;
 
             _trendCache = new ConstituentTrendCache(ConstituentTrendCache.CreateLoader(_quoteService));
 
             // The About page always shows the running build's metadata.
-            AboutVersionText.Text = AppInfo.DisplayVersion;
+            AboutVersionText.Text = AppInfo.VersionText;
+            MenuVersionText.Text = AppInfo.VersionText;
             AboutDeveloperNameText.Text = AppInfo.DeveloperName;
             AboutDeveloperRoleText.Text = AppInfo.DeveloperRole;
             AboutDeveloperLocationText.Text = AppInfo.DeveloperLocation;
@@ -202,9 +233,8 @@ namespace ChartAnalysis
             IndexComboBox.ItemsSource = IndexCatalog.All;
             IndexConstituentsList.ItemsSource = _heavyweightItems;
 
-            // Everything else is session-only. The only file is ChartAnalysis.json, which is read when it
-            // exists and is created only when the user presses Save in the AI settings section.
-            _settings = new AppSettings();
+            // Load the saved provider list from ChartAnalysis.json (the same shared document
+            // that holds newsfeed, theme and app shell settings).
             LoadProviderSettingsFile();
 
             // Re-select the provider that was in use when the app last closed.
@@ -231,6 +261,7 @@ namespace ChartAnalysis
             SizeChanged += MainWindow_SizeChanged;
             Loaded += MainWindow_Loaded;
             Closing += MainWindow_Closing;
+            StateChanged += MainWindow_StateChanged;
             Closed += (_, _) => ThemeManager.ThemeChanged -= ThemeManager_ThemeChanged;
             ThemeManager.ThemeChanged += ThemeManager_ThemeChanged;
 
@@ -241,6 +272,7 @@ namespace ChartAnalysis
             IsVisibleChanged += MainWindow_IsVisibleChanged;
 
             ApplySettingsToUi();
+            Topmost = _settings.AlwaysOnTop;
 
             // Window enumeration walks UI Automation for every browser window/tab, which
             // can block on a busy browser. It runs in the background (see the
@@ -416,13 +448,21 @@ namespace ChartAnalysis
 
         private void MainWindow_Closing(object? sender, System.ComponentModel.CancelEventArgs e)
         {
-            // Merged Newsfeed behaviour: closing hides to the tray instead of exiting
-            // (unless Exit was chosen from the tray menu). The window - and any running
-            // auto mode - stays alive behind the tray icon.
-            if (!_newsfeedExitRequested && _newsfeedSettings.CloseToTray)
+            // AppTemplate shell behaviour: cancel close when Minimize on close is enabled.
+            // With Minimize to tray also enabled, hide to the tray; otherwise minimize
+            // normally to the taskbar. ForceClose (tray Exit) bypasses this.
+            if (!_forceClose && _settings.MinimizeToTrayOnClose)
             {
                 e.Cancel = true;
-                HideToTray();
+                if (_settings.MinimizeToTrayOnMinimize)
+                {
+                    HideToTray();
+                    ShowTrayHintOnce();
+                }
+                else
+                {
+                    WindowState = WindowState.Minimized;
+                }
                 return;
             }
 
@@ -443,8 +483,6 @@ namespace ChartAnalysis
             // run left to count down to either.
             _countdownTimer.Stop();
             _analysisTimeoutTimer.Stop();
-            _newsfeedTrayIcon?.Dispose();
-            _newsfeedTrayIcon = null;
 
             _quoteCts?.Cancel();
             _quoteTimer.Stop();
@@ -481,29 +519,84 @@ namespace ChartAnalysis
             ClearResults(showStatus: false);
         }
 
-        // ===== Menu (right-docked panel with Settings / About tabs) =====
+        // ===== Menu (right-docked panel with Settings / AI / About tabs) =====
 
         private const double MenuSidebarWidth = 322;
-        private const double SideBySideMinWidth = MenuSidebarWidth + 380;
+        private const double MinSideBySideContentWidth = 492;
+        private const double SideBySideMinWidth = MenuSidebarWidth + MinSideBySideContentWidth;
 
-        private enum MenuPage { None, Settings, About }
+        private enum MenuPage { None, Settings, About, Ai }
 
         private MenuPage _activeMenuPage = MenuPage.None;
-        private MenuPage? _pendingMenuPage;
+        private MenuPage _pendingMenuPage = MenuPage.None;
         private int _menuAnimationVersion;
         private bool _menuAnimating;
         private bool _menuClosing;
-        private double _sidePanelWidth;
+        private double _sidePanelWidth = 560;
+        private bool _panelAnimating;
+        private bool _panelClosing;
+        private int _panelAnimationVersion;
 
-        // Client width of the content grid (its 16px margin insets the window).
-        private double ClientWidth => ActualWidth > 0 ? ActualWidth - 32 : 0;
+        /// <summary>Client-area width: panels are arranged inside the window frame.</summary>
+        private double ClientWidth => RootGrid.ActualWidth > 0 ? RootGrid.ActualWidth : ActualWidth;
 
-        // Header menu button toggles the docked menu panel.
-        private void MainMenuButton_Click(object sender, RoutedEventArgs e)
+        private bool IsSideBySideLayout => ClientWidth >= SideBySideMinWidth;
+
+        private double MenuPanelTargetWidth()
         {
-            // Ignore clicks while the slide animation is running so rapid repeated
-            // clicks cannot restart or conflict with the in-flight width animation.
-            if (_menuAnimating) return;
+            var width = IsSideBySideLayout ? MenuSidebarWidth : ClientWidth;
+            return width > 0 ? width : MenuSidebarWidth;
+        }
+
+        private void WindowButton_ClickCloseMenu(object sender, RoutedEventArgs e)
+        {
+            if (e.OriginalSource is not DependencyObject source) return;
+
+            var button = FindButtonBase(source);
+            if (button is not Button)
+            {
+                // Ignore ComboBox toggles / RepeatButtons; only real content/header buttons count.
+                return;
+            }
+
+            if (ReferenceEquals(button, MenuBtn)) return;
+            if (MenuPanel.IsAncestorOf(button)
+                || SettingsPanel.IsAncestorOf(button)
+                || AiPanel.IsAncestorOf(button)
+                || AboutPanel.IsAncestorOf(button))
+            {
+                return;
+            }
+
+            if (MenuPanel.Visibility != Visibility.Visible
+                && _activeMenuPage == MenuPage.None
+                && _pendingMenuPage == MenuPage.None)
+            {
+                return;
+            }
+
+            if (_menuAnimating && _menuClosing) return;
+            CloseMenuAndSettings();
+        }
+
+        private static System.Windows.Controls.Primitives.ButtonBase? FindButtonBase(DependencyObject? source)
+        {
+            while (source is not null)
+            {
+                if (source is System.Windows.Controls.Primitives.ButtonBase button) return button;
+                source = source is Visual || source is System.Windows.Media.Media3D.Visual3D
+                    ? VisualTreeHelper.GetParent(source)
+                    : LogicalTreeHelper.GetParent(source);
+            }
+
+            return null;
+        }
+
+        private void MenuBtn_Click(object sender, RoutedEventArgs e)
+        {
+            // Ignore clicks while a slide animation is in flight (including a page retracting
+            // before the menu closes) so the two-tier retraction cannot be interrupted.
+            if (_menuAnimating || (_panelAnimating && _panelClosing)) return;
 
             if (MenuPanel.Visibility == Visibility.Visible)
             {
@@ -511,104 +604,12 @@ namespace ChartAnalysis
                 return;
             }
 
-            // Opening the menu slides it leftwards from the right edge, and (when there
-            // is room for the split layout) expands its first item (Settings) to the
-            // left of the menu.
-            ShowMenuPanel(onShown: IsSideBySideLayout ? ShowSettingsPanel : null);
+            // Opening the menu only slides the sidebar in; a tab opens when the user picks it.
+            ShowMenuPanel();
             UpdateMenuButtonState();
             UpdateMenuTabStates();
         }
 
-        // Menu tab buttons switch the expanded page (or return to the menu root).
-        private void MenuSettings_Click(object sender, RoutedEventArgs e)
-        {
-            // Clicking the already-active tab collapses its page back to the menu.
-            if (_activeMenuPage == MenuPage.Settings)
-            {
-                HideSettingsPanel();
-                return;
-            }
-            ShowSettingsPanel();
-        }
-
-        private void MenuAbout_Click(object sender, RoutedEventArgs e)
-        {
-            if (_activeMenuPage == MenuPage.About)
-            {
-                HideAboutPanel();
-                return;
-            }
-            ShowAboutPanel();
-        }
-
-        // The expanded pages' close buttons contract the page back to the menu.
-        private void CloseSettingsPanel_Click(object sender, RoutedEventArgs e)
-        {
-            CancelPendingPanelShow();
-            HideSettingsPanel();
-        }
-        private void CloseAboutPanel_Click(object sender, RoutedEventArgs e)
-        {
-            CancelPendingPanelShow();
-            HideAboutPanel();
-        }
-
-        // No-engine banner buttons (parity with LocalAiServer). ChartAnalysis has no
-        // engine detection yet, so the banner itself stays collapsed; the handlers
-        // route like the reference.
-        private void OpenInstallGuide_Click(object sender, RoutedEventArgs e) => ShowAboutPanel();
-        private void RecheckEngines_Click(object sender, RoutedEventArgs e)
-        {
-            // No engine detection in ChartAnalysis yet; nothing to re-check.
-        }
-
-        private bool IsSideBySideLayout => ClientWidth >= SideBySideMinWidth;
-
-        private double MenuPanelTargetWidth() => IsSideBySideLayout ? MenuSidebarWidth : ClientWidth;
-
-        private void UpdateMenuButtonState()
-        {
-            var open = MenuPanel.Visibility == Visibility.Visible;
-            MainMenuButton.Background = (Brush)FindResource(open ? "AccentButtonBrush" : "CardHoverBrush");
-            MainMenuButton.Foreground = (Brush)FindResource(open ? "AccentButtonForegroundBrush" : "TextBrush");
-            MainMenuButton.FontWeight = open ? FontWeights.SemiBold : FontWeights.Normal;
-            MainMenuButton.RenderTransform = null;
-        }
-
-        private void UpdatePanelWidths()
-        {
-            var clientWidth = ClientWidth;
-            if (clientWidth <= 0) return;
-
-            var sideBySide = IsSideBySideLayout;
-            var menuWidth = sideBySide ? MenuSidebarWidth : clientWidth;
-            // While the menu's width is animating, let the animation own MenuPanel.Width
-            // and lay the content panels out against the logical target width instead
-            // of the intermediate animated value.
-            if (!_menuAnimating)
-            {
-                MenuPanel.Width = menuWidth;
-            }
-
-            if (sideBySide)
-            {
-                _sidePanelWidth = Math.Max(0, clientWidth - menuWidth);
-                var menuOffset = new Thickness(0, 0, menuWidth, 0);
-                SettingsPanel.Margin = menuOffset;
-                AboutPanel.Margin = menuOffset;
-            }
-            else
-            {
-                _sidePanelWidth = clientWidth;
-                SettingsPanel.Margin = new Thickness(0);
-                AboutPanel.Margin = new Thickness(0);
-            }
-
-            SettingsPanel.Width = _sidePanelWidth;
-            AboutPanel.Width = _sidePanelWidth;
-        }
-
-        /// <summary>Shows the menu panel with a leftward width slide (0 → sidebar/page width, EaseOut, 180 ms).</summary>
         private void ShowMenuPanel(bool animate = true, Action? onShown = null)
         {
             if (MenuPanel.Visibility == Visibility.Visible && !_menuClosing)
@@ -652,7 +653,6 @@ namespace ChartAnalysis
             MenuPanel.BeginAnimation(WidthProperty, showAnimation);
         }
 
-        /// <summary>Hides the menu panel with a rightward width slide (ActualWidth → 0, EaseIn, 150 ms), then collapses it.</summary>
         private void HideMenuPanel(bool animate = true)
         {
             if (MenuPanel.Visibility != Visibility.Visible) return;
@@ -669,7 +669,6 @@ namespace ChartAnalysis
                 return;
             }
 
-            // Already sliding out: let that animation finish instead of restarting it.
             if (_menuAnimating && _menuClosing) return;
 
             var currentWidth = MenuPanel.ActualWidth > 0 ? MenuPanel.ActualWidth : MenuPanel.Width;
@@ -694,13 +693,206 @@ namespace ChartAnalysis
             MenuPanel.BeginAnimation(WidthProperty, hideAnimation);
         }
 
+        private void ShowMenuPanelIfHidden()
+        {
+            if (MenuPanel.Visibility == Visibility.Visible && !_menuClosing) return;
+            ShowMenuPanel();
+        }
+
+        private void CloseMenuAndSettings()
+        {
+            CancelPendingPanelShow();
+
+            // Two-tier retraction: an open page panel contracts first, and only once it
+            // has fully retracted does the menu itself slide away.
+            Action closeMenu = () => HideMenuPanel(animate: true);
+            switch (_activeMenuPage)
+            {
+                case MenuPage.Settings: HideSettingsPanel(animate: true, onHidden: closeMenu); break;
+                case MenuPage.About: HideAboutPanel(animate: true, onHidden: closeMenu); break;
+                case MenuPage.Ai: HideAiPanel(animate: true, onHidden: closeMenu); break;
+                default: closeMenu(); break;
+            }
+
+            UpdateMenuTabStates();
+        }
+
+        private void UpdateMenuButtonState()
+        {
+            var open = MenuPanel.Visibility == Visibility.Visible;
+            MenuBtn.Background = (Brush)FindResource(open ? "AccentBrush" : "CardHoverBrush");
+            MenuBtn.Foreground = (Brush)FindResource(open ? "AccentForegroundBrush" : "TextBrush");
+            MenuBtn.FontWeight = open ? FontWeights.SemiBold : FontWeights.Normal;
+        }
+
+        private void UpdateMenuTabStates()
+        {
+            ApplyMenuTabState(SettingsTab, _activeMenuPage == MenuPage.Settings,
+                "TabSettingsBrush", "TabSettingsBorderBrush");
+            ApplyMenuTabState(AboutTab, _activeMenuPage == MenuPage.About,
+                "TabAboutBrush", "TabAboutBorderBrush");
+            ApplyMenuTabState(AiTab, _activeMenuPage == MenuPage.Ai,
+                "TabStatusBrush", "TabStatusBorderBrush");
+        }
+
+        private void ApplyMenuTabState(Button tab, bool active, string activeBackgroundKey, string activeBorderKey)
+        {
+            tab.Background = (Brush)FindResource(active ? activeBackgroundKey : "TabInactiveBrush");
+            tab.BorderBrush = active ? (Brush)FindResource(activeBorderKey) : Brushes.Transparent;
+            tab.Foreground = (Brush)FindResource(active ? "TextBrush" : "LabelBrush");
+        }
+
+        private void UpdatePanelWidths()
+        {
+            var clientWidth = ClientWidth;
+            if (clientWidth <= 0) return;
+
+            var sideBySide = IsSideBySideLayout;
+            var menuWidth = sideBySide ? MenuSidebarWidth : clientWidth;
+            if (!_menuAnimating)
+            {
+                MenuPanel.Width = menuWidth;
+            }
+
+            if (sideBySide)
+            {
+                _sidePanelWidth = Math.Max(0, clientWidth - menuWidth);
+                var menuOffset = new Thickness(0, 0, menuWidth, 0);
+                SettingsPanel.Margin = menuOffset;
+                AboutPanel.Margin = menuOffset;
+                AiPanel.Margin = menuOffset;
+            }
+            else
+            {
+                _sidePanelWidth = clientWidth;
+                SettingsPanel.Margin = new Thickness(0);
+                AboutPanel.Margin = new Thickness(0);
+                AiPanel.Margin = new Thickness(0);
+            }
+
+            SettingsPanel.Width = _sidePanelWidth;
+            AboutPanel.Width = _sidePanelWidth;
+            AiPanel.Width = _sidePanelWidth;
+        }
+
+        // Menu tab buttons switch the expanded page (or close it if it is already open).
+        private void MenuSettings_Click(object sender, RoutedEventArgs e)
+        {
+            if (IsMenuPageOpen(MenuPage.Settings))
+            {
+                CloseSettingsPanel_Click(sender, e);
+                return;
+            }
+            ShowMenuPage(MenuPage.Settings);
+        }
+
+        private void MenuAbout_Click(object sender, RoutedEventArgs e)
+        {
+            if (IsMenuPageOpen(MenuPage.About))
+            {
+                CloseAboutPanel_Click(sender, e);
+                return;
+            }
+            ShowMenuPage(MenuPage.About);
+        }
+
+        private void MenuAi_Click(object sender, RoutedEventArgs e)
+        {
+            if (IsMenuPageOpen(MenuPage.Ai))
+            {
+                CloseAiPanel_Click(sender, e);
+                return;
+            }
+            ShowMenuPage(MenuPage.Ai);
+        }
+
+        private void CloseSettingsPanel_Click(object sender, RoutedEventArgs e)
+        {
+            CancelPendingPanelShow();
+            HideSettingsPanel(animate: true, onHidden: ShowPendingPanel);
+        }
+
+        private void CloseAboutPanel_Click(object sender, RoutedEventArgs e)
+        {
+            CancelPendingPanelShow();
+            HideAboutPanel(animate: true, onHidden: ShowPendingPanel);
+        }
+
+        private void CloseAiPanel_Click(object sender, RoutedEventArgs e)
+        {
+            CancelPendingPanelShow();
+            HideAiPanel(animate: true, onHidden: ShowPendingPanel);
+        }
+
+        // No-engine banner buttons (parity with LocalAiServer). ChartAnalysis has no
+        // engine detection yet, so the banner itself stays collapsed; the handlers
+        // route like the reference.
+        private void OpenInstallGuide_Click(object sender, RoutedEventArgs e) => ShowMenuPage(MenuPage.About);
+        private void RecheckEngines_Click(object sender, RoutedEventArgs e)
+        {
+            // No engine detection in ChartAnalysis yet; nothing to re-check.
+        }
+
 
         private void PreviewImage_MouseLeftButtonDown(object sender, System.Windows.Input.MouseButtonEventArgs e)
         {
             if (sender is not Image image || image.Source is null) return;
 
-            OpenPreviewImageViewer(image);
+            if (_chartZoom <= ChartZoomMin + 0.0001)
+            {
+                OpenPreviewImageViewer(image);
+                e.Handled = true;
+                return;
+            }
+
+            _chartPanning = true;
+            _chartPanMoved = false;
+            _chartPanStartPoint = e.GetPosition(ChartPreviewSurface);
+            _chartPanStartX = _chartPanX;
+            _chartPanStartY = _chartPanY;
+            image.CaptureMouse();
             e.Handled = true;
+        }
+
+        private void PreviewImage_MouseMove(object sender, System.Windows.Input.MouseEventArgs e)
+        {
+            if (!_chartPanning || sender is not Image || e.LeftButton != System.Windows.Input.MouseButtonState.Pressed)
+            {
+                return;
+            }
+
+            var point = e.GetPosition(ChartPreviewSurface);
+            var dx = point.X - _chartPanStartPoint.X;
+            var dy = point.Y - _chartPanStartPoint.Y;
+            if (!_chartPanMoved)
+            {
+                if (Math.Abs(dx) < PanDragThreshold && Math.Abs(dy) < PanDragThreshold) return;
+                _chartPanMoved = true;
+            }
+
+            SetChartPan(_chartPanStartX + dx, _chartPanStartY + dy);
+            e.Handled = true;
+        }
+
+        private void PreviewImage_MouseLeftButtonUp(object sender, System.Windows.Input.MouseButtonEventArgs e)
+        {
+            if (!_chartPanning) return;
+
+            var moved = _chartPanMoved;
+            _chartPanning = false;
+            _chartPanMoved = false;
+            if (sender is Image image)
+            {
+                if (image.IsMouseCaptured) image.ReleaseMouseCapture();
+                if (!moved) OpenPreviewImageViewer(image);
+            }
+            e.Handled = true;
+        }
+
+        private void PreviewImage_LostMouseCapture(object sender, System.Windows.Input.MouseEventArgs e)
+        {
+            _chartPanning = false;
+            _chartPanMoved = false;
         }
 
         private void FullscreenPreviewButton_Click(object sender, RoutedEventArgs e)
@@ -752,11 +944,40 @@ namespace ChartAnalysis
                 ChartZoomMax);
             ChartZoomTransform.ScaleX = _chartZoom;
             ChartZoomTransform.ScaleY = _chartZoom;
+            ApplyChartPan();
             UpdateZoomButtons();
+            if (PreviewImage is not null)
+            {
+                PreviewImage.Cursor = _chartZoom > ChartZoomMin + 0.0001
+                    ? System.Windows.Input.Cursors.SizeAll
+                    : System.Windows.Input.Cursors.Hand;
+            }
         }
+
+        private void ApplyChartPan()
+        {
+            if (ChartPanTransform is null || PreviewImage is null) return;
+            var maxX = Math.Max(0, PreviewImage.ActualWidth * (_chartZoom - ChartZoomMin) / 2.0);
+            var maxY = Math.Max(0, PreviewImage.ActualHeight * (_chartZoom - ChartZoomMin) / 2.0);
+            _chartPanX = Math.Clamp(_chartPanX, -maxX, maxX);
+            _chartPanY = Math.Clamp(_chartPanY, -maxY, maxY);
+            ChartPanTransform.X = _chartPanX;
+            ChartPanTransform.Y = _chartPanY;
+        }
+
+        private void SetChartPan(double x, double y)
+        {
+            _chartPanX = x;
+            _chartPanY = y;
+            ApplyChartPan();
+        }
+
+        private void ChartPreviewSurface_SizeChanged(object sender, SizeChangedEventArgs e) => ApplyChartPan();
 
         private void ResetChartZoom()
         {
+            _chartPanX = 0;
+            _chartPanY = 0;
             SetChartZoom(ChartZoomMin);
         }
 
@@ -777,6 +998,55 @@ namespace ChartAnalysis
         {
             CloseImageViewer();
             e.Handled = true;
+        }
+
+        private void FullScreenImage_MouseLeftButtonDown(object sender, System.Windows.Input.MouseButtonEventArgs e)
+        {
+            if (sender is not Image image || image.Source is null) return;
+            if (_viewerZoom <= ChartZoomMin + 0.0001) return;
+
+            _viewerPanning = true;
+            _viewerPanMoved = false;
+            _viewerPanStartPoint = e.GetPosition(ImageViewerLayer);
+            _viewerPanStartX = _viewerPanX;
+            _viewerPanStartY = _viewerPanY;
+            image.CaptureMouse();
+            e.Handled = true;
+        }
+
+        private void FullScreenImage_MouseMove(object sender, System.Windows.Input.MouseEventArgs e)
+        {
+            if (!_viewerPanning || sender is not Image || e.LeftButton != System.Windows.Input.MouseButtonState.Pressed)
+            {
+                return;
+            }
+
+            var point = e.GetPosition(ImageViewerLayer);
+            var dx = point.X - _viewerPanStartPoint.X;
+            var dy = point.Y - _viewerPanStartPoint.Y;
+            if (!_viewerPanMoved)
+            {
+                if (Math.Abs(dx) < PanDragThreshold && Math.Abs(dy) < PanDragThreshold) return;
+                _viewerPanMoved = true;
+            }
+
+            SetViewerPan(_viewerPanStartX + dx, _viewerPanStartY + dy);
+            e.Handled = true;
+        }
+
+        private void FullScreenImage_MouseLeftButtonUp(object sender, System.Windows.Input.MouseButtonEventArgs e)
+        {
+            if (!_viewerPanning) return;
+            _viewerPanning = false;
+            _viewerPanMoved = false;
+            if (sender is Image image && image.IsMouseCaptured) image.ReleaseMouseCapture();
+            e.Handled = true;
+        }
+
+        private void FullScreenImage_LostMouseCapture(object sender, System.Windows.Input.MouseEventArgs e)
+        {
+            _viewerPanning = false;
+            _viewerPanMoved = false;
         }
 
         private void CloseImageViewer()
@@ -825,7 +1095,31 @@ namespace ChartAnalysis
             if (ViewerZoomTransform is null) return;
             ViewerZoomTransform.ScaleX = _viewerZoom;
             ViewerZoomTransform.ScaleY = _viewerZoom;
+            ApplyViewerPan();
         }
+
+        private void ApplyViewerPan()
+        {
+            if (ViewerPanTransform is null || FullScreenImage is null) return;
+            var maxX = Math.Max(0, FullScreenImage.ActualWidth * (_viewerZoom - ChartZoomMin) / 2.0);
+            var maxY = Math.Max(0, FullScreenImage.ActualHeight * (_viewerZoom - ChartZoomMin) / 2.0);
+            _viewerPanX = Math.Clamp(_viewerPanX, -maxX, maxX);
+            _viewerPanY = Math.Clamp(_viewerPanY, -maxY, maxY);
+            ViewerPanTransform.X = _viewerPanX;
+            ViewerPanTransform.Y = _viewerPanY;
+            FullScreenImage.Cursor = _viewerZoom > ChartZoomMin + 0.0001
+                ? System.Windows.Input.Cursors.SizeAll
+                : System.Windows.Input.Cursors.Arrow;
+        }
+
+        private void SetViewerPan(double x, double y)
+        {
+            _viewerPanX = x;
+            _viewerPanY = y;
+            ApplyViewerPan();
+        }
+
+        private void FullScreenImage_SizeChanged(object sender, SizeChangedEventArgs e) => ApplyViewerPan();
 
         private void UpdateViewerZoomButtons()
         {
@@ -1206,201 +1500,184 @@ namespace ChartAnalysis
             return total;
         }
 
+        private bool IsAnyDropdownOpen() =>
+            ThemeCombo.IsDropDownOpen
+            || ProviderComboBox.IsDropDownOpen
+            || ModelComboBox.IsDropDownOpen
+            || IndexComboBox.IsDropDownOpen
+            || TargetWindowCombo.IsDropDownOpen
+            || StrategyComboBox.IsDropDownOpen;
+
         private void MainWindow_PreviewKeyDown(object sender, System.Windows.Input.KeyEventArgs e)
         {
-            if (e.Key == System.Windows.Input.Key.Escape && ImageViewerLayer.Visibility == Visibility.Visible)
+            if (e.Key != System.Windows.Input.Key.Escape) return;
+
+            // An open dropdown consumes the first Esc to close itself before any page closes.
+            if (IsAnyDropdownOpen()) return;
+
+            if (ImageViewerLayer.Visibility == Visibility.Visible)
             {
                 CloseImageViewer();
                 e.Handled = true;
                 return;
             }
 
-            // The stock-chart overlay opens inside the newsfeed columns, so Escape
-            // dismisses it before the right drawer and the newsfeed view that hosts
-            // it.
-            if (e.Key == System.Windows.Input.Key.Escape && _stockChartOpen)
+            // The stock-chart overlay opens inside the newsfeed columns.
+            if (_stockChartOpen)
             {
                 HideStockChart(animate: true);
                 e.Handled = true;
                 return;
             }
 
-            // The right drawer sits above the newsfeed view, so Escape dismisses
-            // the drawer before the newsfeed view itself.
-            if (e.Key == System.Windows.Input.Key.Escape && MenuPanel.Visibility == Visibility.Visible)
+            // Esc closes the open menu page (mirroring its header close button) before the menu.
+            if (_activeMenuPage != MenuPage.None)
             {
+                e.Handled = true;
+                switch (_activeMenuPage)
+                {
+                    case MenuPage.Settings: CloseSettingsPanel_Click(this, e); break;
+                    case MenuPage.About: CloseAboutPanel_Click(this, e); break;
+                    case MenuPage.Ai: CloseAiPanel_Click(this, e); break;
+                }
+                return;
+            }
+
+            if (MenuPanel.Visibility == Visibility.Visible && !_menuClosing)
+            {
+                var hadPendingPage = _pendingMenuPage != MenuPage.None;
+                if (hadPendingPage) CancelPendingPanelShow();
+                if (_menuAnimating && _menuClosing)
+                {
+                    e.Handled = hadPendingPage;
+                    return;
+                }
                 HideMenuPanel();
                 e.Handled = true;
                 return;
             }
 
-            if (e.Key == System.Windows.Input.Key.Escape && _newsfeedOpen)
+            if (_newsfeedOpen)
             {
                 SetNewsfeedOpen(false);
                 e.Handled = true;
-                return;
             }
         }
 
-        /// <summary>Shows the menu panel if it is hidden (or still sliding out) for a direct tab/panel open path.</summary>
-        private void ShowMenuPanelIfHidden()
-        {
-            if (MenuPanel.Visibility == Visibility.Visible && !_menuClosing) return;
-            ShowMenuPanel();
-        }
-
-        private void CloseMenuAndSettings()
-        {
-            CancelPendingPanelShow();
-            HideSettingsPanel(animate: false);
-            HideAboutPanel(animate: false);
-            HideMenuPanel(animate: true);
-            UpdateMenuTabStates();
-        }
-
+        /// <summary>Drops a deferred tab show (superseded by a direct show, a tab close, or closing the menu).</summary>
         private void CancelPendingPanelShow()
         {
-            _pendingMenuPage = null;
+            _pendingMenuPage = MenuPage.None;
         }
 
+        /// <summary>Expands the tab deferred by a tab switch, once the previous tab has fully contracted.</summary>
         private void ShowPendingPanel()
         {
-            var page = _pendingMenuPage ?? MenuPage.None;
-            _pendingMenuPage = null;
-            switch (page)
-            {
-                case MenuPage.Settings: ShowSettingsPanel(); break;
-                case MenuPage.About: ShowAboutPanel(); break;
-            }
-        }
-
-        /// <summary>Highlights the menu tab whose page is currently open.</summary>
-        private void UpdateMenuTabStates()
-        {
-            ApplyMenuTabState(SettingsTab, _activeMenuPage == MenuPage.Settings, "TabSettingsBrush", "TabSettingsBorderBrush");
-            ApplyMenuTabState(AboutTab, _activeMenuPage == MenuPage.About, "TabAboutBrush", "TabAboutBorderBrush");
-        }
-
-        private void ApplyMenuTabState(Button tab, bool active, string activeBackgroundKey, string activeBorderKey)
-        {
-            tab.Background = (Brush)FindResource(active ? activeBackgroundKey : "TabInactiveBrush");
-            tab.BorderBrush = active ? (Brush)FindResource(activeBorderKey) : Brushes.Transparent;
-            tab.Foreground = (Brush)FindResource(active ? "TextBrush" : "LabelBrush");
-        }
-
-        private void ShowSettingsPanel()
-        {
-            // Switching tabs: contract the currently open tab first, then expand this
-            // one once it has finished (ShowPendingPanel).
-            if (_activeMenuPage == MenuPage.About)
-            {
-                _pendingMenuPage = MenuPage.Settings;
-                HideAboutPanel(animate: true, onHidden: ShowPendingPanel);
-                return;
-            }
+            var page = _pendingMenuPage;
             CancelPendingPanelShow();
-
-            HideAboutPanel(animate: false);
-
-            _activeMenuPage = MenuPage.Settings;
-            UpdatePanelWidths();
-
-            // Opens anchored to the menu's left edge and expands leftwards.
-            ShowMenuPanelIfHidden();
-            SettingsPanel.Visibility = Visibility.Visible;
-            var showAnimation = new DoubleAnimation(0, _sidePanelWidth, TimeSpan.FromMilliseconds(180))
-            {
-                EasingFunction = new QuadraticEase { EasingMode = EasingMode.EaseOut }
-            };
-            // Detach on completion: a held animation value would mask later Width
-            // assignments, so the panel would stay frozen at its open-time width.
-            showAnimation.Completed += (_, _) =>
-            {
-                SettingsPanel.BeginAnimation(WidthProperty, null);
-                SettingsPanel.Width = _sidePanelWidth;
-            };
-            SettingsPanel.BeginAnimation(WidthProperty, showAnimation);
-            UpdateMenuButtonState();
-            UpdateMenuTabStates();
+            if (page == MenuPage.None) return;
+            OpenPanel(page);
         }
 
-        private void HideSettingsPanel(bool animate = true, Action? onHidden = null)
+        private void ShowMenuPage(MenuPage page)
         {
-            if (_activeMenuPage == MenuPage.Settings)
-            {
-                _activeMenuPage = MenuPage.None;
-                UpdateMenuTabStates();
-            }
+            if (_activeMenuPage == page) return;
 
-            if (SettingsPanel.Visibility != Visibility.Visible)
+            // A panel is still sliding out: remember the latest selection and open it once done.
+            if (_panelAnimating && _panelClosing)
             {
-                onHidden?.Invoke();
+                _pendingMenuPage = page;
                 return;
             }
 
-            if (!animate)
+            if (_activeMenuPage != MenuPage.None)
             {
-                SettingsPanel.BeginAnimation(WidthProperty, null);
-                SettingsPanel.Width = _sidePanelWidth;
-                SettingsPanel.Visibility = Visibility.Collapsed;
+                _pendingMenuPage = page;
+                switch (_activeMenuPage)
+                {
+                    case MenuPage.Settings: HideSettingsPanel(animate: true, onHidden: ShowPendingPanel); break;
+                    case MenuPage.About: HideAboutPanel(animate: true, onHidden: ShowPendingPanel); break;
+                    case MenuPage.Ai: HideAiPanel(animate: true, onHidden: ShowPendingPanel); break;
+                }
                 return;
             }
 
-            var animation = new DoubleAnimation(SettingsPanel.ActualWidth, 0, TimeSpan.FromMilliseconds(150))
-            {
-                EasingFunction = new QuadraticEase { EasingMode = EasingMode.EaseIn }
-            };
-            animation.Completed += (_, _) =>
-            {
-                SettingsPanel.Visibility = Visibility.Collapsed;
-                SettingsPanel.BeginAnimation(WidthProperty, null);
-                SettingsPanel.Width = _sidePanelWidth;
-                onHidden?.Invoke();
-            };
-            SettingsPanel.BeginAnimation(WidthProperty, animation);
+            CancelPendingPanelShow();
+            OpenPanel(page);
         }
 
-        private void ShowAboutPanel()
+        private void OpenPanel(MenuPage page)
         {
-            if (_activeMenuPage == MenuPage.Settings)
-            {
-                _pendingMenuPage = MenuPage.About;
-                HideSettingsPanel(animate: true, onHidden: ShowPendingPanel);
-                return;
-            }
             CancelPendingPanelShow();
 
             HideSettingsPanel(animate: false);
+            HideAboutPanel(animate: false);
+            HideAiPanel(animate: false);
 
-            _activeMenuPage = MenuPage.About;
+            switch (page)
+            {
+                case MenuPage.Settings: LoadSettingsIntoPanel(); break;
+                case MenuPage.Ai: LoadAiIntoPanel(); break;
+            }
+
+            _activeMenuPage = page;
             UpdatePanelWidths();
 
             // Opens anchored to the menu's left edge and expands leftwards.
             ShowMenuPanelIfHidden();
-            AboutPanel.Visibility = Visibility.Visible;
+            var panel = PanelFor(page);
+            if (panel is null) return;
+
+            var version = ++_panelAnimationVersion;
+            panel.Visibility = Visibility.Visible;
+            _panelAnimating = true;
+            _panelClosing = false;
             var showAnimation = new DoubleAnimation(0, _sidePanelWidth, TimeSpan.FromMilliseconds(180))
             {
                 EasingFunction = new QuadraticEase { EasingMode = EasingMode.EaseOut }
             };
             showAnimation.Completed += (_, _) =>
             {
-                AboutPanel.BeginAnimation(WidthProperty, null);
-                AboutPanel.Width = _sidePanelWidth;
+                if (version != _panelAnimationVersion) return;
+                _panelAnimating = false;
+                _panelClosing = false;
+                panel.BeginAnimation(WidthProperty, null);
+                panel.Width = _sidePanelWidth;
             };
-            AboutPanel.BeginAnimation(WidthProperty, showAnimation);
+            panel.BeginAnimation(WidthProperty, showAnimation);
             UpdateMenuButtonState();
             UpdateMenuTabStates();
         }
 
-        private void HideAboutPanel(bool animate = true, Action? onHidden = null)
+        private Border? PanelFor(MenuPage page) => page switch
         {
-            if (_activeMenuPage == MenuPage.About)
+            MenuPage.Settings => SettingsPanel,
+            MenuPage.About => AboutPanel,
+            MenuPage.Ai => AiPanel,
+            _ => null
+        };
+
+        private bool IsMenuPageOpen(MenuPage page) =>
+            _activeMenuPage == page || PanelFor(page)?.Visibility == Visibility.Visible;
+
+        private void HideSettingsPanel(bool animate = true, Action? onHidden = null) =>
+            HidePanel(SettingsPanel, MenuPage.Settings, animate, onHidden);
+
+        private void HideAboutPanel(bool animate = true, Action? onHidden = null) =>
+            HidePanel(AboutPanel, MenuPage.About, animate, onHidden);
+
+        private void HideAiPanel(bool animate = true, Action? onHidden = null) =>
+            HidePanel(AiPanel, MenuPage.Ai, animate, onHidden);
+
+        private void HidePanel(Border panel, MenuPage page, bool animate, Action? onHidden)
+        {
+            if (_activeMenuPage == page)
             {
                 _activeMenuPage = MenuPage.None;
                 UpdateMenuTabStates();
             }
 
-            if (AboutPanel.Visibility != Visibility.Visible)
+            if (panel.Visibility != Visibility.Visible)
             {
                 onHidden?.Invoke();
                 return;
@@ -1408,24 +1685,36 @@ namespace ChartAnalysis
 
             if (!animate)
             {
-                AboutPanel.BeginAnimation(WidthProperty, null);
-                AboutPanel.Width = _sidePanelWidth;
-                AboutPanel.Visibility = Visibility.Collapsed;
+                _panelAnimationVersion++;
+                _panelAnimating = false;
+                _panelClosing = false;
+                panel.BeginAnimation(WidthProperty, null);
+                panel.Width = _sidePanelWidth;
+                panel.Visibility = Visibility.Collapsed;
+                onHidden?.Invoke();
                 return;
             }
 
-            var animation = new DoubleAnimation(AboutPanel.ActualWidth, 0, TimeSpan.FromMilliseconds(150))
+            if (_panelAnimating && _panelClosing) return;
+
+            var version = ++_panelAnimationVersion;
+            _panelAnimating = true;
+            _panelClosing = true;
+            var animation = new DoubleAnimation(panel.ActualWidth, 0, TimeSpan.FromMilliseconds(150))
             {
                 EasingFunction = new QuadraticEase { EasingMode = EasingMode.EaseIn }
             };
             animation.Completed += (_, _) =>
             {
-                AboutPanel.Visibility = Visibility.Collapsed;
-                AboutPanel.BeginAnimation(WidthProperty, null);
-                AboutPanel.Width = _sidePanelWidth;
+                if (version != _panelAnimationVersion) return;
+                panel.Visibility = Visibility.Collapsed;
+                panel.BeginAnimation(WidthProperty, null);
+                panel.Width = _sidePanelWidth;
+                _panelAnimating = false;
+                _panelClosing = false;
                 onHidden?.Invoke();
             };
-            AboutPanel.BeginAnimation(WidthProperty, animation);
+            panel.BeginAnimation(WidthProperty, animation);
         }
 
 
@@ -1454,31 +1743,14 @@ namespace ChartAnalysis
             AttachDragScroll(NewsList);
             AttachDragScroll(IndexConstituentsList);
 
-            _newsfeedTrayIcon = new NewsfeedTrayIconService();
-            _newsfeedTrayIcon.OpenRequested += (_, _) => RestoreFromTray();
-            _newsfeedTrayIcon.CaptureRequested += (_, _) =>
-            {
-                // Same path as the Capture & Analyze button; restore the window
-                // first when it is sitting in the tray so the capture and its
-                // result are visible.
-                if (!IsVisible || WindowState == WindowState.Minimized)
-                {
-                    RestoreFromTray();
-                }
-                AnalyzeNowButton_Click(this, new RoutedEventArgs());
-            };
-            _newsfeedTrayIcon.ExitRequested += (_, _) => ExitFromTray();
-
             _newsfeedRefreshTimer.Tick += async (_, _) => await RefreshNewsfeedAsync();
             _newsfeedCountdownTimer.Interval = TimeSpan.FromSeconds(1);
             _newsfeedCountdownTimer.Tick += NewsfeedCountdownTimer_Tick;
             _newsfeedCountdownTimer.Start();
 
-            StateChanged += MainWindow_StateChanged;
-
             // Sync the Windows-startup entry with the saved setting (also refreshes
             // the registered exe path if the app was moved/rebuilt).
-            NewsfeedStartupService.Apply(_newsfeedSettings.AutoStartOnWindowsStartup);
+            StartupManager.Apply(_settings.RunAtStartup);
             ApplyCommonRefreshInterval();
             ApplyNewsfeedSettingsToUi();
             UpdateNewsfeedCounts();
@@ -1494,7 +1766,8 @@ namespace ChartAnalysis
                 foreach (var themeName in ThemeCatalog.ThemeNames) ThemeCombo.Items.Add(themeName);
             }
 
-            var currentTheme = ProviderSettingsFile.LoadTheme();
+            var currentTheme = ThemeCatalog.Normalize(_settings.Theme);
+            _settings.Theme = currentTheme;
             ThemeManager.Apply(currentTheme);
 
             _loadingThemeSelection = true;
@@ -1511,17 +1784,19 @@ namespace ChartAnalysis
 
         private void ThemeCombo_SelectionChanged(object sender, SelectionChangedEventArgs e)
         {
-            if (_loadingThemeSelection) return;
+            if (_loadingThemeSelection || _loadingSettings) return;
             if (ThemeCombo.SelectedItem is not string selected) return;
 
             var themeName = ThemeCatalog.Normalize(selected);
+            if (string.Equals(_settings.Theme, themeName, StringComparison.Ordinal)) return;
+            _settings.Theme = themeName;
             try
             {
-                ProviderSettingsFile.SaveTheme(themeName);
+                _settingsService.Save();
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
             {
-                if (!_newsfeedOpen) SetStatus($"Couldn't save theme: {ex.Message}");
+                SetStatus($"Couldn't save theme: {ex.Message}");
             }
 
             ThemeManager.Apply(themeName);
@@ -1677,10 +1952,15 @@ namespace ChartAnalysis
             var width = ResultsHostGrid.ActualWidth;
             if (width <= 0) return;
 
+            // Long/portrait windows stack the three cards like the main content page so
+            // every card keeps a readable width instead of squeezing into narrow columns.
             // Wide starts where three equal cards stay usable (roughly 325 px each
             // including the two 12 px gutters); below that the reordered, two-column
             // and single-column fallbacks take over without reparenting anything.
-            var level = width >= 1000 ? 0 : width >= 820 ? 1 : width >= 640 ? 2 : 3;
+            var isLongView = ActualHeight > ActualWidth || ResultsHostGrid.ActualHeight > width;
+            var level = isLongView
+                ? 3
+                : width >= 1000 ? 0 : width >= 820 ? 1 : width >= 640 ? 2 : 3;
             if (level == _newsfeedLayoutLevel) return;
             _newsfeedLayoutLevel = level;
 
@@ -1789,11 +2069,11 @@ namespace ChartAnalysis
                     SetRow(4, double.PositiveInfinity);
                     ConfigureSplitter(NewsfeedSplitter1, horizontal: true);
                     ConfigureSplitter(NewsfeedSplitter2, horizontal: true);
-                    Place(HeavyweightsBorder, 0, 0);
+                    Place(CalendarBorder, 0, 0);
                     Place(NewsfeedSplitter1, 1, 0);
-                    Place(CalendarBorder, 2, 0);
+                    Place(NewsBorder, 2, 0);
                     Place(NewsfeedSplitter2, 3, 0);
-                    Place(NewsBorder, 4, 0);
+                    Place(HeavyweightsBorder, 4, 0);
                     break;
             }
         }
@@ -1957,9 +2237,9 @@ namespace ChartAnalysis
         {
             AnalysisStatusPanel.Visibility = _newsfeedOpen ? Visibility.Collapsed : Visibility.Visible;
             NewsfeedStatusPanel.Visibility = _newsfeedOpen ? Visibility.Visible : Visibility.Collapsed;
-            NewsfeedStatusText.Visibility = _newsfeedOpen ? Visibility.Visible : Visibility.Collapsed;
+            StatusDetailText.Visibility = _newsfeedOpen ? Visibility.Visible : Visibility.Collapsed;
             NewsfeedStatusInfoPanel.Visibility = _newsfeedOpen ? Visibility.Visible : Visibility.Collapsed;
-            StatusText.Visibility = _newsfeedOpen ? Visibility.Collapsed : Visibility.Visible;
+            StatusText.Visibility = Visibility.Visible;
         }
 
         // ---- Newsfeed toolbar / settings ----
@@ -2046,17 +2326,113 @@ namespace ChartAnalysis
 
         // ---- Newsfeed settings (now in the main Settings menu; changes apply immediately) ----
 
-        private void ApplyNewsfeedSettingsToUi()
+        private void LoadSettingsIntoPanel()
         {
-            MinimizeToTrayCheckBox.IsChecked = _newsfeedSettings.MinimizeToTray;
-            CloseToTrayCheckBox.IsChecked = _newsfeedSettings.CloseToTray;
-            AutoStartCheckBox.IsChecked = _newsfeedSettings.AutoStartOnWindowsStartup;
-            RefreshIntervalTextBox.Text = _newsfeedSettings.RefreshIntervalSeconds.ToString();
+            _loadingSettings = true;
+            try
+            {
+                var settings = _settings;
+                AutoStartCheckBox.IsChecked = settings.RunAtStartup;
+                MinimizeToTrayCheckBox.IsChecked = settings.MinimizeToTrayOnMinimize;
+                CloseToTrayCheckBox.IsChecked = settings.MinimizeToTrayOnClose;
+                AlwaysOnTopCheck.IsChecked = settings.AlwaysOnTop;
+                Topmost = settings.AlwaysOnTop;
+
+                var normalized = ThemeCatalog.Normalize(settings.Theme);
+                var index = 0;
+                for (var i = 0; i < ThemeCatalog.ThemeNames.Count; i++)
+                {
+                    if (string.Equals(ThemeCatalog.ThemeNames[i], normalized, StringComparison.OrdinalIgnoreCase))
+                    {
+                        index = i;
+                        break;
+                    }
+                }
+                ThemeCombo.SelectedIndex = index;
+            }
+            finally
+            {
+                _loadingSettings = false;
+            }
         }
 
-        private void NewsfeedSettingCheckBox_Click(object sender, RoutedEventArgs e)
+        private void ApplyNewsfeedSettingsToUi()
         {
-            PersistNewsfeedSettingsFromUi();
+            _loadingSettings = true;
+            try
+            {
+                AutoStartCheckBox.IsChecked = _settings.RunAtStartup;
+                MinimizeToTrayCheckBox.IsChecked = _settings.MinimizeToTrayOnMinimize;
+                CloseToTrayCheckBox.IsChecked = _settings.MinimizeToTrayOnClose;
+                AlwaysOnTopCheck.IsChecked = _settings.AlwaysOnTop;
+                RefreshIntervalTextBox.Text = _newsfeedSettings.RefreshIntervalSeconds.ToString();
+            }
+            finally
+            {
+                _loadingSettings = false;
+            }
+        }
+
+        private void BehaviorCheck_Changed(object sender, RoutedEventArgs e)
+        {
+            if (_loadingSettings) return;
+
+            _settings.RunAtStartup = AutoStartCheckBox.IsChecked == true;
+            _settings.MinimizeToTrayOnMinimize = MinimizeToTrayCheckBox.IsChecked == true;
+            _settings.MinimizeToTrayOnClose = CloseToTrayCheckBox.IsChecked == true;
+            _settings.AlwaysOnTop = AlwaysOnTopCheck.IsChecked == true;
+            Topmost = _settings.AlwaysOnTop;
+
+            _newsfeedSettings.MinimizeToTray = _settings.MinimizeToTrayOnMinimize;
+            _newsfeedSettings.CloseToTray = _settings.MinimizeToTrayOnClose;
+            _newsfeedSettings.AutoStartOnWindowsStartup = _settings.RunAtStartup;
+
+            try
+            {
+                _settingsService.Save();
+            }
+            catch (Exception ex)
+            {
+                SetStatus($"Couldn't save settings: {ex.Message}", true);
+            }
+
+            StartupManager.Apply(_settings.RunAtStartup);
+        }
+
+        private void RestoreSettingsDefaults_Click(object sender, RoutedEventArgs e)
+        {
+            if (!ConfirmDialog.Show(
+                    this,
+                    "Restore general defaults?",
+                    "This will reset startup, tray, window and theme settings to their defaults."))
+            {
+                return;
+            }
+
+            _settings.RunAtStartup = false;
+            _settings.MinimizeToTrayOnMinimize = false;
+            _settings.MinimizeToTrayOnClose = false;
+            _settings.AlwaysOnTop = false;
+            _settings.Theme = ThemeCatalog.DefaultName;
+            Topmost = false;
+
+            _newsfeedSettings.MinimizeToTray = false;
+            _newsfeedSettings.CloseToTray = false;
+            _newsfeedSettings.AutoStartOnWindowsStartup = false;
+
+            try
+            {
+                _settingsService.Save();
+            }
+            catch (Exception ex)
+            {
+                SetStatus($"Couldn't save settings: {ex.Message}", true);
+            }
+
+            StartupManager.Apply(false);
+            ThemeManager.Apply(ThemeCatalog.DefaultName);
+            LoadSettingsIntoPanel();
+            SetStatus("General settings restored to defaults.");
         }
 
         private void RefreshIntervalTextBox_KeyDown(object sender, System.Windows.Input.KeyEventArgs e)
@@ -2102,49 +2478,79 @@ namespace ChartAnalysis
 
         private void PersistNewsfeedSettingsFromUi()
         {
-            _newsfeedSettings.MinimizeToTray = MinimizeToTrayCheckBox.IsChecked == true;
-            _newsfeedSettings.CloseToTray = CloseToTrayCheckBox.IsChecked == true;
-            _newsfeedSettings.AutoStartOnWindowsStartup = AutoStartCheckBox.IsChecked == true;
+            _newsfeedSettings.MinimizeToTray = _settings.MinimizeToTrayOnMinimize;
+            _newsfeedSettings.CloseToTray = _settings.MinimizeToTrayOnClose;
+            _newsfeedSettings.AutoStartOnWindowsStartup = _settings.RunAtStartup;
 
-            var status = "Newsfeed settings saved.";
+            var status = "Settings saved.";
             try
             {
                 NewsfeedSettingsService.Save(_newsfeedSettings);
             }
             catch (Exception ex)
             {
-                status = $"Couldn't save newsfeed settings: {ex.Message}";
-            }
-
-            if (!NewsfeedStartupService.Apply(_newsfeedSettings.AutoStartOnWindowsStartup))
-            {
-                status = "Newsfeed settings saved, but the Windows startup entry could not be updated.";
+                status = $"Couldn't save settings: {ex.Message}";
             }
 
             ApplyCommonRefreshInterval();
-            NewsfeedStatusText.Text = status;
-
-            // NewsfeedStatusText is only visible while the newsfeed view is
-            // open; mirror the outcome in the main status bar so changing the
-            // settings from the ☰ menu is acknowledged when the drawer is
-            // closed. (ApplyCommonRefreshInterval above may have written the
-            // interval line there first - this is the more specific message.)
+            StatusDetailText.Text = status;
             if (!_newsfeedOpen) SetStatus(status);
         }
 
-        // ---- Tray behaviour (ported from the standalone Newsfeed app) ----
+        // ---- Tray / window behaviour (AppTemplate shell) ----
 
         private void MainWindow_StateChanged(object? sender, EventArgs e)
         {
-            if (WindowState != WindowState.Minimized)
-            {
-                _windowStateBeforeMinimize = WindowState;
-            }
-
-            if (!_newsfeedExitRequested && _newsfeedSettings.MinimizeToTray && WindowState == WindowState.Minimized)
+            if (WindowState == WindowState.Minimized
+                && !_forceClose
+                && _settings.MinimizeToTrayOnMinimize)
             {
                 HideToTray();
+                ShowTrayHintOnce();
             }
+        }
+
+        private void ShowTrayHintOnce()
+        {
+            if (_trayHintShown) return;
+            _trayHintShown = true;
+            CurrentTray?.ShowBalloon(AppInfo.AppName, "Still running in the tray. Right-click the icon to exit.");
+        }
+
+        /// <summary>Restores the window from the tray and brings it to the front.</summary>
+        public void ShowFromTrayOrActivate()
+        {
+            if (_closed) return;
+            if (!IsVisible) Show();
+            if (WindowState == WindowState.Minimized) WindowState = WindowState.Normal;
+
+            if (_promptViewerWasVisible)
+            {
+                _promptViewerWasVisible = false;
+                if (_promptViewerWindow is { IsLoaded: true } viewer)
+                {
+                    viewer.Show();
+                }
+            }
+
+            Activate();
+            // Briefly force the window forward, then keep the user's Always on top preference.
+            Topmost = true;
+            Topmost = _settings.AlwaysOnTop;
+            Focus();
+        }
+
+        /// <summary>Closes the window without the minimize-to-tray behaviour (used by tray Exit).</summary>
+        public void ForceClose()
+        {
+            _forceClose = true;
+            Close();
+        }
+
+        public void RequestCaptureFromTray()
+        {
+            if (_closed) return;
+            AnalyzeNowButton_Click(this, new RoutedEventArgs());
         }
 
         /// <summary>
@@ -2194,45 +2600,17 @@ namespace ChartAnalysis
             }
 
             Hide();
-            _newsfeedTrayIcon?.SetToolTip(
-                $"ChartAnalysis - {_news.Count} headlines · {_calendar.Count} events (double-click to open)");
-        }
-
-        /// <summary>Show/activate the window (tray double-click, tray menu, second launch).</summary>
-        private void RestoreFromTray()
-        {
-            if (_newsfeedExitRequested) return;
-            if (!IsVisible) Show();
-            if (WindowState == WindowState.Minimized) WindowState = _windowStateBeforeMinimize;
-
-            // Bring the request/response viewer back only when it was visible
-            // when the app went to the tray (it may also have been closed while
-            // hidden - the IsLoaded check covers that).
-            if (_promptViewerWasVisible)
-            {
-                _promptViewerWasVisible = false;
-                if (_promptViewerWindow is { IsLoaded: true } viewer)
-                {
-                    viewer.Show();
-                }
-            }
-
-            Activate();
+            CurrentTray?.SetToolTip(
+                $"{AppInfo.AppName} - {_news.Count} headlines · {_calendar.Count} events (double-click to open)");
         }
 
         /// <summary>
-        /// A second launch of the app asked the already-running instance to
-        /// come forward: restore the window (from the tray or minimized) and
-        /// put it in the foreground. Activate() alone can be blocked by the
-        /// foreground lock because the signal came from another process, so
-        /// fall back to the capture service's foreground workaround and, if
-        /// that still cannot take focus, flash the taskbar button.
+        /// A second launch asks the already-running instance to come forward: restore the
+        /// window (from the tray or minimized) and put it in the foreground.
         /// </summary>
         internal void BringToFrontFromSecondLaunch()
         {
-            if (_newsfeedExitRequested) return;
-
-            RestoreFromTray();
+            ShowFromTrayOrActivate();
 
             var handle = new WindowInteropHelper(this).Handle;
             if (handle == IntPtr.Zero || NativeMethods.GetForegroundWindow() == handle) return;
@@ -2250,12 +2628,6 @@ namespace ChartAnalysis
             {
                 AlertAppWindow();
             }
-        }
-
-        private void ExitFromTray()
-        {
-            _newsfeedExitRequested = true;
-            Close();
         }
 
         // ---- Mailbox-style expand/collapse (news + calendar rows) ----
@@ -2506,7 +2878,7 @@ namespace ChartAnalysis
                 }
                 catch (Exception ex)
                 {
-                    NewsfeedStatusText.Text = $"Couldn't open article: {ex.Message}";
+                    StatusDetailText.Text = $"Couldn't open article: {ex.Message}";
                 }
             }
         }
@@ -2568,7 +2940,7 @@ namespace ChartAnalysis
             if (_closed || _newsfeedRefreshing) return;
             _newsfeedRefreshing = true;
             NewsfeedRefreshButton.IsEnabled = false;
-            NewsfeedStatusText.Text = "Updating headlines and calendar...";
+            StatusDetailText.Text = "Updating headlines and calendar...";
 
             try
             {
@@ -2647,7 +3019,7 @@ namespace ChartAnalysis
                         }
                     }, DispatcherPriority.Loaded);
                 }
-                _newsfeedTrayIcon?.SetToolTip($"ChartAnalysis - {_news.Count} headlines · {_calendar.Count} events");
+                CurrentTray?.SetToolTip($"{AppInfo.AppName} - {_news.Count} headlines · {_calendar.Count} events");
 
                 var updatedAt = DateTime.Now;
                 NewsfeedUpdatedText.Text = $"Updated {updatedAt:HH:mm:ss} local";
@@ -2662,13 +3034,13 @@ namespace ChartAnalysis
                 {
                     status += " - calendar unavailable";
                 }
-                NewsfeedStatusText.Text = status;
+                StatusDetailText.Text = status;
             }
             catch (Exception ex)
             {
                 if (!_closed)
                 {
-                    NewsfeedStatusText.Text = $"Update failed: {ex.Message}";
+                    StatusDetailText.Text = $"Update failed: {ex.Message}";
                 }
             }
             finally
@@ -3638,18 +4010,66 @@ namespace ChartAnalysis
         /// <summary>Copies a provider and its stored key into the AI settings fields.</summary>
         private void ApplyProviderToUi(AiProviderDefinition provider)
         {
-            ApiBaseUrlTextBox.Text = provider.ApiBaseUrl;
-            ApiKeyBox.Password = provider.ApiKey;
-            ModelComboBox.ItemsSource = Array.Empty<string>();
-            ModelComboBox.Text = provider.PreferredModel;
+            _loadingAiFields = true;
+            try
+            {
+                ApiBaseUrlTextBox.Text = provider.ApiBaseUrl;
+                ApiKeyBox.Password = provider.ApiKey;
+                ApiKeyTextBox.Text = provider.ApiKey;
+                ShowApiKeyCheck.IsChecked = false;
+                ApiKeyTextBox.Visibility = Visibility.Collapsed;
+                ApiKeyBox.Visibility = Visibility.Visible;
+                ModelComboBox.ItemsSource = Array.Empty<string>();
+                ModelComboBox.Text = provider.PreferredModel;
 
-            _settings.ProviderId = provider.Id;
-            _settings.ApiBaseUrl = provider.ApiBaseUrl;
-            _settings.ApiKey = provider.ApiKey;
-            _settings.RequestJsonMode = provider.RequestJsonMode;
-            _settings.Model = provider.PreferredModel;
+                _settings.ProviderId = provider.Id;
+                _settings.ApiBaseUrl = provider.ApiBaseUrl;
+                _settings.ApiKey = provider.ApiKey;
+                _settings.RequestJsonMode = provider.RequestJsonMode;
+                _settings.Model = provider.PreferredModel;
+            }
+            finally
+            {
+                _loadingAiFields = false;
+            }
 
             CaptureAiSettingsSnapshot();
+        }
+
+        private void SetApiKeyDisplay(bool showPlainText)
+        {
+            _loadingAiFields = true;
+            try
+            {
+                if (showPlainText)
+                {
+                    ApiKeyTextBox.Text = ApiKeyBox.Password;
+                    ApiKeyTextBox.Visibility = Visibility.Visible;
+                    ApiKeyBox.Visibility = Visibility.Collapsed;
+                }
+                else
+                {
+                    ApiKeyBox.Password = ApiKeyTextBox.Text;
+                    ApiKeyBox.Visibility = Visibility.Visible;
+                    ApiKeyTextBox.Visibility = Visibility.Collapsed;
+                }
+            }
+            finally
+            {
+                _loadingAiFields = false;
+            }
+        }
+
+        private void ShowApiKeyCheck_Changed(object sender, RoutedEventArgs e)
+        {
+            if (_loadingAiFields) return;
+            SetApiKeyDisplay(ShowApiKeyCheck.IsChecked == true);
+        }
+
+        private void AiField_LostFocus(object sender, RoutedEventArgs e)
+        {
+            if (_loadingAiFields || _closed) return;
+            AutoSaveProviderFromFields(showFeedback: false);
         }
 
         private void RebuildProviderItems()
@@ -3753,64 +4173,58 @@ namespace ChartAnalysis
 
         private void UpdateAiSettingsButtonsState()
         {
-            if (SaveProviderButton is null) return;
-
+            if (TestConnectionButton is null) return;
             var locked = _isBusy || _autoTimer.IsEnabled;
+            TestConnectionButton.IsEnabled = !locked;
+        }
 
-            var dirty = !string.Equals(ProviderComboBox.Text.Trim(), _savedAiProviderName, StringComparison.OrdinalIgnoreCase)
+        private bool IsAiFieldsDirty()
+        {
+            return !string.Equals(ProviderComboBox.Text.Trim(), _savedAiProviderName, StringComparison.OrdinalIgnoreCase)
                 || !string.Equals(ApiBaseUrlTextBox.Text.Trim(), _savedAiApiBaseUrl, StringComparison.Ordinal)
                 || !string.Equals(ApiKeyBox.Password.Trim(), _savedAiApiKey, StringComparison.Ordinal)
                 || !string.Equals(ModelComboBox.Text.Trim(), _savedAiModel, StringComparison.OrdinalIgnoreCase);
-
-            SaveProviderButton.IsEnabled = dirty && !locked;
-            // Delete only removes a saved entry: a prefilled provider the user has not
-            // saved yet (or blank Custom) has nothing to delete.
-            DeleteProviderButton.IsEnabled = !locked
-                && AiProviderCatalog.IsSaved(GetSelectedProviderId());
         }
 
-        private void SaveProviderButton_Click(object sender, RoutedEventArgs e)
+        /// <summary>Persists edited provider fields to ChartAnalysis.json when they changed.</summary>
+        private bool AutoSaveProviderFromFields(bool showFeedback)
         {
+            if (!IsAiFieldsDirty()) return false;
+
             var name = ProviderComboBox.Text.Trim();
             if (name.Length == 0)
             {
-                ShowProviderFileStatus("Type a provider name first.", true);
-                return;
+                if (showFeedback) ShowProviderFileStatus("Type a provider name first.", true);
+                return false;
             }
 
             var baseUrl = ApiBaseUrlTextBox.Text.Trim();
             if (!Uri.TryCreate(baseUrl, UriKind.Absolute, out var uri)
                 || (uri.Scheme != Uri.UriSchemeHttp && uri.Scheme != Uri.UriSchemeHttps))
             {
-                ShowProviderFileStatus("Enter a valid HTTP(S) API base URL before saving.", true);
-                return;
+                if (showFeedback) ShowProviderFileStatus("Enter a valid HTTP(S) API base URL.", true);
+                return false;
             }
 
             var provider = AiProviderCatalog.Resolve(name);
             var sectionName = name.Equals("custom", StringComparison.OrdinalIgnoreCase)
                 ? ProviderSettingsFile.CustomSectionName
-                : provider.Id == "custom"
-                    ? name
-                    : provider.DisplayName;
+                : provider.Id == "custom" ? name : provider.DisplayName;
 
-            // Keep the current file contents and replace only the entry being saved.
+            var apiKey = ApiKeyBox.Password.Trim();
+            var model = ModelComboBox.Text.Trim();
             var entries = ProviderSettingsFile.Load()
                 .Where(entry => !entry.Name.Equals(sectionName, StringComparison.OrdinalIgnoreCase))
-                .Where(entry => !entry.ApiKey.Equals(ApiKeyBox.Password.Trim(), StringComparison.Ordinal))
                 .ToList();
-
             entries.Add(new SavedProviderEntry
             {
                 Name = sectionName,
                 ApiBaseUrl = baseUrl,
-                ApiKey = ApiKeyBox.Password.Trim(),
-                Model = ModelComboBox.Text.Trim()
+                ApiKey = apiKey,
+                Model = model
             });
 
-            // Also update the in-memory settings so the model is picked up straight away.
-            _settings.Model = ModelComboBox.Text.Trim();
-
-            // The provider just saved becomes the active selection.
+            _settings.Model = model;
             var activeId = sectionName.Equals(ProviderSettingsFile.CustomSectionName, StringComparison.OrdinalIgnoreCase)
                 ? "custom"
                 : "saved:" + sectionName.ToLowerInvariant();
@@ -3821,104 +4235,108 @@ namespace ChartAnalysis
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
             {
-                ShowProviderFileStatus("Could not save ChartAnalysis.json: " + ex.Message, true);
-                return;
+                if (showFeedback) ShowProviderFileStatus("Could not save ChartAnalysis.json: " + ex.Message, true);
+                return false;
             }
 
-            // Show the saved name in the dropdown and reload so the list is byte-identical to disk.
-            LoadProviderSettingsFile();
-            SelectProviderInUi(AiProviderCatalog.NamedSelection(sectionName));
-
-            // The fields now match what was just written to disk.
             CaptureAiSettingsSnapshot();
-            ShowProviderFileStatus("Saved " + sectionName + " to ChartAnalysis.json.", false);
-        }
-
-        private async void DeleteProviderButton_Click(object sender, RoutedEventArgs e)
-        {
-            var name = ProviderComboBox.Text.Trim();
-            var sectionName = name.Length == 0 ? string.Empty : ProviderSettingsFile.Load()
-                .Select(entry => entry.Name)
-                .FirstOrDefault(entryName => entryName.Equals(name, StringComparison.OrdinalIgnoreCase));
-
-            sectionName ??= AiProviderCatalog.Resolve(name).DisplayName;
-
-            var deletedId = sectionName.Equals(ProviderSettingsFile.CustomSectionName, StringComparison.OrdinalIgnoreCase)
-                ? "custom"
-                : "saved:" + sectionName.ToLowerInvariant();
-
-            // Remember where the deleted entry sat so we can load the next one afterwards.
-            var deletedIndex = ProviderComboBox.SelectedIndex;
-            for (var i = 0; i < ProviderComboBox.Items.Count; i++)
-            {
-                if (ProviderComboBox.Items[i] is ComboBoxItem candidate
-                    && string.Equals(candidate.Tag as string, deletedId, StringComparison.OrdinalIgnoreCase))
-                {
-                    deletedIndex = i;
-                    break;
-                }
-            }
-
-            var entries = ProviderSettingsFile.Load()
-                .Where(entry => !entry.Name.Equals(sectionName, StringComparison.OrdinalIgnoreCase)
-                                && !entry.Name.Equals(name, StringComparison.OrdinalIgnoreCase))
-                .ToList();
-
-            try
-            {
-                ProviderSettingsFile.Save(entries);
-            }
-            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-            {
-                ShowProviderFileStatus("Could not update ChartAnalysis.json: " + ex.Message, true);
-                return;
-            }
-
-            LoadProviderSettingsFile();
-
-            // Pick the entry to load after deletion. Prefer the next provider in the list, but
-            // when that slot is the empty "Custom" entry (or there is no next item), fall back
-            // to the previous provider so the fields stay populated.
-            var count = ProviderComboBox.Items.Count;
-            if (count > 0)
-            {
-                var targetIndex = Math.Clamp(deletedIndex, 0, count - 1);
-
-                // "Custom" is always the last dropdown entry and holds no endpoint/key/model.
-                var targetIsCustom = targetIndex == count - 1
-                    && string.Equals(
-                        (ProviderComboBox.Items[targetIndex] as ComboBoxItem)?.Tag as string,
-                        "custom",
-                        StringComparison.OrdinalIgnoreCase);
-
-                if (targetIsCustom && count > 1)
-                {
-                    targetIndex = count - 2;
-                }
-
-                _suppressProviderChange = true;
-                ProviderComboBox.SelectedIndex = targetIndex;
-                _suppressProviderChange = false;
-
-                if (ProviderComboBox.SelectedItem is ComboBoxItem item)
-                {
-                    ProviderComboBox.Text = item.Content as string ?? ProviderComboBox.Text;
-                }
-
-                // Load the chosen provider's data into the fields.
-                var provider = AiProviderCatalog.Get(
-                    (ProviderComboBox.SelectedItem as ComboBoxItem)?.Tag as string);
-                await ApplyProviderAsync(provider, forceRefresh: false, preserveModel: string.Empty);
-            }
-
-            PersistActiveProvider();
-            ShowProviderFileStatus(sectionName + " deleted from ChartAnalysis.json.", false);
+            if (showFeedback) ShowProviderFileStatus("Saved " + sectionName + " to ChartAnalysis.json.", false);
+            return true;
         }
 
         private void ShowProviderFileStatus(string message, bool isError)
         {
-            ProviderFileStatusText.Text = message;
-            SetTextBrush(ProviderFileStatusText, isError ? "DangerBrush" : "MutedBrush");
+            if (ModelStatusText is null) return;
+            ModelStatusText.Text = message;
+            SetTextBrush(ModelStatusText, isError ? "DangerBrush" : "MutedBrush");
+        }
+
+        private async void TestConnectionButton_Click(object sender, RoutedEventArgs e)
+        {
+            if (_loadingAiFields) return;
+            AutoSaveProviderFromFields(showFeedback: false);
+
+            var baseUrl = ApiBaseUrlTextBox.Text.Trim();
+            if (baseUrl.Length == 0)
+            {
+                ShowProviderFileStatus("Enter an API base URL first.", true);
+                return;
+            }
+
+            ShowModelStatus("Testing connection…", forceShow: true);
+            TestConnectionButton.IsEnabled = false;
+            try
+            {
+                var catalog = await _providerService.GetCustomVisionModelsAsync(
+                    baseUrl, ApiKeyBox.Password.Trim(), forceRefresh: true);
+                if (_closed) return;
+                ShowModelStatus(
+                    catalog.IsLive
+                        ? $"Connection OK — {catalog.Models.Count} model(s) available."
+                        : "Connection failed: " + catalog.Message,
+                    forceShow: true);
+            }
+            catch (Exception ex)
+            {
+                if (!_closed) ShowModelStatus("Connection failed: " + ex.Message, forceShow: true);
+            }
+            finally
+            {
+                if (!_closed)
+                {
+                    TestConnectionButton.IsEnabled = !(_isBusy || _autoTimer.IsEnabled);
+                }
+            }
+        }
+
+        private void RestoreAiDefaults_Click(object sender, RoutedEventArgs e)
+        {
+            if (!ConfirmDialog.Show(
+                    this,
+                    "Restore AI defaults?",
+                    "This will reset the AI provider connection settings to their defaults."))
+            {
+                return;
+            }
+
+            _loadingAiFields = true;
+            try
+            {
+                ProviderComboBox.SelectedItem = null;
+                ProviderComboBox.Text = AiProviderCatalog.Custom.DisplayName;
+                SelectProviderInUi(AiProviderCatalog.Custom.Id);
+                ApiBaseUrlTextBox.Text = string.Empty;
+                ApiKeyBox.Password = string.Empty;
+                ApiKeyTextBox.Text = string.Empty;
+                ShowApiKeyCheck.IsChecked = false;
+                ApiKeyTextBox.Visibility = Visibility.Collapsed;
+                ApiKeyBox.Visibility = Visibility.Visible;
+                ModelComboBox.ItemsSource = Array.Empty<string>();
+                ModelComboBox.Text = string.Empty;
+
+                _settings.ProviderId = AiProviderCatalog.Custom.Id;
+                _settings.ApiBaseUrl = string.Empty;
+                _settings.ApiKey = string.Empty;
+                _settings.Model = string.Empty;
+            }
+            finally
+            {
+                _loadingAiFields = false;
+            }
+
+            CaptureAiSettingsSnapshot();
+            PersistActiveProvider();
+            try
+            {
+                _settingsService.Save();
+            }
+            catch (Exception ex)
+            {
+                ShowProviderFileStatus("Could not save ChartAnalysis.json: " + ex.Message, true);
+                return;
+            }
+
+            ShowModelStatus("AI settings restored to defaults.", forceShow: true);
         }
 
         /// <summary>
@@ -3948,6 +4366,7 @@ namespace ChartAnalysis
 
         private async void RefreshModelsButton_Click(object sender, RoutedEventArgs e)
         {
+            AutoSaveProviderFromFields(showFeedback: false);
             var baseUrl = ApiBaseUrlTextBox.Text.Trim();
             var apiKey = ApiKeyBox.Password.Trim();
             var preserveModel = ModelComboBox.Text.Trim();
@@ -4475,8 +4894,14 @@ namespace ChartAnalysis
                 providerId = AiProviderCatalog.NamedSelection(typedProvider);
             }
 
-            return new AppSettings
+            var updated = new AppSettings
             {
+                // Preserve shell behaviour settings owned by the AppTemplate settings page.
+                RunAtStartup = _settings.RunAtStartup,
+                MinimizeToTrayOnMinimize = _settings.MinimizeToTrayOnMinimize,
+                MinimizeToTrayOnClose = _settings.MinimizeToTrayOnClose,
+                AlwaysOnTop = _settings.AlwaysOnTop,
+                Theme = _settings.Theme,
                 ProviderId = providerId,
                 ApiBaseUrl = ApiBaseUrlTextBox.Text.Trim(),
                 Model = ModelComboBox.Text.Trim(),
@@ -4494,6 +4919,8 @@ namespace ChartAnalysis
                 IndexId = _selectedIndex.Id,
                 ChartWindowKeyword = _selectedIndex.WindowKeyword
             };
+            _settingsService.Settings = updated;
+            return updated;
         }
 
         private static void ValidateSettings(AppSettings settings)
@@ -4634,6 +5061,7 @@ namespace ChartAnalysis
 
         private void ApplySettingsToUi()
         {
+            LoadSettingsIntoPanel();
             // The provider fields are filled by LoadProviderSettingsFile from ChartAnalysis.json.
             SelectProviderInUi(_settings.ProviderId);
 
@@ -4869,13 +5297,25 @@ namespace ChartAnalysis
             bool forceRefresh,
             string preserveModel)
         {
-            ApiBaseUrlTextBox.Text = provider.ApiBaseUrl;
-            ApiKeyBox.Password = provider.ApiKey;
+            _loadingAiFields = true;
+            try
+            {
+                ApiBaseUrlTextBox.Text = provider.ApiBaseUrl;
+                ApiKeyBox.Password = provider.ApiKey;
+                ApiKeyTextBox.Text = provider.ApiKey;
+                ShowApiKeyCheck.IsChecked = false;
+                ApiKeyTextBox.Visibility = Visibility.Collapsed;
+                ApiKeyBox.Visibility = Visibility.Visible;
 
-            _settings.ProviderId = provider.Id;
-            _settings.ApiBaseUrl = provider.ApiBaseUrl;
-            _settings.ApiKey = provider.ApiKey;
-            _settings.RequestJsonMode = provider.RequestJsonMode;
+                _settings.ProviderId = provider.Id;
+                _settings.ApiBaseUrl = provider.ApiBaseUrl;
+                _settings.ApiKey = provider.ApiKey;
+                _settings.RequestJsonMode = provider.RequestJsonMode;
+            }
+            finally
+            {
+                _loadingAiFields = false;
+            }
 
             var model = preserveModel.Trim().Length > 0 ? preserveModel.Trim() : provider.PreferredModel;
 
@@ -4916,23 +5356,27 @@ namespace ChartAnalysis
 
 
 
+        private void LoadAiIntoPanel()
+        {
+            if (!_aiComboEditorsHooked) HookAiComboBoxEditors();
+        }
+
         /// <summary>
-        /// Shows only actionable model-load messages. The routine "Loaded N models" success line is
-        /// hidden so the AI settings panel stays clean.
+        /// Shows the template's "Changes are saved automatically." status line by default;
+        /// actionable model-load messages replace it.
         /// </summary>
-        private void ShowModelStatus(string? message)
+        private void ShowModelStatus(string? message, bool forceShow = false)
         {
             var text = message?.Trim() ?? string.Empty;
+            SetTextBrush(ModelStatusText, "MutedBrush");
 
-            if (text.Length == 0 || text.StartsWith("Loaded ", StringComparison.OrdinalIgnoreCase))
+            if (!forceShow && (text.Length == 0 || text.StartsWith("Loaded ", StringComparison.OrdinalIgnoreCase)))
             {
-                ModelStatusText.Text = string.Empty;
-                ModelStatusText.Visibility = Visibility.Collapsed;
+                ModelStatusText.Text = "Changes are saved automatically.";
                 return;
             }
 
-            ModelStatusText.Text = text;
-            ModelStatusText.Visibility = Visibility.Visible;
+            ModelStatusText.Text = text.Length == 0 ? "Changes are saved automatically." : text;
         }
 
         private void SetBusy(bool busy)
@@ -4968,15 +5412,18 @@ namespace ChartAnalysis
             UpdateAutoModeButton();
             EntryAlertPercentSlider.IsEnabled = !lockInputs;
             SilentAutoCaptureCheckBox.IsEnabled = !lockInputs;
+            AutoStartCheckBox.IsEnabled = !lockInputs;
             MinimizeToTrayCheckBox.IsEnabled = !lockInputs;
             CloseToTrayCheckBox.IsEnabled = !lockInputs;
-            AutoStartCheckBox.IsEnabled = !lockInputs;
+            AlwaysOnTopCheck.IsEnabled = !lockInputs;
             RefreshIntervalTextBox.IsEnabled = !lockInputs;
             ProviderComboBox.IsEnabled = !lockInputs;
             ModelComboBox.IsEnabled = !lockInputs;
             RefreshModelsButton.IsEnabled = !lockInputs;
             ApiBaseUrlTextBox.IsEnabled = !lockInputs;
             ApiKeyBox.IsEnabled = !lockInputs;
+            ApiKeyTextBox.IsEnabled = !lockInputs;
+            ShowApiKeyCheck.IsEnabled = !lockInputs;
             UpdateAiSettingsButtonsState();
             // Scrolling stays available so locked content can still be viewed.
             ResultsScrollViewer.IsEnabled = true;
@@ -5040,7 +5487,9 @@ namespace ChartAnalysis
         {
             var autoOn = _autoTimer.IsEnabled;
             AutoModeText.Text = autoOn ? "Auto: On" : "Auto: Off";
-            AutoModeDot.Visibility = autoOn ? Visibility.Visible : Visibility.Collapsed;
+            AutoModeDot.Visibility = Visibility.Visible;
+            AutoModeDot.SetResourceReference(
+                System.Windows.Shapes.Shape.FillProperty, autoOn ? "SuccessBrush" : "DangerBrush");
             SetToggleButtonPressed(AutoModeButton, pressed: autoOn);
             AutoModeButton.IsEnabled = autoOn || !_isBusy;
             AutoModeButton.ToolTip = autoOn

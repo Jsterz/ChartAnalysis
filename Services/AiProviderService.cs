@@ -47,82 +47,32 @@ public static class AiProviderCatalog
 {
     private const string ProviderNamePrefix = "name:";
 
-    // Prefilled providers, in alphabetical order. ApiKey is always empty here: the user
-    // pastes their own key, and Save persists it in ChartAnalysis.json as a saved override.
+    private static AiProviderDefinition Preset(string id, string name, string baseUrl) =>
+        new(id, name, baseUrl, string.Empty, string.Empty, Array.Empty<string>(), requestJsonMode: true);
+
+    // Provider list matches the AppTemplate reference app (alphabetical, Custom always last).
+    // ApiKey is always empty here: the user pastes their own key, and edits are saved into
+    // ChartAnalysis.json as a provider profile.
     private static readonly IReadOnlyList<AiProviderDefinition> BuiltIn = new[]
     {
-        new AiProviderDefinition(
-            "anthropic",
-            "Anthropic",
-            "https://api.anthropic.com/v1",
-            string.Empty,
-            string.Empty,
-            Array.Empty<string>(),
-            requestJsonMode: true,
-            preferredModel: "claude-sonnet-4-5"),
-        new AiProviderDefinition(
-            "gemini",
-            "Gemini",
-            "https://generativelanguage.googleapis.com/v1beta/openai",
-            string.Empty,
-            string.Empty,
-            Array.Empty<string>(),
-            requestJsonMode: true,
-            preferredModel: "gemini-2.5-flash"),
-        new AiProviderDefinition(
-            "groq",
-            "Groq",
-            "https://api.groq.com/openai/v1",
-            string.Empty,
-            string.Empty,
-            Array.Empty<string>(),
-            requestJsonMode: true,
-            preferredModel: "meta-llama/llama-4-scout-17b-16e-instruct"),
-        new AiProviderDefinition(
-            "mistral",
-            "Mistral",
-            "https://api.mistral.ai/v1",
-            string.Empty,
-            string.Empty,
-            Array.Empty<string>(),
-            requestJsonMode: true,
-            preferredModel: "mistral-small-latest"),
-        new AiProviderDefinition(
-            "nvidia",
-            "Nvidia",
-            "https://integrate.api.nvidia.com/v1",
-            string.Empty,
-            string.Empty,
-            Array.Empty<string>(),
-            requestJsonMode: true,
-            preferredModel: "meta/llama-3.2-11b-vision-instruct"),
-        new AiProviderDefinition(
-            "openai",
-            "OpenAI",
-            "https://api.openai.com/v1",
-            string.Empty,
-            string.Empty,
-            Array.Empty<string>(),
-            requestJsonMode: true,
-            preferredModel: "gpt-4o-mini"),
-        new AiProviderDefinition(
-            "openrouter",
-            "OpenRouter",
-            "https://openrouter.ai/api/v1",
-            string.Empty,
-            string.Empty,
-            Array.Empty<string>(),
-            requestJsonMode: true,
-            preferredModel: "openrouter/free"),
-        new AiProviderDefinition(
-            "together",
-            "Together",
-            "https://api.together.xyz/v1",
-            string.Empty,
-            string.Empty,
-            Array.Empty<string>(),
-            requestJsonMode: true,
-            preferredModel: "meta-llama/Llama-3.2-11B-Vision-Instruct"),
+        Preset("anthropic", "Anthropic", "https://api.anthropic.com/v1"),
+        Preset("baseten", "Baseten", "https://inference.baseten.co/v1"),
+        Preset("cerebras", "Cerebras", "https://api.cerebras.ai/v1"),
+        Preset("cloudflare", "Cloudflare", "https://api.cloudflare.com/client/v4/accounts/{account_id}/ai/v1"),
+        Preset("deepseek", "DeepSeek", "https://api.deepseek.com/v1"),
+        Preset("fireworks", "Fireworks AI", "https://api.fireworks.ai/inference/v1"),
+        Preset("gemini", "Gemini", "https://generativelanguage.googleapis.com/v1beta/openai"),
+        Preset("groq", "Groq", "https://api.groq.com/openai/v1"),
+        Preset("mistral", "Mistral AI", "https://api.mistral.ai/v1"),
+        Preset("modal", "Modal", "https://inference.us-west.modal.direct/v1"),
+        Preset("nvidia", "Nvidia", "https://integrate.api.nvidia.com/v1"),
+        Preset("openai", "OpenAI", "https://api.openai.com/v1"),
+        Preset("opencode", "OpenCode", "https://opencode.ai/inference/v1"),
+        Preset("openrouter", "OpenRouter", "https://openrouter.ai/api/v1"),
+        Preset("siliconflow", "SiliconFlow", "https://api.siliconflow.com/v1"),
+        Preset("together", "Together AI", "https://api.together.xyz/v1"),
+        Preset("tokenharbor", "Tokenharbor", "https://tokenharbor.ai/v1"),
+        Preset("zai", "Z.ai", "https://api.z.ai/api/paas/v4"),
     };
 
     // Guard for _savedProviders: settings load/save and UI dropdown reads can run on

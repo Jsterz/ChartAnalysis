@@ -5,12 +5,14 @@ namespace ChartAnalysis
     /// </summary>
     public static class AppInfo
     {
-        private const string FallbackVersion = "v0.1";
+        private const string FallbackVersion = "v1.0";
 
         public const string AppName = "Chart Analysis AI";
+        public const string Subtitle = "AI control panel";
         public const string DeveloperName = "Jonathan";
         public const string DeveloperRole = "Developer";
         public const string DeveloperLocation = "Hong Kong";
+        public const string DeveloperTitle = "Developer · Hong Kong";
 
         /// <summary>
         /// Short display version derived from the executing assembly version,
@@ -26,5 +28,8 @@ namespace ChartAnalysis
                     : $"v{version.Major}.{version.Minor}";
             }
         }
+
+        /// <summary>Alias matching the AppTemplate shell naming.</summary>
+        public static string VersionText => DisplayVersion;
     }
 }

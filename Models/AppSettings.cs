@@ -15,6 +15,13 @@ public enum AnalysisStrategy
 
 public sealed class AppSettings
 {
+    // Shell behaviour (merged from the AppTemplate shell; persisted in ChartAnalysis.json).
+    public bool RunAtStartup { get; set; }
+    public bool MinimizeToTrayOnMinimize { get; set; }
+    public bool MinimizeToTrayOnClose { get; set; }
+    public bool AlwaysOnTop { get; set; }
+    public string Theme { get; set; } = "Default";
+
     // No AI provider ships with the app: setup starts from the blank Custom entry and is filled
     // in from ChartAnalysis.json or typed by the user.
     public string ProviderId { get; set; } = "custom";

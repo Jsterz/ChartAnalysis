@@ -1,14 +1,13 @@
 # Chart Analysis AI
 
-> **Screenshot → AI → verdict.** Captures a chart window (e.g. Firefox showing an index
-> chart), sends it to an OpenAI-compatible vision API, and shows a structured
-> bull/bear/reversal analysis with scenarios, targets, and news context.
+> **Screenshot → AI → verdict.** Captures a chart window (for example a browser showing an index chart), sends it to an OpenAI-compatible vision model, and turns it into a structured technical verdict with scenarios, a price ladder and market news context.
 
 |  |  |
 |---|---|
 | 🎯 **Target** | A window showing a chart for a major index |
-| 🤖 **Provider** | Common providers prefilled (URL + model) - just paste your key; **Custom** for anything else |
-| 📊 **Output** | Trend + reversal badges, Bull/Bear probability bar, price ladder, evidence & indicators, structured news context |
+| 🤖 **Provider** | AppTemplate preset list (Anthropic, Baseten, Cerebras, Cloudflare, DeepSeek, Fireworks AI, Gemini, Groq, Mistral AI, Modal, Nvidia, OpenAI, OpenCode, OpenRouter, SiliconFlow, Together AI, Tokenharbor, Z.ai, Custom) |
+| 📊 **Output** | Trend + reversal badges, Bull/Bear probability bar, 3-column price ladder, evidence & indicators, structured news context |
+| 🪟 **Shell** | AppTemplate WPF shell: header actions, status bar, slide-out **Settings / AI / About** menu, card-based pages, tray, single instance, themes |
 
 ---
 
@@ -16,176 +15,148 @@
 
 ### 1 · Pick the market index
 
-`☰` → **Settings → Capture & Analyze → Market index** (default: **Hang Seng Index (HSI)**).
+`☰` → **Settings → CAPTURE & ANALYSIS → Market index** (default: **Hang Seng Index (HSI)**).
 
-- Alphabetical list of 12 major indices: CAC 40 · DAX · Dow Jones · FTSE 100 · Hang Seng · KOSPI · Nasdaq 100 · Nikkei 225 · S&P 500 · S&P/ASX 200 · Sensex · Shanghai Composite
-- A browser window/tab whose title contains the index keyword is auto-selected - or pick manually from the target-window list and click **Refresh**
+- Built-in indices include CAC 40, DAX, Dow Jones, FTSE 100, Hang Seng, KOSPI, Nasdaq 100, Nikkei 225, S&P 500, S&P/ASX 200, Sensex and Shanghai Composite.
+- A browser window/tab whose title contains the index keyword is auto-selected, or pick one manually from **Target window** and click **Refresh**.
 
-### 2 · Pick a provider and paste your key
+### 2 · Configure the AI provider
 
-`☰` → **Settings → AI settings**. Common providers are prefilled with their API base URL and a suggested vision model, so you only have to enter a key:
+`☰` → **AI** tab. The **PROVIDER** card has **Provider**, **API base URL**, and **API key** (with **Show**); the **MODELS & CONNECTION** card has **Models**, **Refresh**, status text, and **Test connection**.
 
-| Provider | Prefilled base URL | Suggested model |
-|---|---|---|
-| **Anthropic** | `https://api.anthropic.com/v1` | `claude-sonnet-4-5` |
-| **Gemini** | `https://generativelanguage.googleapis.com/v1beta/openai` | `gemini-2.5-flash` |
-| **Groq** | `https://api.groq.com/openai/v1` | `meta-llama/llama-4-scout-17b-16e-instruct` |
-| **Mistral** | `https://api.mistral.ai/v1` | `mistral-small-latest` |
-| **Nvidia** | `https://integrate.api.nvidia.com/v1` | `meta/llama-3.2-11b-vision-instruct` |
-| **OpenAI** | `https://api.openai.com/v1` | `gpt-4o-mini` |
-| **OpenRouter** | `https://openrouter.ai/api/v1` | `openrouter/free` |
-| **Together** | `https://api.together.xyz/v1` | `meta-llama/Llama-3.2-11B-Vision-Instruct` |
-| **Custom** | (blank - you enter it) | (you enter it) |
+- Selecting a provider preset fills its OpenAI-compatible base URL: Anthropic, Baseten, Cerebras, Cloudflare (`{account_id}` placeholder), DeepSeek, Fireworks AI, Gemini, Groq, Mistral AI, Modal, Nvidia, OpenAI, OpenCode, OpenRouter, SiliconFlow, Together AI, Tokenharbor, Z.ai, and Custom (blank).
+- Enter your API key, pick or type a model, or click **Refresh** to fetch `{base URL}/models`. **Test connection** verifies the endpoint and key.
+- Provider changes are saved automatically in **`ChartAnalysis.json` beside the executable**. Keys are stored in that file — do not share it.
+- **⟳ Restore defaults** in the AI footer resets the active provider to blank Custom (asks for confirmation first).
 
-- Select a provider, paste your **API key**, done. **Custom** (always last) covers anything else, e.g. a local Ollama server at `http://localhost:11434/v1` (key may be left blank there).
-- To keep the key for next time: **Save** (step 4). Saved keys/models persist in `ChartAnalysis.json` beside the EXE and override the prefilled entry - don't share that file.
-- **Delete** removes a saved entry again (enabled once saved).
+### 3 · Capture & Analyze
 
-### 3 · Pick the model
-
-- Each prefilled provider starts with a suggested vision model (table above). To browse what your key can access, click **Refresh**: it queries `{base URL}/models` with the URL + key entered and lists every chat model returned (free or paid; text-output models are kept, only non-text-output ones such as audio-only are excluded). You can also type a model name directly.
-- Versioned base URLs work: `https://api.z.ai/api/paas/v4/` → models from `/models`, chat at `/chat/completions` (handy under **Custom**).
-
-### 4 · Save
-
-- **Save** is enabled only after changing something in the AI settings section, and writes the provider (URL, key, model) to `ChartAnalysis.json`, so the next launch restores it. **Delete** removes a saved provider again and is enabled once one is saved.
-- Requests ask the provider for JSON (`response_format: json_object`); the prompt also asks for JSON and plain JSON responses parse fine either way.
+Use the **Capture & Analyze** button in the header. It is a single action button (not a mode): it never toggles/pushes down, and its fixed width allows the label to switch to **Stop** while an analysis is running without resizing the header.
 
 ---
 
-## Usage
+## Shell & navigation
 
-### Analysis header
+- **Header**: app icon/title/subtitle on the left; fixed-width **Capture & Analyze**, **Auto: Off/On**, **Newsfeed**, and **☰** buttons on the right. Buttons keep their size when labels/state change.
+- **Status bar**: status dot + main status on the left; next-run countdown / newsfeed details on the right.
+- **Menu**: the **☰** button slides in the right sidebar. It only opens the sidebar; choose a tab to open a page. Clicking the active tab closes its page. Clicking **☰** again retracts an open page first, then the menu.
+  - **Settings** — STARTUP & WINDOW card (**Start with Windows**, **Minimize to tray on minimize**, **Minimize on close**, **Always on top**, **Theme** dropdown) and CAPTURE & ANALYSIS card (market index, target window, strategy, focus delay, entry alert, silent auto capture, automatic refresh).
+  - **AI** — provider, connection and model controls in AppTemplate card layout.
+  - **About** — version, description, disclaimer and developer information.
+- The app never starts minimized; the window opens visible at its remembered/default size.
+- Any button click in the header, banner, content, newsfeed or image viewer automatically closes an open menu (retracting an open page first).
+- Mouse-only shell controls: Tab visits only dropdown and text-entry fields in each menu page. Esc closes an open dropdown, then an open page, then the menu; in the newsfeed it closes the stock chart/overlay before the view.
+- **Restore defaults** uses a themed confirmation dialog (Enter confirms, Esc cancels).
+- **Themes**: 18 built-in palettes via **Settings → Theme** (`Default` first). Switching themes applies immediately to all windows including the title bar; **Restore defaults** returns to `Default`.
+- **Tray**: left-click/double-click restores the app; right-click has **Open Chart Analysis AI**, **Capture && Analyze**, and **Exit**. Minimize-to-tray shows a one-time balloon. **Minimize on close** hides to tray when minimize-to-tray is also enabled, otherwise minimizes to the taskbar.
+- **Single instance**: a second launch activates the running window instead of starting another copy.
+- **Window**: 1480 × 760 default, minimum 480 × 420, clamped to the current work area. Settings persist in indented `ChartAnalysis.json` next to the executable (legacy `ChartAnalysis.ini` migrates automatically).
 
-Every view starts with a borderless **Analysis** header:
+---
 
-- Left: the **Analysis** title with a green status dot, then the live status line - app status, the auto-mode **Next run** countdown (or next market-open countdown), and the **AI timeout** countdown while a request is in flight.
-- Right, in order:
-  - **Capture & Analyze** - the blue primary action. Runs a capture + analysis; while a run is active its tooltip becomes **Stop analysis** and clicking it cancels the run.
-  - **Auto: Off / Auto: On** - starts or stops auto mode. While on, the label reads **Auto: On**, a green dot appears, the button stays highlighted, and its tooltip becomes **Stop auto mode**.
-  - **Newsfeed** - swaps the results view for the three-column newsfeed (see below).
-  - **☰** - opens the right-hand Settings / About drawer.
-- When the newsfeed view is open, the header subtitle switches from app status to newsfeed status (last update time · headline/event counts · next event · refresh interval).
-- The layout is responsive: Captured chart and AI verdict share one row on wide windows and stack on narrow ones; the Price Ladder, Evidence & Indicators and News Context cards sit side by side on wide windows and stack on narrow ones.
+## Auto mode
 
-### Capture & Analyze 📷
+- **Auto: Off** shows a red dot; **Auto: On** shows a green dot and the button stays highlighted. The dot space is reserved so the button width never changes.
+- Auto mode captures immediately when the market is open, then repeats on the shared refresh interval; when closed it waits and counts down to the next open.
+- With **Automatic refresh = 0**, repeats are disabled (auto mode reports that an interval is needed).
+- Settings inputs lock while auto mode runs. Clicking **Auto: On** stops auto mode and cancels any in-flight run; **Capture & Analyze** queues/brings the next capture forward.
+- **Silent capture in auto mode** uses the window buffer and parks the target at the desktop edge without stealing focus, restoring its position on stop/exit.
+- **Entry alert probability** flashes the taskbar when a returned bull/bear target's reach probability meets the threshold (at most once per 60 seconds).
 
-|  |  |
-|---|---|
-| **Trigger** | **Capture & Analyze** button, top right |
-| **While running** | Previous verdict stays on screen; history arrows still work; settings inputs lock (history + scrolling stay live). Button becomes **Stop analysis** (hover) to cancel. |
-| **On finish** | New verdict and captured chart replace the display straight away; the new entry is appended to session history |
-| **With auto mode on** | The button brings the next capture forward instead of starting a manual run (if an analysis is already running, the capture is queued to run right after it) |
+---
 
-- A manual capture brings the target window forward, waits for it to settle (bounds stable + two near-identical frames; blank frames rejected for the first 1.5 s, animated windows captured after 3 s), then restores it. Key/mouse input is briefly swallowed during the shot so a stray click can't change the image.
-- Closing the window exits by default. Tick **Closing the window would minimize to tray instead of exiting** (Settings → General) to hide to the tray instead; quit from the tray icon's **Exit**. **Minimize app to tray when the window is minimized** is on by default.
+## Captured chart, zoom, pan, history & viewer
 
-### Auto mode 🔁
+- **History**: `‹` `›` buttons and position counter step through up to 100 in-session analyses (128 MB byte budget); history is RAM-only.
+- **Zoom**: overlay zoom-out / zoom-in buttons zoom the captured chart from **1.0× to 3.0× in 0.25 steps**. A new capture/history selection resets zoom to 1.0×.
+- **Panning**: when zoomed in, drag the captured chart to pan around the image; the cursor changes to a move cursor. A click without dragging still opens the full-screen viewer. Panning is clamped so the image stays within the preview.
+- **Full-screen viewer**: fullscreen button or click preview opens the viewer; wheel/zoom buttons zoom 1.0×–3.0× and dragging pans when zoomed. Toolbar has **Copy image** and **Save as PNG…**. Click the background or press Esc to close.
+- **Captured-chart header**: visible timeframes from the AI and a capture source/age badge (`Captured: … · 5m ago`).
+- **Save report**: `.txt` formatted text or `.json` raw AI JSON.
+- **Copy analysis**: full formatted verdict text.
+- **View AI request & response**: non-modal window with **Input prompt**, **API response**, and **Copy chart** buttons; follows the current history position.
 
-|  |  |
-|---|---|
-| **Trigger** | **Auto: Off** button, top right - changes to **Auto: On** with a green dot and stays highlighted while on (**Stop auto mode** on hover) |
-| **Market open** | Captures immediately, then repeats on the **General refresh interval** |
-| **Market closed** | Stays armed; status line counts down to the next open; first capture runs at the open |
-| **Interval = 0** | No repeats. If the market is already open, auto mode does not start and the status bar asks for a refresh interval in General settings |
-| **While on** | Settings inputs lock; clicking **Auto: On** stops auto mode + cancels any in-flight run; **Capture & Analyze** queues/brings the next capture forward |
+---
 
-- Market hours e.g. HSI: 09:30–12:00 & 13:00–16:00 HKT, Mon–Fri.
-- **Silent by default** (`Capture silently while auto mode runs`, on): the chart window is read via its window buffer - never raised or focused, so no flicker. Each target is parked at the desktop edge (a sliver stays on screen so it keeps painting) for the whole session and restored exactly (position/state) on stop/exit. Background browser tabs are switched inside the parked window. A capture that can't produce a complete frame fails with a status message instead of stealing focus.
-- **Retries:** only transient HTTP statuses (408/429/500/502/503/504) retry, with growing waits, capped at **8 attempts or 10 minutes**. Timeouts/connection failures fail immediately. Exhausted quota/credits stops the run **and** turns auto mode off.
-- **Entry alert** (Options → Entry alert probability, auto mode only): flashes the taskbar when a returned bull/bear scenario target's reach probability reaches the threshold (at most once per 60 seconds).
+## AI verdict, price ladder, evidence & news context
 
-### Captured chart, history, copy & save
+Cards form the main content page. Captured chart and AI verdict sit side by side on wide windows and stack in long/narrow windows; lower cards similarly reflow.
 
-| Action | How |
-|---|---|
-| **Step through analyses** | `‹` `›` buttons in the **CAPTURED CHART** header, with a `1 of 1` position counter; each button disables at its end |
-| **Zoom** | Zoom out / zoom in buttons overlaid top-right on the preview - **1.0× to 3.0× in 0.25 steps**; disabled at the limits and reset to 1.0× on each new capture/history selection |
-| **Fullscreen** | Fullscreen button on the preview (or click the preview image) opens the full-screen viewer with **Copy image** and **Save as PNG…**; click the background or press Esc to close |
-| **Save report** | **Save** button in the captured chart header → dialog: `*.txt` = formatted text, `*.json` = raw AI JSON; default name `ChartAnalysis_2026-12-14_1430.txt` |
-| **Copy analysis** | Copy icon in the **AI VERDICT** header → full formatted text on the clipboard |
-| **View AI request & response** | Prompt/response icon in the **AI VERDICT** header opens a non-modal window with two read-only viewers (**Input prompt** and **API response**, each with a **Copy** button) plus a **Copy chart** button that copies the captured chart PNG to the clipboard; it follows the current history position |
+- **CAPTURED CHART** — history navigation, Save, zoom/pan/fullscreen, visible timeframes, capture badge.
+- **AI VERDICT** — confidence badge, request/response viewer and copy actions, large trend call, **Bull/Bear split** (normalized to 100, green/red two-segment bar, neutral `-` placeholder when unavailable), verdict badges (reversal + probability, reversal TF, chart TF, horizon, price, data quality), other possible signals, **AI Executive Insight**, **Recommendation**, **Risk Note**.
+- **PRICE LADDER & SCENARIOS** — three-column rows: resistance/support label on the left, price in the centre, reach probability on the right (e.g. `Resistance 2   22,400.00   (40%)`), with a highlighted `▸ PRICE NOW` row. Uses AI `priceLadder`, then prediction targets, then support/resistance fallback; duplicate/current rows dropped; empty state `None returned.`
+- **EVIDENCE & INDICATORS** — evidence bullets and wrapped indicator chips; empty lists show `None returned.`
+- **NEWS CONTEXT** — structured news highlight (headline, summary, `Source · Age`), legacy `newsContext` fallback, or `No news context returned.`. **View Full Newsfeed** switches to the newsfeed view without changing the analysis/history.
 
-- The captured chart header also shows the visible timeframes the AI identified (e.g. `1D / 1h / 10m`), and a badge on the preview shows capture source and age (`Captured: … · 5m ago`).
-- Copy/save always act on the entry at the current history position - they work while browsing older results and stay disabled until an analysis exists.
-- History is kept in RAM only for the session and is cleared when the app exits; stepping through history changes the main analysis screen only (the live heavyweight quotes keep updating).
-- Copied text includes: capture time · model · strategy/horizon · trend + confidence · bull/bear split · reversal + probability + timeframe · signal bias · other signals · visible/decision TFs · price · price ladder · indicators · support/resistance · every prediction scenario >10% with target probabilities & reasons · evidence · structured news highlight + news context · rationale · recommendation · risk note · disclaimer line.
-- Clipboard/file failures are reported in the status bar ("Analysis copied." / "Report saved to …") instead of crashing.
+---
 
-### AI verdict, price ladder, evidence & news context
+## Newsfeed
 
-The main screen is built from cards:
+The **Newsfeed** button slides the main results out and the newsfeed in; click again to return. In a **long/portrait view**, the three sections automatically stack as full-width cards in order — **Economic calendar**, **News feed**, **HSI heavyweights** — so text and scrollbars stay readable. Wide views keep them side by side with draggable splitters. Each section is an independent card on the app background, matching the main content page.
 
-- **CAPTURED CHART** - history navigation, Save, zoom/fullscreen preview, visible timeframes, capture badge.
-- **AI VERDICT** - confidence badge, raw request/response viewer and copy icon, the large trend call, a **Bull/Bear probability split** (labels plus one green/red two-segment bar; both sides are normalized to total 100, one supplied side implies the other, and if only prediction scenarios exist they are summed per side; with no usable evidence the labels show `-` and the bar stays neutral grey), verdict badges (reversal signal + probability, reversal timeframe, chart timeframe, horizon, price, data quality), **other possible signals** badges, **AI Executive Insight**, **Recommendation** and **Risk Note**.
-- **PRICE LADDER & SCENARIOS** - rows sorted top-down around the current price: nearest resistance levels above in blue, a highlighted `▸ PRICE NOW` row, and nearest support levels below in red; each row shows its label, price and reach probability when supplied. Uses the AI's `priceLadder` first, then falls back to prediction target prices and finally support/resistance strings; duplicate/current rows are dropped and nothing is invented. When a current price is available the `▸ PRICE NOW` row is always shown; only when there is no current price and no levels does the card show `None returned.`
-- **EVIDENCE & INDICATORS** - **Evidence** as bullet points and **Indicators** as wrapped chips; each empty list shows `None returned.`
-- **NEWS CONTEXT** - the AI's structured **News Highlight**: bold headline, summary (or the legacy `newsContext` text when no summary was supplied), and a `Source · Age` line only from supplied values. Without a structured headline the legacy `newsContext` is shown alone; when both are empty the card says `No news context returned.` instead of fabricating a story. **View Full Newsfeed** switches to the newsfeed view without changing the displayed analysis or history position.
+**Header controls**: **Updated HH:mm:ss local**, **Important only** (filters headlines; calendar is always important-G20; heavyweights unaffected), and **Refresh** (reloads all three sections, resets scroll).
 
-### Newsfeed 📰
+- 🗓️ **Economic calendar** — previous day through Sunday (FXEmpire/MQL5), important G20 events, date separators, impact dots, **COMING UP** countdown banner; click/Enter expands details (impact, scheduled time, timing, actual/expected/prior, revisions). Actuals show green when beating forecast and red when missing. Opens near the most recent past event and auto-advances as events pass.
+- 📰 **News feed** — merged RSS (CNBC, MarketWatch, NYT Business, Al Jazeera), last 24 hours, newest first. Important headlines highlighted; click/Enter expands summary/source/time and **Open article ↗**.
+- 🏆 **HSI heavyweights** — see below.
 
-The **Newsfeed** button slides the main results out to the left and the newsfeed in from the right; click it again to slide back. While open, the main status bar shows newsfeed status (updated time · headline/event counts · next event · interval) instead of app status.
+### Index heavyweights, mini trends & daily chart
 
-**Header controls**
+- Up to the 100 heaviest constituents for the selected index, heaviest first; updates when **Market index** changes.
+- **Chg %** — delayed change from Tencent with Yahoo Finance and Stooq fallbacks; loads at startup and refreshes on the shared interval while the market is open. Uncovered indices show `-`.
+- **Trend** — real sparkline from up to 30 recent daily closes, loaded lazily per realized row, coalesced/capped at four concurrent requests and cached for 10 minutes. Line colour follows direction.
+- **Change distribution** — four colour-coded buckets: `≤ -2%` red, `-2%…0%` light red, `0%…+2%` light green, `≥ +2%` green.
+- **Daily chart overlay** — click a stock code or sparkline to load historical daily OHLC + volume + 20-day MA; slides over Calendar + News while the heavyweights card stays visible. Close with `✕` or Esc; opening Settings/About does not close it. Only HK/US/mainland constituents have daily history; failures show in the overlay status line.
+- A new analysis snapshots the heavyweight context sent to the AI; history browsing does not rewind live quotes.
+- Constituent lists are built-in snapshots in `Services/IndexCatalog.cs`.
 
-- **Updated HH:mm:ss local** - time of the last successful refresh.
-- **Important only** - toggle; highlighted and pressed-in while active. Filters the news headlines to important items only (the count pill shows `N of M headlines`), resets the news list to the top and repositions the calendar. The calendar is always important-G20 only, so the toggle does not affect it; heavyweights are not filtered.
-- **Refresh** - reloads all three columns (news, calendar, heavyweight quotes) and resets their scroll (news to top, calendar to the next event, heavyweights to top).
+---
 
-**The three columns**
+## What gets sent to the AI
 
-- 🗓️ **Economic calendar** - previous day → Sunday this week (FXEmpire/MQL5), showing only important events from G20 countries (High impact, or a major release such as CPI/rate decisions/GDP/payrolls when only an unknown impact is supplied). Shows date separators, impact dots, and highlights the next upcoming event with a **COMING UP** countdown banner. Click an event (or press Enter) to expand its full details: impact, scheduled time, timing/status, actual/expected/prior and any revision. Opens on the most recent past shown event (next upcoming right below) and auto-jumps as events pass. Once an actual is reported it shows **green** when it beats the expected value and **red** when it falls short (neutral when equal or unparseable).
-- 📰 **News Feed** - merged RSS (CNBC, MarketWatch, NYT Business, Al Jazeera), last 24 h, newest first. Important headlines are highlighted. Click a headline (or press Enter) to expand its summary, source and published time, plus **Open article ↗** to open it in the browser.
-- 🏆 **Index heavyweights** - see next section.
-
-The three cards stay side by side with draggable splitters on wide windows and rearrange/stack on narrower windows without losing scroll position or expanded rows.
-
-### Index heavyweights, mini trends & daily chart 🏆
-
-- Right-hand column of the newsfeed: up to the **100 heaviest constituents**, heaviest first. Changes immediately when you pick a different **Market index**.
-- Smaller indices show all: Dow Jones & Sensex = 30, CAC 40 & DAX = 40.
-- **Chg %** = delayed % change for HK/US/mainland listings, fetched from Tencent with Yahoo Finance and Stooq fallbacks when the primary feed fails. Loads at startup, then refreshes on the shared interval **only while the selected market is open** (plus on Refresh). Uncovered indices (CAC 40, DAX, FTSE 100, KOSPI, Nikkei 225, S&P/ASX 200, Sensex) show `-`.
-- **Mini trends** - the **Trend** column draws a real sparkline from up to **30 recent daily closing prices**, loaded lazily only when a heavyweight row is realized (the list is virtualized), never placeholder or fabricated data. Requests are coalesced per symbol into a single fetch, capped at four concurrent fetches, and successful results are cached for **10 minutes**; failed or empty history leaves that row's sparkline blank and the next row load retries. The line colour follows the row's change direction (green/red/dull variants, neutral grey when unquoted).
-- **Change distribution** bar above the list counts quoted constituents per bucket - `≤ -2%` strong red · `-2%…0%` dull red · `0%…+2%` dull green (exactly 0% counts here) · `≥ +2%` strong green. Hidden when there's no live data.
-- **Daily chart overlay** - click a stock **code** or its **trend sparkline** to open the historical daily chart. The overlay lives inside the newsfeed columns and, in the wide layout, slides in from the right over **Calendar + News** while the **Index heavyweights** column stays visible and interactive. It shows the stock name and code, "Historical daily OHLC · last 180 trading sessions", a last-session stats line (date, close, change, range, MA20) and a daily OHLC + volume + 20-day MA chart. Close it with the top-right `✕` or **Esc** (it slides back out); closing the newsfeed closes it immediately, and opening Settings/About does not close it. Selecting another stock's code or trend while it is open updates the title, stats and history in place without replaying the slide; only the latest selection's history request can render. Daily history is available for Hong Kong, US and mainland China constituents only - other indices show an unavailable message; the service tries Tencent first, then Yahoo Finance and Stooq before reporting failure, requests time out after 15 seconds, and failures are shown in the overlay's status line (click again to retry).
-- A new analysis snapshots the heavyweights sent to the AI and shows that snapshot when the analysis completes; stepping through history does not rewind the live heavyweight quotes.
-- Constituent lists are built-in snapshots - update `Services/IndexCatalog.cs` when an index rebalances.
-
-### Settings & About drawer
-
-Click **☰** to slide in the full-height right drawer (up to 760 px wide over a dimming backdrop). It opens on its root **MENU** page with **Settings** and **About** entries; picking one swaps the drawer content to that page and its **Back** button returns to the root page. Clicking **☰** again, clicking the backdrop, or pressing **Esc** closes the drawer (Esc closes the fullscreen viewer first, then the daily chart, then the drawer, then the newsfeed). Opening the drawer over the newsfeed keeps the newsfeed open underneath.
-
-**Settings page** - cards arranged in a fixed two-column grid (only the drawer width is responsive):
-
-- **General** - Behavior: **Minimize app to tray when the window is minimized** (on by default), **Closing the window would minimize to tray instead of exiting** (off by default), **Automatically start app on Windows startup** (off by default); the tray icon is always available (right-click → Open ChartAnalysis / Capture & Analyze / Exit). Automatic refresh: **Refresh interval (seconds)** (default `60`, `0` = off, otherwise between 10 and 86400). Press Enter to apply (an invalid value shows an error and keeps focus); leaving the field applies a valid value and reverts an invalid one to the saved interval. One shared interval drives auto-mode captures, heavyweight quotes, news and calendar refreshes and applies immediately; it persists with the saved AI providers in `ChartAnalysis.json` beside the EXE (no settings are written under `%AppData%`).
-- **Capture & Analyze** - **Market index** and the target-window dropdown with **Refresh**.
-- **Options** - **Analysis strategy**, **Focus delay**, **Capture silently while auto mode runs** and **Entry alert probability (auto mode only)** (see the Options table below).
-- **AI settings** - **Provider** (prefilled or Custom), **API base URL**, **API key**, **Models** with **Refresh**, status line, **Delete** (enabled once saved) and **Save** (enabled only when the AI settings differ from the last saved values; writes `ChartAnalysis.json` beside the EXE).
-
-**About page** - shows **Chart Analysis AI**, the version (**`v0.1`**, derived from the assembly version `0.1.0`), a **What it does** card describing the screenshot → AI → verdict workflow, and the **Disclaimer** card ("This app provides automated chart interpretation, not financial advice. Always verify levels and signals yourself.").
-
-### Scrollbars
-
-All scrollbars in the app (main results, Settings and About pages, newsfeed lists, combo-box dropdowns and the AI request/response viewer) are slim **overlay scrollbars** that float over the content instead of reserving width, so showing them never shifts cards or text. They are hidden at idle and appear only while actually scrolling (mouse wheel, keyboard, or dragging the thumb), then hide again **700 ms** after the last offset change; while a thumb is held down, hiding is postponed until it is released.
-
-### What gets sent to the AI 📤
-
-Each analysis sends the chart screenshot **plus** text the app already has:
+Each analysis sends the chart screenshot plus text the app already has:
 
 - Heavyweight quote context (same list as above)
-- Latest news headlines - newest 25, time + headline only
-- **Released** calendar events only - 12 most recent, with actual/expected/prior (upcoming events are not sent)
+- Latest 25 news headlines, time + headline only
+- Released calendar events only — 12 most recent with actual/expected/prior (upcoming events are not sent)
 
-The prompt asks the AI to copy any highlighted headline, source and age exactly from these supplied items (or return null) and never invent news. The result is shown in the **NEWS CONTEXT** card as a structured highlight plus the legacy `newsContext` note. If the newsfeed/calendar haven't loaded yet, the analysis simply goes out with whatever sections are available.
+The prompt asks the AI to copy any highlighted headline, source and age exactly from supplied items (or return null) and never invent news. If feeds have not loaded yet, the analysis proceeds with whatever sections are available.
 
-### Options (Settings → Options)
+---
+
+## What the AI returns
+
+The chart may show one timeframe or several stacked. The prompt asks the AI to list every readable label in `visibleTimeframes` and pick `decisionTimeframe` from the strategy. The app requests one JSON object:
+
+| Field | Shown as |
+|---|---|
+| Trend (bullish/bearish/sideways) + confidence | Large verdict headline and confidence badge |
+| Bull/bear probabilities | Bull/Bear labels and two-segment bar, normalized to 100; fallback to scenarios; neutral placeholder when unavailable |
+| Reversal signal + probability + timeframe | Reversal badges |
+| Other possible signals + bias | Signal badges |
+| Strategy horizon, chart timeframe, price, data quality | Verdict badges |
+| Visible chart timeframes | Captured chart header |
+| Price ladder | Price Ladder card (label / price / probability columns) |
+| Support/resistance levels | Ladder fallback and reports |
+| Indicators and evidence | Evidence & Indicators card |
+| Swing scenarios with probability + targets | Ladder/split/alert/report fallbacks; scenarios ≤ 10% omitted from reports/alerts |
+| News highlight / `newsContext` | News Context card |
+| Rationale, recommendation, risk note | AI Verdict card |
+| Raw JSON / formatted text | Save report and Copy analysis |
+
+Card placeholders (`None returned.`, `No news context returned.`, `No risk note returned.`) are used when fields are absent; values are never fabricated.
+
+---
+
+## Options (Settings → CAPTURE & ANALYSIS)
 
 | Setting | What it does |
 |---|---|
-| **Analysis strategy** | Sets horizon + decision timeframe (see table below) |
-| **Focus delay (ms)** | Slider 0–1000, steps of 100 (default `100`). It's a *minimum* wait - the settle polling above still applies. |
-| **Entry alert probability** | Slider Off, then 60% → 95% in 5-point steps (default `60%`). Auto mode only: flashes the taskbar when any returned bull/bear target reaches it (at most once per 60 s). Changing strategy leaves this unchanged. |
-| **Capture silently while auto mode runs** | On by default (see Auto mode). Clear it for visible brought-to-front captures. |
+| **Analysis strategy** | Sets horizon + decision timeframe |
+| **Focus delay (ms)** | Minimum wait 0–1000 ms in 100 ms steps (default 100); settle polling still applies |
+| **Entry alert probability** | Slider Off, then 60% → 95% in 5-point steps (default 60%). Auto mode only |
+| **Capture silently in auto mode** | On by default; clears auto mode's window-buffer capture to use visible brought-to-front captures |
+| **Automatic refresh (seconds)** | Default 60, `0` = off, otherwise 10–86400; one interval drives auto-mode captures, quotes, news and calendar and applies immediately |
 
 **Strategies**
 
@@ -194,33 +165,6 @@ The prompt asks the AI to copy any highlighted headline, source and age exactly 
 | **Scalping** | < 1 hour | Lowest visible sub-hourly TF (e.g. `10m`) |
 | **Swing** ⭐ default | < 1 day | Hourly chart (`1h`) |
 | **Investing** | 1 day+ | Daily chart (`1D`) or higher |
-
----
-
-## What the AI returns
-
-The chart may show one timeframe (`5m`) or several stacked (`1D` / `1h` / `10m`). The prompt asks the AI to list every readable label in `visibleTimeframes` and pick `decisionTimeframe` from the strategy - that drives the reversal call and scenario targets. E.g. with **Swing**, a `1D/1h/10m` chart is decided on the `1h` panel. If the preferred timeframe isn't visible, reversals are flagged as warnings and targets as provisional.
-
-The app requests one JSON object:
-
-| Field | Shown as |
-|---|---|
-| Current trend (bullish / bearish / sideways) + confidence | Large verdict headline and confidence badge |
-| Bull/bear probabilities (`bullProbability`, `bearProbability`) | Bull/Bear labels and the two-segment probability bar - normalized to total 100; one side implies the other; falls back to summing bull/bear prediction scenarios; placeholder `-`/neutral grey when nothing usable is returned |
-| Reversal signal + probability (on `reversalTimeframe`) | Reversal verdict badge (with probability) and Reversal TF badge |
-| Other possible signals (incl. hidden divergences, strong momentum) + overall bias | Signal badges - shown even when they conflict with the main call |
-| Strategy horizon, chart timeframe, current price, data quality | Verdict badges |
-| Visible chart timeframes | Captured chart header, next to **CAPTURED CHART** |
-| Price ladder (`priceLadder`: nearest levels above/below with label, side, probability) | **PRICE LADDER & SCENARIOS** card - nearest two resistances (blue) and two supports (red) plus the highlighted `PRICE NOW` row; falls back to prediction target prices, then support/resistance strings; duplicate/current rows dropped, never invented |
-| Support / resistance levels | Price-ladder fallback and copied/saved reports |
-| Visible indicators | **INDICATORS** chips in the Evidence & Indicators card |
-| Concrete evidence from the chart | **EVIDENCE** bullets in the Evidence & Indicators card |
-| Swing scenarios (`predictions`: Reversal/Continuation Bull/Bear), each with probability + up to 2 targets | Feed the price-ladder and bull/bear-split fallbacks, the entry alert and the report; scenarios ≤ 10% are omitted from the report and alerts. The main screen's **PRICE LADDER & SCENARIOS** card replaces the old separate prediction panel |
-| Structured news highlight (`newsHighlight`: headline, source, age, summary) | **NEWS CONTEXT** card - bold headline, summary/fallback body and `Source · Age` only from supplied values; `newsContext` alone if no structured headline; neutral placeholder when empty |
-| News context note (`newsContext`) | Summary fallback in the **NEWS CONTEXT** card, and the report's legacy news section |
-| AI Executive Insight (`rationale`), `recommendation`, `riskNote` | **AI EXECUTIVE INSIGHT**, **RECOMMENDATION** and **RISK NOTE** sections in the AI Verdict card |
-
-Card placeholders (`None returned.` / `No news context returned.` / `No risk note returned.`) are used whenever a field is absent - levels, probabilities and headlines are never fabricated. The raw AI JSON is no longer shown inline (use **Save report → *.json** for it); all parsed fields appear in the cards above and in **Copy analysis** / **Save report → *.txt**.
 
 ---
 
@@ -233,9 +177,13 @@ dotnet build ChartAnalysis.slnx -c Debug
 dotnet test ChartAnalysis.slnx -c Debug
 ```
 
-`dotnet test` builds the solution and runs the MSTest suite in `ChartAnalysis.Tests` (models, parsing, prompt/schema contracts, dashboard factory, trend cache, app info and auto-hide scrollbar behavior).
+Release build produces a compressed, self-contained single-file win-x64 executable in `bin\Release\ChartAnalysis.exe` (intermediate output in `bin\Release\_build`):
 
-The original dependency-free console checks in `ChartAnalysis.Tests/Program.cs` can still be run directly if you want them without the test runner (optional):
+```powershell
+dotnet build ChartAnalysis.csproj -c Release
+```
+
+`dotnet test` runs the MSTest suite in `ChartAnalysis.Tests` (models, parsing, prompt/schema contracts, dashboard factory, trend cache, settings file, app info, auto-hide scrollbar behavior). The optional dependency-free checks in `ChartAnalysis.Tests/Program.cs` can be run with:
 
 ```powershell
 dotnet run --project ChartAnalysis.Tests
