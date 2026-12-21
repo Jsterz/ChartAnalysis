@@ -85,6 +85,15 @@ public sealed class AiAnalysisService
               Mixed, or None. Do not invent signals; if none are visible, return an empty list.
             - Key levels: quote only visible numbers. If labels are unreadable, write "not readable".
               Also provide the current/last price as a plain number in currentPrice (e.g. 22354.21).
+              For the price ladder, give each level a probability 0-100 that price will actually REACH that
+              level starting from currentPrice over the {profile.Label} horizon. This is a reach probability
+              from the current price, not the probability that the level holds, bounces or rejects. Keep it
+              consistent with the stated trend and bull/bear bias: if the trend is Bullish, levels above
+              (resistance) should be more likely to be reached than levels below (support) at comparable
+              distance; if Bearish, levels below (support) should be more likely than levels above
+              (resistance); if Sideways, keep reach probabilities balanced around 50% and driven mainly by
+              distance. Nearer levels on the same side must have higher probability than farther levels, and
+              probability should decrease as distance from currentPrice increases.
             - Horizon assumed ({profile.HoldingPeriod}).
             - Swing prediction: identify every major scenario that has more than a 10% chance, using the
               labels "Reversal Bull", "Continuation Bull", "Reversal Bear" and "Continuation Bear".
@@ -129,7 +138,7 @@ public sealed class AiAnalysisService
               "price": "numeric level price (never a row equal to currentPrice)",
               "label": "short level label, e.g. 'Resistance 1' or 'Support 1'",
               "side": "resistance | support",
-              "probability": "numeric 0-100 or null",
+              "probability": "numeric 0-100: estimated probability that price will reach/touch this level from currentPrice within the horizon, aligned with trend and bull/bear bias (not a bounce/hold probability), or null",
               "targetPrice": "numeric target price for this level or null",
               "pullbackPercent": "numeric acceptable pullback percent after reaching this level (0-100) or null",
               "reason": "short reason naming the visible chart feature this level reacts to"
@@ -163,6 +172,7 @@ public sealed class AiAnalysisService
         Additional rules:
         - bullProbability and bearProbability must be plain numbers in the 0-100 range and must sum to 100.
         - priceLadder must list the two nearest meaningful levels above the current price with side "resistance" and the two nearest meaningful levels below it with side "support". Each entry is an object with numeric price, string label, string side ("resistance" or "support"), numeric or null probability, numeric or null targetPrice, numeric or null pullbackPercent (acceptable pullback after reaching the level), and string reason. Do not duplicate the current price as a ladder row.
+        - priceLadder probability is the estimated chance (0-100) that price will REACH that level starting from currentPrice within the selected horizon, not the chance that the level holds, bounces or rejects. Align it with the stated trend and bullProbability/bearProbability: on a Bullish trend, resistance levels above currentPrice must have higher reach probabilities than support levels below at comparable distance; on a Bearish trend, support levels below must have higher reach probabilities than resistance levels above at comparable distance; on Sideways, keep reach probabilities balanced around 50% and driven mainly by distance. Nearer levels on the same side must have higher probability than farther levels, and reach probability must decrease as distance from currentPrice increases.
         - newsHighlight is an object with headline, source, age and summary, or null. Copy headline, source and age only from the supplied news context. Use null when no relevant supplied item exists, and never invent headlines, sources, ages or citations.
         - Display mappings: rationale = AI Executive Insight; recommendation = Recommendation; evidence = bullets; indicators = chips; currentPrice = PRICE NOW; reversalSignal, reversalProbability, reversalTimeframe, swingHorizon, timeframe and decisionTimeframe = verdict badges.
         """;
