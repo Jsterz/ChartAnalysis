@@ -22,10 +22,6 @@ public sealed class PriceLadderDisplayItem
     /// <summary>The reach probability as display text (e.g. "45%"), or blank when none was returned.</summary>
     public string ProbabilityText { get; init; } = string.Empty;
 
-    /// <summary>The probability shown beside the target price as parenthesized text (e.g. "(45%)"), or blank.</summary>
-    public string ProbabilityDisplayText =>
-        string.IsNullOrWhiteSpace(ProbabilityText) ? string.Empty : $"({ProbabilityText})";
-
     /// <summary>The acceptable pullback as parenthesized display text (e.g. "(20%)"), or blank.</summary>
     public string PullbackText { get; init; } = string.Empty;
 
