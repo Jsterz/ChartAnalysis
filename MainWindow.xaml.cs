@@ -28,10 +28,10 @@ namespace ChartAnalysis
         private readonly AiAnalysisService _aiService = new();
         private readonly AiProviderService _providerService = new();
         private readonly StockQuoteService _quoteService = new();
-        // One shared sparkline-history cache for the window's lifetime: coalesces
+        // One shared intraday-trend cache for the window's lifetime: coalesces
         // concurrent symbol requests, caps in-flight fetches and replays fresh
         // results; cancelled on the real close path (see MainWindow_Closing).
-        private readonly ConstituentTrendCache _trendCache;
+        private readonly ConstituentIntradayTrendCache _trendCache;
         private readonly DispatcherTimer _autoTimer = new();
         private readonly DispatcherTimer _countdownTimer = new();
         private readonly DispatcherTimer _analysisTimeoutTimer = new();
@@ -74,9 +74,6 @@ namespace ChartAnalysis
         private double _viewerPanStartY;
         private double _viewerPanX;
         private double _viewerPanY;
-        private bool _viewerWindowFullscreen;
-        private WindowState _viewerRestoreWindowState = WindowState.Maximized;
-        private WindowStyle _viewerRestoreWindowStyle = WindowStyle.SingleBorderWindow;
 
         private readonly SettingsService _settingsService;
         private AppSettings _settings;
@@ -88,7 +85,6 @@ namespace ChartAnalysis
         private bool _autoStoppedOnCancel;
         private byte[]? _lastImageBytes;
         private byte[]? _viewerImageBytes;
-        private string _viewerImageLabel = "chart";
         private string _lastImageSource = string.Empty;
         private DateTime? _nextRunAt;
         private DateTime? _analysisDeadline;
@@ -203,7 +199,7 @@ namespace ChartAnalysis
             if (Width > workArea.Width) Width = workArea.Width;
             if (Height > workArea.Height) Height = workArea.Height;
 
-            _trendCache = new ConstituentTrendCache(ConstituentTrendCache.CreateLoader(_quoteService));
+            _trendCache = new ConstituentIntradayTrendCache(ConstituentIntradayTrendCache.CreateLoader());
 
             // The About page always shows the running build's metadata.
             AboutVersionText.Text = AppInfo.VersionText;
@@ -671,6 +667,16 @@ namespace ChartAnalysis
         {
             if (sender is not Image image || image.Source is null) return;
 
+            if (e.ClickCount == 2 && _chartZoom > ChartZoomMin + 0.0001)
+            {
+                _chartPanning = false;
+                _chartPanMoved = false;
+                if (image.IsMouseCaptured) image.ReleaseMouseCapture();
+                ResetChartZoom();
+                e.Handled = true;
+                return;
+            }
+
             if (_chartZoom <= ChartZoomMin + 0.0001)
             {
                 OpenPreviewImageViewer(image);
@@ -728,29 +734,19 @@ namespace ChartAnalysis
             _chartPanMoved = false;
         }
 
-        private void FullscreenPreviewButton_Click(object sender, RoutedEventArgs e)
-        {
-            if (PreviewImage.Source is null) return;
-
-            OpenPreviewImageViewer(PreviewImage);
-            e.Handled = true;
-        }
-
         /// <summary>
-        /// Opens the existing fullscreen image viewer for the analyzed chart preview.
-        /// Shared by clicking the preview image and the overlay fullscreen button.
+        /// Opens the existing full-screen image viewer for the analyzed chart preview.
+        /// Shared by clicking the preview image and its keyboard/mouse gesture.
         /// </summary>
         private void OpenPreviewImageViewer(Image image)
         {
             _viewerImageBytes = _lastImageBytes;
-            _viewerImageLabel = "chart";
 
             FullScreenImage.Source = image.Source;
             ViewerStatusText.Text = string.Empty;
 
             var canExport = _viewerImageBytes is { Length: > 0 };
             CopySnapshotButton.IsEnabled = canExport;
-            SaveSnapshotButton.IsEnabled = canExport;
 
             // Every snapshot starts at 1.0x.
             _viewerZoom = ChartZoomMin;
@@ -821,10 +817,6 @@ namespace ChartAnalysis
             var hasImage = PreviewImage?.Source is not null;
             ZoomInButton.IsEnabled = hasImage && _chartZoom < ChartZoomMax - 0.0001;
             ZoomOutButton.IsEnabled = hasImage && _chartZoom > ChartZoomMin + 0.0001;
-            if (FullscreenPreviewButton is not null)
-            {
-                FullscreenPreviewButton.IsEnabled = hasImage && _lastImageBytes is { Length: > 0 };
-            }
         }
 
         private void ImageViewerLayer_MouseLeftButtonDown(object sender, System.Windows.Input.MouseButtonEventArgs e)
@@ -836,7 +828,28 @@ namespace ChartAnalysis
         private void FullScreenImage_MouseLeftButtonDown(object sender, System.Windows.Input.MouseButtonEventArgs e)
         {
             if (sender is not Image image || image.Source is null) return;
-            if (_viewerZoom <= ChartZoomMin + 0.0001) return;
+
+            // Double-click while zoomed in returns to fully zoomed out (fit).
+            if (e.ClickCount == 2 && _viewerZoom > ChartZoomMin + 0.0001)
+            {
+                _viewerPanning = false;
+                _viewerPanMoved = false;
+                if (image.IsMouseCaptured) image.ReleaseMouseCapture();
+                _viewerPanX = 0;
+                _viewerPanY = 0;
+                SetViewerZoom(ChartZoomMin);
+                e.Handled = true;
+                return;
+            }
+
+            // Clicking the expanded chart again returns to the normal Analysis view,
+            // the same way Esc closes it. While zoomed in, the click pans instead.
+            if (_viewerZoom <= ChartZoomMin + 0.0001)
+            {
+                CloseImageViewer();
+                e.Handled = true;
+                return;
+            }
 
             _viewerPanning = true;
             _viewerPanMoved = false;
@@ -889,11 +902,9 @@ namespace ChartAnalysis
             FullScreenImage.Source = null;
             _viewerImageBytes = null;
             _viewerZoom = ChartZoomMin;
+            _viewerPanX = 0;
+            _viewerPanY = 0;
             ApplyViewerZoom();
-            if (_viewerWindowFullscreen)
-            {
-                ToggleViewerWindowFullscreen(enter: false);
-            }
         }
 
         private void ViewerZoomInButton_Click(object sender, RoutedEventArgs e)
@@ -960,67 +971,6 @@ namespace ChartAnalysis
             var hasImage = FullScreenImage?.Source is not null;
             ViewerZoomInButton.IsEnabled = hasImage && _viewerZoom < ChartZoomMax - 0.0001;
             ViewerZoomOutButton.IsEnabled = hasImage && _viewerZoom > ChartZoomMin + 0.0001;
-        }
-
-        private void ViewerExpandButton_Click(object sender, RoutedEventArgs e)
-        {
-            ToggleViewerWindowFullscreen(enter: !_viewerWindowFullscreen);
-        }
-
-        private void ToggleViewerWindowFullscreen(bool enter)
-        {
-            if (_viewerWindowFullscreen == enter) return;
-            _viewerWindowFullscreen = enter;
-            if (enter)
-            {
-                _viewerRestoreWindowState = WindowState;
-                _viewerRestoreWindowStyle = WindowStyle;
-                WindowStyle = WindowStyle.None;
-                WindowState = WindowState.Normal;
-                WindowState = WindowState.Maximized;
-            }
-            else
-            {
-                WindowStyle = _viewerRestoreWindowStyle;
-                WindowState = _viewerRestoreWindowState;
-            }
-
-            if (ViewerExpandButton is not null)
-            {
-                ViewerExpandButton.Content = enter ? "\uE73F" : "\uE740";
-                ViewerExpandButton.ToolTip = enter ? "Exit fullscreen" : "Toggle fullscreen";
-            }
-        }
-
-        private void SaveSnapshotButton_Click(object sender, RoutedEventArgs e)
-        {
-            if (_viewerImageBytes is not { Length: > 0 } bytes) return;
-
-            var dialog = new Microsoft.Win32.SaveFileDialog
-            {
-                Title = "Save snapshot",
-                Filter = "PNG image (*.png)|*.png",
-                DefaultExt = ".png",
-                AddExtension = true,
-                FileName = $"ChartAnalysis-{_viewerImageLabel}-{DateTime.Now:yyyyMMdd-HHmmss}.png"
-            };
-
-            if (dialog.ShowDialog(this) == true)
-            {
-                try
-                {
-                    File.WriteAllBytes(dialog.FileName, bytes);
-                    ViewerStatusText.Text = "Saved " + Path.GetFileName(dialog.FileName);
-                    SetStatus("Snapshot saved to " + dialog.FileName);
-                }
-                catch (Exception ex)
-                {
-                    ViewerStatusText.Text = "Could not save the snapshot.";
-                    SetStatus("Could not save snapshot: " + ex.Message, true);
-                }
-            }
-
-            e.Handled = true;
         }
 
         private void CopySnapshotButton_Click(object sender, RoutedEventArgs e)
@@ -1342,6 +1292,30 @@ namespace ChartAnalysis
 
         private void MainWindow_PreviewKeyDown(object sender, System.Windows.Input.KeyEventArgs e)
         {
+            // On the Analysis page, Left/Right step through the stored analysis history
+            // like the header arrows. Skip while typing, dragging a slider, in a dropdown,
+            // viewing an expanded chart, or while a menu is open.
+            if ((e.Key == System.Windows.Input.Key.Left || e.Key == System.Windows.Input.Key.Right)
+                && _activeSection == ContentSection.Analysis
+                && _analysisHistory.Count > 0
+                && ImageViewerLayer.Visibility != Visibility.Visible
+                && _activeMenuPage == MenuPage.None
+                && MenuPanel.Visibility != Visibility.Visible
+                && !IsAnyDropdownOpen()
+                && System.Windows.Input.Keyboard.FocusedElement is not (System.Windows.Controls.Primitives.TextBoxBase or PasswordBox or ComboBox or Slider))
+            {
+                if (e.Key == System.Windows.Input.Key.Left)
+                {
+                    PreviousAnalysisButton_Click(this, new RoutedEventArgs());
+                }
+                else
+                {
+                    NextAnalysisButton_Click(this, new RoutedEventArgs());
+                }
+                e.Handled = true;
+                return;
+            }
+
             if (e.Key != System.Windows.Input.Key.Escape) return;
 
             // An open dropdown consumes the first Esc to close itself before any page closes.
@@ -3237,6 +3211,7 @@ namespace ChartAnalysis
                 }
 
                 ApplyQuotes(snapshot, index);
+                _ = RefreshRealizedHeavyweightTrendsAsync(index);
             }
             catch (OperationCanceledException)
             {
@@ -3318,7 +3293,7 @@ namespace ChartAnalysis
         }
 
         /// <summary>
-        /// Lazily fills a realized heavyweight row's sparkline history. Rows with a
+        /// Lazily fills a realized heavyweight row's intraday mini-chart. Rows with a
         /// populated trend are left alone so layout passes do not refetch; failures
         /// and empty payloads leave the sparkline blank without any modal error.
         /// </summary>
@@ -3331,11 +3306,28 @@ namespace ChartAnalysis
             }
 
             if (row.IsIndex) return;
+            if (row.HasTrend) return;
 
             var quoteSymbol = (row.QuoteSymbol ?? string.Empty).Trim();
             if (quoteSymbol.Length == 0) return;
-            if (row.HasTrend) return;
+            await LoadHeavyweightTrendAsync(row, quoteSymbol, IntradaySlotsFor(_selectedIndex), keepExistingOnFailure: false);
+        }
 
+        /// <summary>5-minute slots in one full trading day for the selected market.</summary>
+        private static int IntradaySlotsFor(MarketIndex index)
+        {
+            var minutes = index.Sessions.Sum(session =>
+                Math.Max(0, (session.Close - session.Open).TotalMinutes));
+            var slots = (int)Math.Round(minutes / ChartTimeframes.BarMinutes(ChartTimeframe.OneDay));
+            return slots > 1 ? slots : 78;
+        }
+
+        private async Task LoadHeavyweightTrendAsync(
+            IndexConstituent row,
+            string quoteSymbol,
+            int slots,
+            bool keepExistingOnFailure)
+        {
             try
             {
                 IReadOnlyList<double> closes = Array.Empty<double>();
@@ -3343,7 +3335,7 @@ namespace ChartAnalysis
                 {
                     if (_closed) return;
                     closes = await _trendCache.GetClosesAsync(quoteSymbol);
-                    if (closes.Count >= 2) break;
+                    if (closes.Count > 0) break;
                     if (attempt == 0)
                     {
                         await Task.Delay(750);
@@ -3351,7 +3343,6 @@ namespace ChartAnalysis
                 }
 
                 if (_closed) return;
-                if (!ReferenceEquals(element.DataContext, row)) return;
                 if (!string.Equals(
                         (row.QuoteSymbol ?? string.Empty).Trim(),
                         quoteSymbol,
@@ -3360,18 +3351,43 @@ namespace ChartAnalysis
                     return;
                 }
 
-                row.TrendCloses = closes.Count >= 2
-                    ? closes
-                    : Array.Empty<double>();
+                if (closes.Count == 0 && keepExistingOnFailure) return;
+                row.TrendSlots = slots;
+                row.TrendCloses = closes;
             }
             catch (OperationCanceledException)
             {
-                // Shutdown (CancelAll) or cancellation: leave the sparkline blank.
+                // Shutdown (CancelAll) or cancellation: leave the sparkline as-is.
             }
             catch (Exception)
             {
                 // Per-row feed/history failures must not surface as modal errors or
                 // unobserved async-void exceptions; the next load may retry.
+            }
+        }
+
+        /// <summary>
+        /// Refreshes the intraday mini-charts of the currently realized heavyweight rows
+        /// on each quote refresh, so their lines keep extending through the session.
+        /// </summary>
+        private async Task RefreshRealizedHeavyweightTrendsAsync(MarketIndex index)
+        {
+            if (_closed) return;
+            var slots = IntradaySlotsFor(index);
+            var updates = new List<Task>();
+            for (var i = 0; i < _heavyweightItems.Count; i++)
+            {
+                var row = _heavyweightItems[i];
+                if (row.IsIndex) continue;
+                var quoteSymbol = (row.QuoteSymbol ?? string.Empty).Trim();
+                if (quoteSymbol.Length == 0) continue;
+                if (IndexConstituentsList.ItemContainerGenerator.ContainerFromIndex(i) is null) continue;
+                updates.Add(LoadHeavyweightTrendAsync(row, quoteSymbol, slots, keepExistingOnFailure: true));
+            }
+
+            if (updates.Count > 0)
+            {
+                await Task.WhenAll(updates);
             }
         }
 
@@ -4026,56 +4042,6 @@ namespace ChartAnalysis
                     TestConnectionButton.IsEnabled = !(_isBusy || _autoTimer.IsEnabled);
                 }
             }
-        }
-
-        private void RestoreAiDefaults_Click(object sender, RoutedEventArgs e)
-        {
-            if (!ConfirmDialog.Show(
-                    this,
-                    "Restore AI defaults?",
-                    "This will reset the AI provider connection settings to their defaults."))
-            {
-                return;
-            }
-
-            _loadingAiFields = true;
-            try
-            {
-                ProviderComboBox.SelectedItem = null;
-                ProviderComboBox.Text = AiProviderCatalog.Custom.DisplayName;
-                SelectProviderInUi(AiProviderCatalog.Custom.Id);
-                ApiBaseUrlTextBox.Text = string.Empty;
-                ApiKeyBox.Password = string.Empty;
-                ApiKeyTextBox.Text = string.Empty;
-                ShowApiKeyCheck.IsChecked = false;
-                ApiKeyTextBox.Visibility = Visibility.Collapsed;
-                ApiKeyBox.Visibility = Visibility.Visible;
-                ModelComboBox.ItemsSource = Array.Empty<string>();
-                ModelComboBox.Text = string.Empty;
-
-                _settings.ProviderId = AiProviderCatalog.Custom.Id;
-                _settings.ApiBaseUrl = string.Empty;
-                _settings.ApiKey = string.Empty;
-                _settings.Model = string.Empty;
-            }
-            finally
-            {
-                _loadingAiFields = false;
-            }
-
-            CaptureAiSettingsSnapshot();
-            PersistActiveProvider();
-            try
-            {
-                _settingsService.Save();
-            }
-            catch (Exception ex)
-            {
-                ShowProviderFileStatus("Could not save ChartAnalysis.json: " + ex.Message, true);
-                return;
-            }
-
-            ShowModelStatus(DefaultModelHint(), forceShow: true);
         }
 
         /// <summary>

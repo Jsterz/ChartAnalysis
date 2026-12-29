@@ -31,6 +31,13 @@ public sealed class Sparkline : FrameworkElement
         typeof(Sparkline),
         new FrameworkPropertyMetadata(null, OnRenderPropertyChanged));
 
+    /// <summary>Identifies the <see cref="SlotCount"/> dependency property.</summary>
+    public static readonly DependencyProperty SlotCountProperty = DependencyProperty.Register(
+        nameof(SlotCount),
+        typeof(int),
+        typeof(Sparkline),
+        new FrameworkPropertyMetadata(0, OnRenderPropertyChanged));
+
     /// <summary>Closing prices to plot, oldest first. Blank when fewer than two finite values exist.</summary>
     public IReadOnlyList<double> Values
     {
@@ -45,6 +52,18 @@ public sealed class Sparkline : FrameworkElement
         set => SetValue(StrokeProperty, value);
     }
 
+    /// <summary>
+    /// Total intraday session slots used as the horizontal timeline. Zero keeps the
+    /// classic behavior of spreading the values across the full width; a positive
+    /// value larger than the number of values leaves the remaining day blank so the
+    /// line grows from left to right as bars arrive.
+    /// </summary>
+    public int SlotCount
+    {
+        get => (int)GetValue(SlotCountProperty);
+        set => SetValue(SlotCountProperty, value);
+    }
+
     // No OnRenderSizeChanged override: WPF re-renders automatically when the
     // render size changes (the old explicit InvalidateVisual() here would be
     // redundant, as in DailyPriceChart).
@@ -54,8 +73,15 @@ public sealed class Sparkline : FrameworkElement
         var stroke = Stroke;
         if (stroke is null) return;
 
-        var points = BuildPoints(Values, ActualWidth, ActualHeight);
-        if (points.Count < 2) return;
+        var points = BuildPoints(Values, ActualWidth, ActualHeight, SlotCount);
+        if (points.Count == 0) return;
+
+        if (points.Count == 1)
+        {
+            var radius = StrokeThickness;
+            drawingContext.DrawEllipse(stroke, null, points[0], radius, radius);
+            return;
+        }
 
         var geometry = new StreamGeometry();
         using (var context = geometry.Open())
@@ -79,7 +105,11 @@ public sealed class Sparkline : FrameworkElement
     /// scaled independently to the surviving values' range (a flat series sits
     /// on the midline).
     /// </summary>
-    internal static IReadOnlyList<Point> BuildPoints(IReadOnlyList<double>? values, double width, double height)
+    internal static IReadOnlyList<Point> BuildPoints(
+        IReadOnlyList<double>? values,
+        double width,
+        double height,
+        int slotCount = 0)
     {
         if (values is null || values.Count == 0) return Array.Empty<Point>();
         if (!double.IsFinite(width) || !double.IsFinite(height)) return Array.Empty<Point>();
@@ -103,16 +133,26 @@ public sealed class Sparkline : FrameworkElement
             count++;
         }
 
-        if (count < 2) return Array.Empty<Point>();
+        var midY = top + (plotHeight / 2);
+        if (count == 0) return Array.Empty<Point>();
+        if (count == 1)
+        {
+            // A single intraday print (just after the open) renders as a dot at
+            // the start of the session. Classic sparklines still require two
+            // points and stay blank with a lone value.
+            return slotCount > 1
+                ? new[] { new Point(left, midY) }
+                : Array.Empty<Point>();
+        }
 
         var points = new Point[count];
         var range = max - min;
-        var midY = top + (plotHeight / 2);
+        var span = slotCount > count ? slotCount - 1 : count - 1;
         var index = 0;
         foreach (var value in values)
         {
             if (!double.IsFinite(value)) continue;
-            var x = left + (plotWidth * index / (count - 1));
+            var x = left + (plotWidth * index / span);
             var y = range > 0
                 ? top + plotHeight - ((value - min) / range * plotHeight)
                 : midY;

@@ -21,6 +21,7 @@ public sealed class IndexConstituent : INotifyPropertyChanged
     private string _quoteSymbol = string.Empty;
     private double? _changePercent;
     private IReadOnlyList<double> _trendCloses = Array.Empty<double>();
+    private int _trendSlots;
 
     public event PropertyChangedEventHandler? PropertyChanged;
 
@@ -172,6 +173,23 @@ public sealed class IndexConstituent : INotifyPropertyChanged
     public bool HasTrend => _trendCloses.Count >= 2;
 
     /// <summary>
+    /// Total number of intraday slots in the full trading session. When greater
+    /// than the number of plotted closes, the sparkline fills only the elapsed
+    /// part of the day (and renders a single dot right at the open).
+    /// </summary>
+    public int TrendSlots
+    {
+        get => _trendSlots;
+        set
+        {
+            if (SetField(ref _trendSlots, value, nameof(TrendSlots)))
+            {
+                Raise(nameof(HasTrend));
+            }
+        }
+    }
+
+    /// <summary>
     /// Copies display values from <paramref name="source"/> into this instance,
     /// raising <see cref="PropertyChanged"/> only for values that actually
     /// changed. Used to refresh the bound heavyweight rows (and analysis
@@ -193,8 +211,9 @@ public sealed class IndexConstituent : INotifyPropertyChanged
         // Clone/snapshot copies that do carry closes still transfer them, and
         // identical values stay quiet because the TrendCloses setter compares
         // values and copies defensively.
-        if (source.TrendCloses.Count >= 2)
+        if (source.TrendCloses.Count >= 2 || source.TrendSlots > 0)
         {
+            TrendSlots = source.TrendSlots;
             TrendCloses = source.TrendCloses.ToArray();
         }
     }
