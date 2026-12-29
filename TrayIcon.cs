@@ -6,7 +6,7 @@ namespace ChartAnalysis;
 
 /// <summary>
 /// Minimal tray icon: left-click or double-click restores the main window, right-click
-/// opens the menu with Open, Capture &amp; Analyze and Exit.
+/// opens the menu with Open, Analyze and Exit.
 /// </summary>
 public sealed class TrayIcon : IDisposable
 {
@@ -19,8 +19,8 @@ public sealed class TrayIcon : IDisposable
     /// <summary>Show / restore the main window.</summary>
     public event Action? OpenRequested;
 
-    /// <summary>Capture the chart and run an analysis (window is restored first).</summary>
-    public event Action? CaptureRequested;
+    /// <summary>Run an analysis (window is restored first).</summary>
+    public event Action? AnalyzeRequested;
 
     /// <summary>Really exit the application (bypasses minimize-on-close).</summary>
     public event Action? ExitRequested;
@@ -36,14 +36,14 @@ public sealed class TrayIcon : IDisposable
         _boldMenuFont = openItem.Font;
         openItem.Click += (_, _) => OpenRequested?.Invoke();
 
-        var captureItem = new WinForms.ToolStripMenuItem("Capture && Analyze");
-        captureItem.Click += (_, _) => CaptureRequested?.Invoke();
+        var analyzeItem = new WinForms.ToolStripMenuItem("Analyze");
+        analyzeItem.Click += (_, _) => AnalyzeRequested?.Invoke();
 
         var exitItem = new WinForms.ToolStripMenuItem("Exit");
         exitItem.Click += (_, _) => ExitRequested?.Invoke();
 
         _menu.Items.Add(openItem);
-        _menu.Items.Add(captureItem);
+        _menu.Items.Add(analyzeItem);
         _menu.Items.Add(new WinForms.ToolStripSeparator());
         _menu.Items.Add(exitItem);
 
@@ -65,6 +65,9 @@ public sealed class TrayIcon : IDisposable
         {
             if (e.Button == WinForms.MouseButtons.Left) OpenRequested?.Invoke();
         };
+
+        // Clicking an alert toast (entry alert from the tray) restores the window.
+        _notifyIcon.BalloonTipClicked += (_, _) => OpenRequested?.Invoke();
     }
 
     public void SetToolTip(string text)
@@ -82,7 +85,7 @@ public sealed class TrayIcon : IDisposable
             _notifyIcon.BalloonTipTitle = title;
             _notifyIcon.BalloonTipText = message;
             _notifyIcon.BalloonTipIcon = WinForms.ToolTipIcon.Info;
-            _notifyIcon.ShowBalloonTip(3000);
+            _notifyIcon.ShowBalloonTip(5000);
         }
         catch
         {

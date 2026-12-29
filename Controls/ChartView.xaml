@@ -1,0 +1,135 @@
+<UserControl x:Class="ChartAnalysis.Controls.ChartView"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:controls="clr-namespace:ChartAnalysis.Controls">
+    <Border x:Name="CardBorder">
+        <Grid x:Name="RootGrid" Margin="0">
+            <Grid.RowDefinitions>
+                <RowDefinition Height="Auto" />
+                <RowDefinition Height="Auto" />
+                <RowDefinition Height="*" />
+                <RowDefinition Height="Auto" />
+            </Grid.RowDefinitions>
+
+            <TextBlock x:Name="PaneLabelText"
+                       Grid.Row="0"
+                       Visibility="Collapsed"
+                       FontSize="11.5"
+                       FontWeight="SemiBold"
+                       Foreground="{DynamicResource LabelBrush}"
+                       Margin="2,0,0,4"
+                       TextTrimming="CharacterEllipsis" />
+
+            <!-- Header: symbol title/subtitle on the left, live price + refresh on the right -->
+            <Grid x:Name="HeaderRow" Grid.Row="0">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="Auto" />
+                </Grid.ColumnDefinitions>
+
+                <StackPanel Grid.Column="0" VerticalAlignment="Center" Margin="0,0,10,0">
+                    <TextBlock x:Name="SymbolTitleText"
+                               Text="Chart"
+                               FontSize="15"
+                               FontWeight="SemiBold"
+                               Foreground="{DynamicResource TextBrush}"
+                               TextTrimming="CharacterEllipsis" />
+                    <TextBlock x:Name="ChartSubtitleText"
+                               Text="Select a stock to load its chart."
+                               FontSize="11"
+                               Foreground="{DynamicResource LabelBrush}"
+                               TextTrimming="CharacterEllipsis" />
+                </StackPanel>
+
+                <StackPanel Grid.Column="1"
+                            Orientation="Horizontal"
+                            HorizontalAlignment="Right"
+                            VerticalAlignment="Center">
+                    <Border x:Name="LiveBadge"
+                            Background="{DynamicResource SuccessPillBrush}"
+                            CornerRadius="6"
+                            Padding="6,1"
+                            VerticalAlignment="Center"
+                            Visibility="Collapsed">
+                        <TextBlock Text="LIVE"
+                                   FontSize="9.5"
+                                   Foreground="{DynamicResource SuccessBrush}" />
+                    </Border>
+                    <TextBlock x:Name="LastPriceText"
+                               FontSize="18"
+                               FontWeight="SemiBold"
+                               Foreground="{DynamicResource TextBrush}"
+                               Margin="10,0,0,0"
+                               VerticalAlignment="Center" />
+                    <TextBlock x:Name="ChangeText"
+                               FontSize="12"
+                               FontWeight="SemiBold"
+                               Margin="6,0,0,0"
+                               VerticalAlignment="Center" />
+                    <Button x:Name="ChartRefreshButton"
+                            Content="Refresh"
+                            Style="{StaticResource RefreshButton}"
+                            Margin="10,0,0,0"
+                            VerticalAlignment="Center"
+                            Click="ChartRefreshButton_Click"
+                            AutomationProperties.Name="Refresh chart" />
+                </StackPanel>
+            </Grid>
+
+            <!-- Toolbar: timeframe pills on the left, indicator toggles on the right -->
+            <Grid x:Name="ToolbarRow" Grid.Row="1" Margin="0,10,0,0">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="Auto" />
+                </Grid.ColumnDefinitions>
+
+                <StackPanel x:Name="TimeframePanel"
+                            Grid.Column="0"
+                            Orientation="Horizontal"
+                            VerticalAlignment="Center" />
+
+                <StackPanel x:Name="IndicatorPanel"
+                            Grid.Column="1"
+                            Orientation="Horizontal"
+                            HorizontalAlignment="Right"
+                            VerticalAlignment="Center">
+                    <ToggleButton x:Name="MaToggle"
+                                  Content="MA"
+                                  Style="{StaticResource IndicatorToggleStyle}"
+                                  IsChecked="True"
+                                  Margin="0,0,4,0"
+                                  Checked="IndicatorToggle_Changed"
+                                  Unchecked="IndicatorToggle_Changed" />
+                    <ToggleButton x:Name="RsiToggle"
+                                  Content="RSI"
+                                  Style="{StaticResource IndicatorToggleStyle}"
+                                  IsChecked="True"
+                                  Margin="0,0,4,0"
+                                  Checked="IndicatorToggle_Changed"
+                                  Unchecked="IndicatorToggle_Changed" />
+                    <ToggleButton x:Name="MacdToggle"
+                                  Content="MACD"
+                                  Style="{StaticResource IndicatorToggleStyle}"
+                                  IsChecked="True"
+                                  Margin="0,0,4,0"
+                                  Checked="IndicatorToggle_Changed"
+                                  Unchecked="IndicatorToggle_Changed" />
+                </StackPanel>
+            </Grid>
+
+            <!-- Chart surface -->
+            <controls:CandlestickChart x:Name="Chart"
+                                       Grid.Row="2"
+                                       MinHeight="160"
+                                       Margin="0,8,0,4" />
+
+            <!-- Status line -->
+            <TextBlock x:Name="ChartStatusText"
+                       Grid.Row="3"
+                       Text="Loading chart…"
+                       FontSize="11"
+                       Foreground="{DynamicResource MutedBrush}"
+                       TextWrapping="Wrap" />
+        </Grid>
+    </Border>
+</UserControl>

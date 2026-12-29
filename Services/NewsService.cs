@@ -31,7 +31,20 @@ public static class NewsService {
     ("MarketWatch", "https://feeds.marketwatch.com/marketwatch/topstories/"),
     ("NYT Business", "https://rss.nytimes.com/services/xml/rss/nyt/Business.xml"),
     ("Al Jazeera", "https://www.aljazeera.com/xml/rss/all.xml"),
+    ("Yahoo Finance", "https://finance.yahoo.com/news/rssindex"),
+    ("BBC Business", "https://feeds.bbci.co.uk/news/business/rss.xml"),
+    ("Investing.com", "https://www.investing.com/rss/news.rss"),
+    ("Seeking Alpha", "https://seekingalpha.com/market_currents.xml"),
+    ("Nasdaq", "https://www.nasdaq.com/feed/rssoutbound?category=Markets"),
+    ("Google News Business", "https://news.google.com/rss/search?q=business+when:1d&hl=en-US&gl=US&ceid=US:en"),
+    ("Google News Hang Seng", "https://news.google.com/rss/search?q=%22Hang+Seng%22+OR+%22Hong+Kong+stocks%22+when:1d&hl=en-US&gl=US&ceid=US:en"),
   ];
+
+  /// <summary>Feed names in the same order as <see cref="Feeds"/> (for tests and docs).</summary>
+  public static IReadOnlyList<string> FeedNames { get; } = Feeds.Select (feed => feed.Name).ToArray ();
+
+  /// <summary>Feed URLs in the same order as <see cref="Feeds"/> (for tests and docs).</summary>
+  public static IReadOnlyList<string> FeedUrls { get; } = Feeds.Select (feed => feed.Url).ToArray ();
 
   private static readonly HttpClient Http = CreateHttpClient ();
 

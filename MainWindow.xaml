@@ -8,7 +8,7 @@
         mc:Ignorable="d"
         Title="Chart Analysis AI"
         Height="760" Width="1480"
-        MinHeight="420" MinWidth="480"
+        MinHeight="760" MinWidth="1360"
         WindowStartupLocation="CenterScreen"
         Icon="/ChartAnalysis;component/Assets/icon.png"
         Background="{DynamicResource BgBrush}"
@@ -35,6 +35,7 @@
                 <Grid.ColumnDefinitions>
                     <ColumnDefinition Width="*" />
                     <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition Width="*" />
                 </Grid.ColumnDefinitions>
                 <StackPanel Grid.Column="0" Orientation="Horizontal" VerticalAlignment="Center">
                     <Image Source="/Assets/icon.png" Width="30" Height="30" Margin="0,0,10,0" VerticalAlignment="Center" />
@@ -46,17 +47,41 @@
                                    Margin="0,1,0,0" />
                     </StackPanel>
                 </StackPanel>
-                <StackPanel Grid.Column="1" Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center">
-                    <Button x:Name="AnalyzeNowButton" Content="Capture &amp; Analyze"
-                            Style="{StaticResource AccentButton}"
-                            Width="140" MinWidth="140" MaxWidth="140"
-                            Click="AnalyzeNowButton_Click"
-                            AutomationProperties.Name="Capture &amp; Analyze"
-                            ToolTip="Capture &amp; Analyze" />
+                <Border Grid.Column="1"
+                        HorizontalAlignment="Center" VerticalAlignment="Center"
+                        Background="{DynamicResource CardSurfaceBrush}"
+                        BorderBrush="{DynamicResource BorderBrush}"
+                        BorderThickness="1"
+                        CornerRadius="8"
+                        Padding="2">
+                    <StackPanel Orientation="Horizontal">
+                        <RadioButton x:Name="AnalysisSectionRadio" Content="Analysis" Tag="Analysis"
+                                     GroupName="ContentSection"
+                                     IsChecked="True"
+                                     Style="{StaticResource SectionTabRadioStyle}"
+                                     Checked="SectionRadio_Checked"
+                                     AutomationProperties.Name="Show analysis" />
+                        <Border Width="1" Margin="0,4"
+                                Background="{DynamicResource BorderBrush}" />
+                        <RadioButton x:Name="ChartSectionRadio" Content="Chart" Tag="Chart"
+                                     GroupName="ContentSection"
+                                     Style="{StaticResource SectionTabRadioStyle}"
+                                     Checked="SectionRadio_Checked"
+                                     AutomationProperties.Name="Show chart" />
+                        <Border Width="1" Margin="0,4"
+                                Background="{DynamicResource BorderBrush}" />
+                        <RadioButton x:Name="NewsfeedSectionRadio" Content="Newsfeed" Tag="Newsfeed"
+                                     GroupName="ContentSection"
+                                     Style="{StaticResource SectionTabRadioStyle}"
+                                     Checked="SectionRadio_Checked"
+                                     AutomationProperties.Name="Show newsfeed" />
+                    </StackPanel>
+                </Border>
+                <StackPanel Grid.Column="2" Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center">
                     <Button x:Name="AutoModeButton"
                             Style="{StaticResource BaseButton}"
-                            Width="96" MinWidth="96" MaxWidth="96"
-                            Margin="8,0,0,0"
+                            Width="96" MinWidth="96" MaxWidth="96" Height="36"
+                            VerticalAlignment="Center"
                             Click="AutoModeButton_Click"
                             AutomationProperties.Name="Auto mode"
                             ToolTip="Start auto mode">
@@ -71,13 +96,18 @@
                                        Foreground="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" />
                         </StackPanel>
                     </Button>
-                    <Button x:Name="NewsfeedButton" Content="Newsfeed"
-                            Style="{StaticResource BaseButton}"
-                            Width="96" MinWidth="96" MaxWidth="96"
-                            Margin="8,0,0,0"
-                            Click="NewsfeedButton_Click"
-                            AutomationProperties.Name="Open newsfeed"
-                            ToolTip="Newsfeed - headlines, economic calendar &amp; heavyweights" />
+                    <Button x:Name="NewsfeedImportantButton" Content="Important only"
+                            Style="{StaticResource BaseButton}" Height="36" Width="112" Margin="0,0,8,0"
+                            VerticalAlignment="Center" Visibility="Collapsed"
+                            ToolTip="Show only important headlines"
+                            Click="NewsfeedImportantButton_Click"
+                            AutomationProperties.Name="Show only important headlines" />
+                    <Button x:Name="NewsfeedRefreshButton" Content="Refresh"
+                            Style="{StaticResource BaseButton}" Height="36" MinWidth="76" Margin="0"
+                            VerticalAlignment="Center" Visibility="Collapsed"
+                            ToolTip="Refresh the economic calendar, news feed and heavyweights now"
+                            Click="NewsfeedRefreshButton_Click"
+                            AutomationProperties.Name="Refresh newsfeed" />
                     <Button x:Name="MenuBtn"
                             Content="☰"
                             Style="{StaticResource BaseButton}"
@@ -108,7 +138,7 @@
                              Fill="{DynamicResource SuccessBrush}"
                              VerticalAlignment="Center" />
                     <TextBlock x:Name="StatusText"
-                               Text="Ready - select a target window and capture or analyze."
+                               Text="Ready - click Analyze to analyze the chart."
                                Margin="8,0,0,0"
                                FontWeight="SemiBold"
                                VerticalAlignment="Center" />
@@ -123,6 +153,11 @@
                         <TextBlock x:Name="AnalysisTimeoutText" Margin="14,0,0,0"
                                    Foreground="{DynamicResource MutedBrush}" FontSize="11"
                                    Visibility="Collapsed" VerticalAlignment="Center" />
+                    </StackPanel>
+                    <StackPanel x:Name="ChartStatusPanel" Orientation="Horizontal" VerticalAlignment="Center" Visibility="Collapsed">
+                        <TextBlock x:Name="ChartUpdatedStatusText" Text="Updated -"
+                                   FontSize="11" Foreground="{DynamicResource LabelBrush}"
+                                   VerticalAlignment="Center" />
                     </StackPanel>
                     <!-- Newsfeed status info lives in the status area while the newsfeed view is open. -->
                     <StackPanel x:Name="NewsfeedStatusPanel" Orientation="Horizontal" VerticalAlignment="Center" Visibility="Collapsed">
@@ -165,7 +200,7 @@
                     <ColumnDefinition Width="Auto" />
                 </Grid.ColumnDefinitions>
                 <StackPanel Grid.Column="0" VerticalAlignment="Center">
-                    <TextBlock Text="⚠  No local AI engine found"
+                    <TextBlock Text="⚠ No local AI engine found"
                                FontSize="13"
                                FontWeight="SemiBold"
                                Foreground="{DynamicResource DangerBrush}" />
@@ -199,142 +234,150 @@
             <!-- Results host: the main cards and the newsfeed view swap inside this
                  clipped area (main cards slide out left, newsfeed slides in from right). -->
             <Grid x:Name="ResultsHostGrid" Grid.Column="0" ClipToBounds="True">
-                <ScrollViewer x:Name="ResultsScrollViewer"
-                              Style="{StaticResource OverlayScrollViewer}" Padding="0">
-                    <ScrollViewer.RenderTransform>
-                        <TranslateTransform X="0" />
-                    </ScrollViewer.RenderTransform>
-                    <StackPanel>
-                        <!-- Wide results: previews and verdict share one row. Narrow results or a
-                             portrait window: the verdict stacks below the previews.
-                             MainWindow_SizeChanged switches between them. -->
-                        <Grid x:Name="PreviewVerdictRow" Margin="0,0,0,12">
-                            <Grid.ColumnDefinitions>
-                                <ColumnDefinition x:Name="PreviewColumn" Width="1*" />
-                                <ColumnDefinition x:Name="VerdictColumn" Width="1*" />
-                            </Grid.ColumnDefinitions>
-                            <Grid.RowDefinitions>
-                                <RowDefinition x:Name="PreviewRow" Height="Auto" />
-                                <RowDefinition x:Name="VerdictRow" Height="Auto" />
-                            </Grid.RowDefinitions>
 
-                            <Border x:Name="CapturedImagesPanel" Grid.Row="0" Grid.Column="0"
-                                    Style="{StaticResource Card}" Margin="0,0,6,0">
-                                <StackPanel>
-                                    <Grid Margin="0,0,0,10">
-                                        <Grid.ColumnDefinitions>
-                                            <ColumnDefinition Width="*" />
-                                            <ColumnDefinition Width="Auto" />
-                                        </Grid.ColumnDefinitions>
-                                        <StackPanel Grid.Column="0" Orientation="Horizontal" VerticalAlignment="Center">
-                                            <TextBlock Text="CAPTURED CHART" Style="{StaticResource SectionTitle}"
-                                                       Margin="0" VerticalAlignment="Center" />
-                                            <TextBlock x:Name="CapturedTimeframesText"
-                                                       Style="{StaticResource MutedText}"
-                                                       Margin="10,0,0,0" VerticalAlignment="Center" />
-                                        </StackPanel>
-                                        <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
-                                            <Button x:Name="PreviousAnalysisButton"
-                                                    Content="&#xE76B;"
+                <!-- Analysis section layer: chart, AI verdict and remaining details slide as one unit. -->
+                <Grid x:Name="AnalysisLayer" Margin="12,0,12,12">
+                    <Grid.RenderTransform>
+                        <TranslateTransform x:Name="AnalysisSlideTransform" X="0" />
+                    </Grid.RenderTransform>
+                    <Grid x:Name="AnalysisContentGrid">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="2*" MinWidth="360" />
+                            <ColumnDefinition Width="12" />
+                            <ColumnDefinition Width="1.15*" MinWidth="300" />
+                            <ColumnDefinition Width="12" />
+                            <ColumnDefinition Width="1.15*" MinWidth="300" />
+                        </Grid.ColumnDefinitions>
+
+                        <!-- Section 1: analyzed chart. -->
+                        <Border x:Name="CapturedImagesPanel" Grid.Column="0"
+                                Style="{StaticResource Card}" Margin="0">
+                            <Grid>
+                                <Grid.RowDefinitions>
+                                    <RowDefinition Height="Auto" />
+                                    <RowDefinition Height="*" />
+                                </Grid.RowDefinitions>
+
+                                <Grid Grid.Row="0" Margin="0,0,0,10">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="Auto" />
+                                    </Grid.ColumnDefinitions>
+                                    <StackPanel Grid.Column="0" Orientation="Horizontal" VerticalAlignment="Center">
+                                        <TextBlock Text="ANALYZED CHART" Style="{StaticResource SectionTitle}"
+                                                   Margin="0" VerticalAlignment="Center" />
+                                        <TextBlock x:Name="CapturedTimeframesText"
+                                                   Style="{StaticResource MutedText}"
+                                                   Margin="10,0,0,0" VerticalAlignment="Center" />
+                                    </StackPanel>
+                                    <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
+                                        <Button x:Name="PreviousAnalysisButton"
+                                                Content="&#xE76B;"
+                                                Width="28" Height="28" MinWidth="0" Padding="0" Margin="0,0,4,0"
+                                                FontFamily="Segoe MDL2 Assets" FontSize="14"
+                                                VerticalAlignment="Center"
+                                                Click="PreviousAnalysisButton_Click"
+                                                AutomationProperties.Name="Previous AI analysis"
+                                                ToolTip="Show the previous (older) AI analysis." />
+                                        <TextBlock x:Name="HistoryPositionText" Text="0 of 0"
+                                                   Style="{StaticResource MutedText}"
+                                                   Margin="4,0" VerticalAlignment="Center" />
+                                        <Button x:Name="NextAnalysisButton"
+                                                Content="&#xE76C;"
+                                                Width="28" Height="28" MinWidth="0" Padding="0" Margin="4,0,8,0"
+                                                FontFamily="Segoe MDL2 Assets" FontSize="14"
+                                                VerticalAlignment="Center"
+                                                Click="NextAnalysisButton_Click"
+                                                AutomationProperties.Name="Next AI analysis"
+                                                ToolTip="Show the next (newer) AI analysis." />
+                                        <!-- Save follows the arrows: it always exports the entry at the
+                                             current history position, so it works while browsing history too.
+                                             It stays dead until an analysis exists (UpdateHistoryNavButtons). -->
+                                        <Button x:Name="SaveReportButton"
+                                                Content="Save"
+                                                Height="28" Padding="10,0" Margin="0"
+                                                VerticalAlignment="Center"
+                                                Click="SaveReportButton_Click"
+                                                AutomationProperties.Name="Save analysis report"
+                                                ToolTip="Save the displayed analysis as a text or JSON report file." />
+                                    </StackPanel>
+                                </Grid>
+
+                                <Border x:Name="ChartPreviewSurface" Grid.Row="1"
+                                        Style="{StaticResource SubtleBorder}"
+                                        Margin="0" Padding="0" ClipToBounds="True"
+                                        SizeChanged="ChartPreviewSurface_SizeChanged">
+                                    <Grid ClipToBounds="True">
+                                        <Image x:Name="PreviewImage" Stretch="Uniform" Cursor="Hand"
+                                               RenderTransformOrigin="0.5,0.5"
+                                               ToolTip="Drag to pan when zoomed · click to enlarge - copy or save the snapshot"
+                                               MouseLeftButtonDown="PreviewImage_MouseLeftButtonDown"
+                                               MouseMove="PreviewImage_MouseMove"
+                                               MouseLeftButtonUp="PreviewImage_MouseLeftButtonUp"
+                                               LostMouseCapture="PreviewImage_LostMouseCapture">
+                                            <Image.RenderTransform>
+                                                <TransformGroup>
+                                                    <ScaleTransform x:Name="ChartZoomTransform" ScaleX="1" ScaleY="1" />
+                                                    <TranslateTransform x:Name="ChartPanTransform" X="0" Y="0" />
+                                                </TransformGroup>
+                                            </Image.RenderTransform>
+                                        </Image>
+                                        <TextBlock x:Name="PreviewPlaceholder"
+                                                   Text="No chart analyzed yet - click Analyze."
+                                                   Style="{StaticResource MutedText}"
+                                                   HorizontalAlignment="Center" VerticalAlignment="Center"
+                                                   IsHitTestVisible="False" />
+
+                                        <!-- Source and age of the selected history entry's analysis. -->
+                                        <Border x:Name="CapturedBadgePanel"
+                                                HorizontalAlignment="Left" VerticalAlignment="Bottom"
+                                                Margin="8" Padding="8,3" CornerRadius="10"
+                                                Background="#CC0B1118"
+                                                BorderBrush="{DynamicResource BorderBrush}" BorderThickness="1"
+                                                IsHitTestVisible="False" Visibility="Collapsed">
+                                            <TextBlock x:Name="CapturedBadgeText" Text=""
+                                                       FontSize="11" Foreground="{DynamicResource MutedBrush}" />
+                                        </Border>
+
+                                        <!-- Chart overlay actions: zoom about the centre and fullscreen. -->
+                                        <StackPanel Orientation="Horizontal" HorizontalAlignment="Right"
+                                                    VerticalAlignment="Top" Margin="8">
+                                            <Button x:Name="ZoomOutButton"
+                                                    Content="&#xE71F;"
                                                     Width="28" Height="28" MinWidth="0" Padding="0" Margin="0,0,4,0"
                                                     FontFamily="Segoe MDL2 Assets" FontSize="14"
                                                     VerticalAlignment="Center"
-                                                    Click="PreviousAnalysisButton_Click"
-                                                    AutomationProperties.Name="Previous AI analysis"
-                                                    ToolTip="Show the previous (older) AI analysis." />
-                                            <TextBlock x:Name="HistoryPositionText" Text="0 of 0"
-                                                       Style="{StaticResource MutedText}"
-                                                       Margin="4,0" VerticalAlignment="Center" />
-                                            <Button x:Name="NextAnalysisButton"
-                                                    Content="&#xE76C;"
-                                                    Width="28" Height="28" MinWidth="0" Padding="0" Margin="4,0,8,0"
+                                                    Click="ZoomOutButton_Click"
+                                                    AutomationProperties.Name="Zoom out chart"
+                                                    ToolTip="Zoom out" />
+                                            <Button x:Name="ZoomInButton"
+                                                    Content="&#xE8A3;"
+                                                    Width="28" Height="28" MinWidth="0" Padding="0" Margin="0,0,4,0"
                                                     FontFamily="Segoe MDL2 Assets" FontSize="14"
                                                     VerticalAlignment="Center"
-                                                    Click="NextAnalysisButton_Click"
-                                                    AutomationProperties.Name="Next AI analysis"
-                                                    ToolTip="Show the next (newer) AI analysis." />
-                                            <!-- Save follows the arrows: it always exports the entry at the
-                                                 current history position, so it works while browsing history too.
-                                                 It stays dead until an analysis exists (UpdateHistoryNavButtons). -->
-                                            <Button x:Name="SaveReportButton"
-                                                    Content="Save"
-                                                    Height="28" Padding="10,0" Margin="0"
+                                                    Click="ZoomInButton_Click"
+                                                    AutomationProperties.Name="Zoom in chart"
+                                                    ToolTip="Zoom in" />
+                                            <Button x:Name="FullscreenPreviewButton"
+                                                    Content="&#xE740;"
+                                                    Width="28" Height="28" MinWidth="0" Padding="0" Margin="0"
+                                                    FontFamily="Segoe MDL2 Assets" FontSize="14"
                                                     VerticalAlignment="Center"
-                                                    Click="SaveReportButton_Click"
-                                                    AutomationProperties.Name="Save analysis report"
-                                                    ToolTip="Save the displayed analysis as a text or JSON report file." />
+                                                    Click="FullscreenPreviewButton_Click"
+                                                    AutomationProperties.Name="View analyzed chart fullscreen"
+                                                    ToolTip="View fullscreen - copy or save the snapshot" />
                                         </StackPanel>
                                     </Grid>
-                                    <Border x:Name="ChartPreviewSurface" Style="{StaticResource SubtleBorder}"
-                                            Height="360" Padding="0" ClipToBounds="True"
-                                            SizeChanged="ChartPreviewSurface_SizeChanged">
-                                        <Grid ClipToBounds="True">
-                                            <Image x:Name="PreviewImage" Stretch="Uniform" Cursor="Hand"
-                                                   RenderTransformOrigin="0.5,0.5"
-                                                   ToolTip="Drag to pan when zoomed · click to enlarge - copy or save the snapshot"
-                                                   MouseLeftButtonDown="PreviewImage_MouseLeftButtonDown"
-                                                   MouseMove="PreviewImage_MouseMove"
-                                                   MouseLeftButtonUp="PreviewImage_MouseLeftButtonUp"
-                                                   LostMouseCapture="PreviewImage_LostMouseCapture">
-                                                <Image.RenderTransform>
-                                                    <TransformGroup>
-                                                        <ScaleTransform x:Name="ChartZoomTransform" ScaleX="1" ScaleY="1" />
-                                                        <TranslateTransform x:Name="ChartPanTransform" X="0" Y="0" />
-                                                    </TransformGroup>
-                                                </Image.RenderTransform>
-                                            </Image>
-                                            <TextBlock x:Name="PreviewPlaceholder"
-                                                       Text="No capture yet - click Capture &amp; Analyze."
-                                                       Style="{StaticResource MutedText}"
-                                                       HorizontalAlignment="Center" VerticalAlignment="Center"
-                                                       IsHitTestVisible="False" />
+                                </Border>
+                            </Grid>
+                        </Border>
 
-                                            <!-- Source and age of the selected history entry's capture. -->
-                                            <Border x:Name="CapturedBadgePanel"
-                                                    HorizontalAlignment="Left" VerticalAlignment="Bottom"
-                                                    Margin="8" Padding="8,3" CornerRadius="10"
-                                                    Background="#CC0B1118"
-                                                    BorderBrush="{DynamicResource BorderBrush}" BorderThickness="1"
-                                                    IsHitTestVisible="False" Visibility="Collapsed">
-                                                <TextBlock x:Name="CapturedBadgeText" Text=""
-                                                           FontSize="11" Foreground="{DynamicResource MutedBrush}" />
-                                            </Border>
-
-                                            <!-- Chart overlay actions: zoom about the centre and fullscreen. -->
-                                            <StackPanel Orientation="Horizontal" HorizontalAlignment="Right"
-                                                        VerticalAlignment="Top" Margin="8">
-                                                <Button x:Name="ZoomOutButton"
-                                                        Content="&#xE71F;"
-                                                        Width="28" Height="28" MinWidth="0" Padding="0" Margin="0,0,4,0"
-                                                        FontFamily="Segoe MDL2 Assets" FontSize="14"
-                                                        VerticalAlignment="Center"
-                                                        Click="ZoomOutButton_Click"
-                                                        AutomationProperties.Name="Zoom out chart"
-                                                        ToolTip="Zoom out" />
-                                                <Button x:Name="ZoomInButton"
-                                                        Content="&#xE8A3;"
-                                                        Width="28" Height="28" MinWidth="0" Padding="0" Margin="0,0,4,0"
-                                                        FontFamily="Segoe MDL2 Assets" FontSize="14"
-                                                        VerticalAlignment="Center"
-                                                        Click="ZoomInButton_Click"
-                                                        AutomationProperties.Name="Zoom in chart"
-                                                        ToolTip="Zoom in" />
-                                                <Button x:Name="FullscreenPreviewButton"
-                                                        Content="&#xE740;"
-                                                        Width="28" Height="28" MinWidth="0" Padding="0" Margin="0"
-                                                        FontFamily="Segoe MDL2 Assets" FontSize="14"
-                                                        VerticalAlignment="Center"
-                                                        Click="FullscreenPreviewButton_Click"
-                                                        AutomationProperties.Name="View captured chart fullscreen"
-                                                        ToolTip="View fullscreen - copy or save the snapshot" />
-                                            </StackPanel>
-                                        </Grid>
-                                    </Border>
-                                </StackPanel>
-                            </Border>
-
-                            <Border x:Name="VerdictPanel" Grid.Row="0" Grid.Column="1"
-                                    Style="{StaticResource Card}" Margin="6,0,0,0">
+                        <!-- Section 2: AI verdict. -->
+                        <Border x:Name="VerdictPanel" Grid.Column="2"
+                                Style="{StaticResource Card}" Margin="0">
+                            <ScrollViewer VerticalScrollBarVisibility="Hidden"
+                                          HorizontalScrollBarVisibility="Disabled"
+                                          VerticalContentAlignment="Top" Padding="0">
                                 <StackPanel>
                                     <Grid Margin="0,0,0,8">
                                         <Grid.ColumnDefinitions>
@@ -436,254 +479,182 @@
 
                                     <TextBlock Text="AI EXECUTIVE INSIGHT" Style="{StaticResource FieldLabel}"
                                                Margin="0,4,0,2" FontSize="11" FontWeight="SemiBold" />
-                                    <TextBlock x:Name="SummaryText" Text="Capture a chart to begin."
+                                    <TextBlock x:Name="SummaryText" Text="Run an analysis to begin."
                                                TextWrapping="Wrap" LineHeight="22" />
 
                                     <TextBlock Text="RECOMMENDATION" Style="{StaticResource FieldLabel}"
                                                Margin="0,10,0,2" FontSize="11" FontWeight="SemiBold" />
                                     <TextBlock x:Name="VerdictRecommendationText" Text="-"
                                                TextWrapping="Wrap" LineHeight="20" />
-
-                                    <TextBlock Text="RISK NOTE" Style="{StaticResource FieldLabel}"
-                                               Margin="0,10,0,2" FontSize="10" FontWeight="SemiBold" />
-                                    <TextBlock x:Name="RiskNoteText" Text="No risk note returned."
-                                               Style="{StaticResource MutedText}" FontSize="11" />
                                 </StackPanel>
-                            </Border>
-                        </Grid>
+                            </ScrollViewer>
+                        </Border>
 
-                        <!-- Lower analysis cards: wide windows show Price Ladder, Evidence &
-                             Indicators and News Context side by side; narrow windows stack them.
-                             MainWindow_SizeChanged switches the grid tracks and placements. -->
-                        <Grid x:Name="AnalysisCardsGrid">
-                            <Grid.ColumnDefinitions>
-                                <ColumnDefinition x:Name="AnalysisCardColumn0" Width="*" />
-                                <ColumnDefinition x:Name="AnalysisCardColumn1" Width="12" />
-                                <ColumnDefinition x:Name="AnalysisCardColumn2" Width="*" />
-                                <ColumnDefinition x:Name="AnalysisCardColumn3" Width="12" />
-                                <ColumnDefinition x:Name="AnalysisCardColumn4" Width="*" />
-                            </Grid.ColumnDefinitions>
-                            <Grid.RowDefinitions>
-                                <RowDefinition x:Name="AnalysisCardRow0" Height="Auto" />
-                                <RowDefinition x:Name="AnalysisCardRow1" Height="0" />
-                                <RowDefinition x:Name="AnalysisCardRow2" Height="0" />
-                                <RowDefinition x:Name="AnalysisCardRow3" Height="0" />
-                                <RowDefinition x:Name="AnalysisCardRow4" Height="0" />
-                            </Grid.RowDefinitions>
-
-                            <Border x:Name="PriceLadderCard" Grid.Row="0" Grid.Column="0"
-                                    Style="{StaticResource Card}" Margin="0">
+                        <!-- Section 3: remaining analysis details (price ladder, evidence, news context). -->
+                        <Border x:Name="AnalysisDetailsCard" Grid.Column="4"
+                                Style="{StaticResource Card}" Margin="0">
+                            <ScrollViewer VerticalScrollBarVisibility="Hidden"
+                                          HorizontalScrollBarVisibility="Disabled"
+                                          VerticalContentAlignment="Top" Padding="0">
                                 <StackPanel>
-                                    <TextBlock Text="PRICE LADDER &amp; SCENARIOS" Style="{StaticResource SectionTitle}" />
-                                    <!-- Label left, price and its reach probability centred together. -->
-                                    <ItemsControl x:Name="PriceLadderList">
-                                        <ItemsControl.ItemTemplate>
-                                            <DataTemplate>
-                                                <Border x:Name="LadderRow" CornerRadius="6" Padding="8,6" Margin="0,0,0,4"
-                                                        Background="{DynamicResource CardSurfaceBrush}" BorderBrush="Transparent" BorderThickness="1">
-                                                    <Grid>
-                                                        <Grid.ColumnDefinitions>
-                                                            <ColumnDefinition Width="*" />
-                                                            <ColumnDefinition Width="*" />
-                                                            <ColumnDefinition Width="*" />
-                                                        </Grid.ColumnDefinitions>
-                                                        <StackPanel Grid.Column="0" Orientation="Horizontal"
-                                                                    HorizontalAlignment="Left" VerticalAlignment="Center">
-                                                            <TextBlock x:Name="CurrentChevron" Text="▸"
-                                                                       Foreground="#67E8F9" FontWeight="Bold"
-                                                                       Margin="0,0,4,0"
-                                                                       VerticalAlignment="Center" Visibility="Collapsed" />
-                                                            <TextBlock x:Name="LadderLabel" Text="{Binding LabelText}"
-                                                                       Foreground="{DynamicResource TextBrush}" FontSize="12"
-                                                                       FontWeight="SemiBold" TextTrimming="CharacterEllipsis"
-                                                                       VerticalAlignment="Center" />
-                                                        </StackPanel>
-                                                        <TextBlock x:Name="LadderPrice" Grid.Column="1" Text="{Binding PriceText}"
-                                                                   Foreground="{DynamicResource TextBrush}" FontSize="12.5"
-                                                                   FontWeight="SemiBold" VerticalAlignment="Center"
-                                                                   HorizontalAlignment="Center" TextAlignment="Center"
-                                                                   Margin="8,0" />
-                                                        <TextBlock x:Name="LadderProbability" Grid.Column="2" Text="{Binding ProbabilityText}"
-                                                                   Foreground="{DynamicResource MutedBrush}" FontSize="12"
-                                                                   HorizontalAlignment="Right" TextAlignment="Right"
-                                                                   VerticalAlignment="Center" />
-                                                    </Grid>
-                                                </Border>
-                                                <DataTemplate.Triggers>
-                                                    <DataTrigger Binding="{Binding Side}" Value="resistance">
-                                                        <Setter TargetName="LadderRow" Property="Background" Value="#122033" />
-                                                        <Setter TargetName="LadderLabel" Property="Foreground" Value="#9DBDF5" />
-                                                        <Setter TargetName="LadderPrice" Property="Foreground" Value="#C9DBFA" />
-                                                        <Setter TargetName="LadderProbability" Property="Foreground" Value="#9DBDF5" />
-                                                    </DataTrigger>
-                                                    <DataTrigger Binding="{Binding Side}" Value="support">
-                                                        <Setter TargetName="LadderRow" Property="Background" Value="#2A1920" />
-                                                        <Setter TargetName="LadderLabel" Property="Foreground" Value="#F2A0A8" />
-                                                        <Setter TargetName="LadderPrice" Property="Foreground" Value="#F7C4C9" />
-                                                        <Setter TargetName="LadderProbability" Property="Foreground" Value="#F2A0A8" />
-                                                    </DataTrigger>
-                                                    <DataTrigger Binding="{Binding IsCurrent}" Value="True">
-                                                        <Setter TargetName="LadderRow" Property="Background" Value="#0F3442" />
-                                                        <Setter TargetName="LadderRow" Property="BorderBrush" Value="#39C6E0" />
-                                                        <Setter TargetName="LadderLabel" Property="Foreground" Value="#7DEBFA" />
-                                                        <Setter TargetName="LadderPrice" Property="Foreground" Value="#FFFFFF" />
-                                                        <Setter TargetName="LadderProbability" Property="Foreground" Value="#7DEBFA" />
-                                                        <Setter TargetName="CurrentChevron" Property="Visibility" Value="Visible" />
-                                                    </DataTrigger>
-                                                </DataTemplate.Triggers>
-                                            </DataTemplate>
-                                        </ItemsControl.ItemTemplate>
-                                    </ItemsControl>
-                                    <TextBlock x:Name="PriceLadderEmptyText" Text="None returned."
-                                               Style="{StaticResource MutedText}" Margin="0,2,0,0"
-                                               Visibility="Collapsed" />
+                                    <Border x:Name="PriceLadderCard"
+                                            Background="Transparent" BorderThickness="0" Padding="0,0,0,8">
+                                        <StackPanel>
+                                            <TextBlock Text="PRICE LADDER &amp; SCENARIOS" Style="{StaticResource SectionTitle}" Margin="0" />
+                                            <!-- Label left, price and its reach probability centred together. -->
+                                            <ItemsControl x:Name="PriceLadderList">
+                                                <ItemsControl.ItemTemplate>
+                                                    <DataTemplate>
+                                                        <Border x:Name="LadderRow" CornerRadius="6" Padding="8,6" Margin="0,0,0,4"
+                                                                Background="{DynamicResource CardSurfaceBrush}" BorderBrush="Transparent" BorderThickness="1">
+                                                            <Grid>
+                                                                <Grid.ColumnDefinitions>
+                                                                    <ColumnDefinition Width="*" />
+                                                                    <ColumnDefinition Width="*" />
+                                                                    <ColumnDefinition Width="*" />
+                                                                </Grid.ColumnDefinitions>
+                                                                <StackPanel Grid.Column="0" Orientation="Horizontal"
+                                                                            HorizontalAlignment="Left" VerticalAlignment="Center">
+                                                                    <TextBlock x:Name="CurrentChevron" Text="▸"
+                                                                               Foreground="#67E8F9" FontWeight="Bold"
+                                                                               Margin="0,0,4,0"
+                                                                               VerticalAlignment="Center" Visibility="Collapsed" />
+                                                                    <TextBlock x:Name="LadderLabel" Text="{Binding LabelText}"
+                                                                               Foreground="{DynamicResource TextBrush}" FontSize="12"
+                                                                               FontWeight="SemiBold" TextTrimming="CharacterEllipsis"
+                                                                               VerticalAlignment="Center" />
+                                                                </StackPanel>
+                                                                <TextBlock x:Name="LadderPrice" Grid.Column="1" Text="{Binding PriceText}"
+                                                                           Foreground="{DynamicResource TextBrush}" FontSize="12.5"
+                                                                           FontWeight="SemiBold" VerticalAlignment="Center"
+                                                                           HorizontalAlignment="Center" TextAlignment="Center"
+                                                                           Margin="8,0" />
+                                                                <TextBlock x:Name="LadderProbability" Grid.Column="2" Text="{Binding ProbabilityText}"
+                                                                           Foreground="{DynamicResource MutedBrush}" FontSize="12"
+                                                                           HorizontalAlignment="Right" TextAlignment="Right"
+                                                                           VerticalAlignment="Center" />
+                                                            </Grid>
+                                                        </Border>
+                                                        <DataTemplate.Triggers>
+                                                            <DataTrigger Binding="{Binding Side}" Value="resistance">
+                                                                <Setter TargetName="LadderRow" Property="Background" Value="#122033" />
+                                                                <Setter TargetName="LadderLabel" Property="Foreground" Value="#9DBDF5" />
+                                                                <Setter TargetName="LadderPrice" Property="Foreground" Value="#C9DBFA" />
+                                                                <Setter TargetName="LadderProbability" Property="Foreground" Value="#9DBDF5" />
+                                                            </DataTrigger>
+                                                            <DataTrigger Binding="{Binding Side}" Value="support">
+                                                                <Setter TargetName="LadderRow" Property="Background" Value="#2A1920" />
+                                                                <Setter TargetName="LadderLabel" Property="Foreground" Value="#F2A0A8" />
+                                                                <Setter TargetName="LadderPrice" Property="Foreground" Value="#F7C4C9" />
+                                                                <Setter TargetName="LadderProbability" Property="Foreground" Value="#F2A0A8" />
+                                                            </DataTrigger>
+                                                            <DataTrigger Binding="{Binding IsCurrent}" Value="True">
+                                                                <Setter TargetName="LadderRow" Property="Background" Value="#0F3442" />
+                                                                <Setter TargetName="LadderRow" Property="BorderBrush" Value="#39C6E0" />
+                                                                <Setter TargetName="LadderLabel" Property="Foreground" Value="#7DEBFA" />
+                                                                <Setter TargetName="LadderPrice" Property="Foreground" Value="#FFFFFF" />
+                                                                <Setter TargetName="LadderProbability" Property="Foreground" Value="#7DEBFA" />
+                                                                <Setter TargetName="CurrentChevron" Property="Visibility" Value="Visible" />
+                                                            </DataTrigger>
+                                                        </DataTemplate.Triggers>
+                                                    </DataTemplate>
+                                                </ItemsControl.ItemTemplate>
+                                            </ItemsControl>
+                                            <TextBlock x:Name="PriceLadderEmptyText" Text="None returned."
+                                                       Style="{StaticResource MutedText}" Margin="0,2,0,0"
+                                                       Visibility="Collapsed" />
+                                        </StackPanel>
+                                    </Border>
+
+                                    <Border x:Name="EvidenceIndicatorsCard"
+                                            Background="Transparent" BorderBrush="{DynamicResource BorderBrush}"
+                                            BorderThickness="0,1,0,0" Padding="0,12,0,8">
+                                        <StackPanel>
+                                            <TextBlock Text="EVIDENCE" Style="{StaticResource SectionTitle}" Margin="0" />
+
+                                            <TextBlock Text="EVIDENCE" Style="{StaticResource FieldLabel}"
+                                                       FontSize="11" FontWeight="SemiBold" Margin="0,0,0,6" />
+                                            <ItemsControl x:Name="EvidenceList">
+                                                <ItemsControl.ItemTemplate>
+                                                    <DataTemplate>
+                                                        <Grid Margin="0,0,0,5">
+                                                            <Grid.ColumnDefinitions>
+                                                                <ColumnDefinition Width="14" />
+                                                                <ColumnDefinition Width="*" />
+                                                            </Grid.ColumnDefinitions>
+                                                            <TextBlock Grid.Column="0" Text="•"
+                                                                       Foreground="{DynamicResource AccentBrush}"
+                                                                       VerticalAlignment="Top" />
+                                                            <TextBlock Grid.Column="1" Text="{Binding}"
+                                                                       Foreground="{DynamicResource TextBrush}"
+                                                                       TextWrapping="Wrap" LineHeight="18" />
+                                                        </Grid>
+                                                    </DataTemplate>
+                                                </ItemsControl.ItemTemplate>
+                                            </ItemsControl>
+                                            <TextBlock x:Name="EvidenceEmptyText" Text="None returned."
+                                                       Style="{StaticResource MutedText}" Margin="0,0,0,6"
+                                                       Visibility="Collapsed" />
+                                        </StackPanel>
+                                    </Border>
+
+                                    <Border x:Name="NewsContextCard"
+                                            Background="Transparent" BorderBrush="{DynamicResource BorderBrush}"
+                                            BorderThickness="0,1,0,0" Padding="0,12,0,0">
+                                        <StackPanel>
+                                            <TextBlock Text="NEWS CONTEXT" Style="{StaticResource SectionTitle}" Margin="0" />
+                                            <TextBlock x:Name="NewsHeadlineText"
+                                                       FontSize="14" FontWeight="Bold"
+                                                       Foreground="{DynamicResource TextBrush}"
+                                                       TextWrapping="Wrap" Margin="0,0,0,6"
+                                                       Visibility="Collapsed" />
+                                            <TextBlock x:Name="NewsSummaryText"
+                                                       Foreground="{DynamicResource TextBrush}"
+                                                       TextWrapping="Wrap" LineHeight="19" Margin="0,0,0,8"
+                                                       Visibility="Collapsed" />
+                                            <TextBlock x:Name="NewsMetaText"
+                                                       Foreground="{DynamicResource MutedBrush}"
+                                                       FontSize="11.5" TextWrapping="Wrap" Margin="0,0,0,4"
+                                                       Visibility="Collapsed" />
+                                            <TextBlock x:Name="NewsLegacyText"
+                                                       Foreground="{DynamicResource TextBrush}"
+                                                       TextWrapping="Wrap" LineHeight="19"
+                                                       Visibility="Collapsed" />
+                                            <TextBlock x:Name="NewsContextEmptyText" Text="No news context returned."
+                                                       Style="{StaticResource MutedText}" Visibility="Collapsed" />
+                                            <Button x:Name="ViewFullNewsfeedButton" Content="View Full Newsfeed"
+                                                    Height="28" Padding="12,0" Margin="0,10,0,0"
+                                                    HorizontalAlignment="Left"
+                                                    Click="ViewFullNewsfeedButton_Click"
+                                                    AutomationProperties.Name="View full newsfeed"
+                                                    ToolTip="Open the full newsfeed" />
+                                        </StackPanel>
+                                    </Border>
                                 </StackPanel>
-                            </Border>
-
-                            <Border x:Name="EvidenceIndicatorsCard" Grid.Row="0" Grid.Column="2"
-                                    Style="{StaticResource Card}" Margin="0">
-                                <StackPanel>
-                                    <TextBlock Text="EVIDENCE &amp; INDICATORS" Style="{StaticResource SectionTitle}" />
-
-                                    <TextBlock Text="EVIDENCE" Style="{StaticResource FieldLabel}"
-                                               FontSize="11" FontWeight="SemiBold" Margin="0,0,0,6" />
-                                    <ItemsControl x:Name="EvidenceList">
-                                        <ItemsControl.ItemTemplate>
-                                            <DataTemplate>
-                                                <Grid Margin="0,0,0,5">
-                                                    <Grid.ColumnDefinitions>
-                                                        <ColumnDefinition Width="14" />
-                                                        <ColumnDefinition Width="*" />
-                                                    </Grid.ColumnDefinitions>
-                                                    <TextBlock Grid.Column="0" Text="•"
-                                                               Foreground="{DynamicResource AccentBrush}"
-                                                               VerticalAlignment="Top" />
-                                                    <TextBlock Grid.Column="1" Text="{Binding}"
-                                                               Foreground="{DynamicResource TextBrush}"
-                                                               TextWrapping="Wrap" LineHeight="18" />
-                                                </Grid>
-                                            </DataTemplate>
-                                        </ItemsControl.ItemTemplate>
-                                    </ItemsControl>
-                                    <TextBlock x:Name="EvidenceEmptyText" Text="None returned."
-                                               Style="{StaticResource MutedText}" Margin="0,0,0,6"
-                                               Visibility="Collapsed" />
-
-                                    <TextBlock Text="INDICATORS" Style="{StaticResource FieldLabel}"
-                                               FontSize="11" FontWeight="SemiBold" Margin="0,10,0,6" />
-                                    <ItemsControl x:Name="IndicatorsList">
-                                        <ItemsControl.ItemsPanel>
-                                            <ItemsPanelTemplate>
-                                                <WrapPanel />
-                                            </ItemsPanelTemplate>
-                                        </ItemsControl.ItemsPanel>
-                                        <ItemsControl.ItemTemplate>
-                                            <DataTemplate>
-                                                <Border Background="{DynamicResource BorderBrush}"
-                                                        CornerRadius="10" Padding="9,4" Margin="0,0,6,6">
-                                                    <TextBlock Text="{Binding}" MaxWidth="240"
-                                                               Foreground="{DynamicResource TextBrush}"
-                                                               FontSize="11.5" TextWrapping="Wrap" />
-                                                </Border>
-                                            </DataTemplate>
-                                        </ItemsControl.ItemTemplate>
-                                    </ItemsControl>
-                                    <TextBlock x:Name="IndicatorsEmptyText" Text="None returned."
-                                               Style="{StaticResource MutedText}" Visibility="Collapsed" />
-                                </StackPanel>
-                            </Border>
-
-                            <Border x:Name="NewsContextCard" Grid.Row="0" Grid.Column="4"
-                                    Style="{StaticResource Card}" Margin="0">
-                                <StackPanel>
-                                    <TextBlock Text="NEWS CONTEXT" Style="{StaticResource SectionTitle}" />
-                                    <TextBlock x:Name="NewsHeadlineText"
-                                               FontSize="14" FontWeight="Bold"
-                                               Foreground="{DynamicResource TextBrush}"
-                                               TextWrapping="Wrap" Margin="0,0,0,6"
-                                               Visibility="Collapsed" />
-                                    <TextBlock x:Name="NewsSummaryText"
-                                               Foreground="{DynamicResource TextBrush}"
-                                               TextWrapping="Wrap" LineHeight="19" Margin="0,0,0,8"
-                                               Visibility="Collapsed" />
-                                    <TextBlock x:Name="NewsMetaText"
-                                               Foreground="{DynamicResource MutedBrush}"
-                                               FontSize="11.5" TextWrapping="Wrap" Margin="0,0,0,4"
-                                               Visibility="Collapsed" />
-                                    <TextBlock x:Name="NewsLegacyText"
-                                               Foreground="{DynamicResource TextBrush}"
-                                               TextWrapping="Wrap" LineHeight="19"
-                                               Visibility="Collapsed" />
-                                    <TextBlock x:Name="NewsContextEmptyText" Text="No news context returned."
-                                               Style="{StaticResource MutedText}" Visibility="Collapsed" />
-                                    <Button x:Name="ViewFullNewsfeedButton" Content="View Full Newsfeed"
-                                            Height="28" Padding="12,0" Margin="0,14,0,0"
-                                            HorizontalAlignment="Left"
-                                            Click="ViewFullNewsfeedButton_Click"
-                                            AutomationProperties.Name="View full newsfeed"
-                                            ToolTip="Open the full newsfeed" />
-                                </StackPanel>
-                            </Border>
-                        </Grid>
-                    </StackPanel>
-                </ScrollViewer>
-    <!-- Newsfeed view: replaces the results cards in the results area. The main
-                 cards (Captured images / AI verdict / Analysis details) slide out to the
+                            </ScrollViewer>
+                        </Border>
+                    </Grid>
+                </Grid>
+            <!-- Newsfeed view: replaces the results cards in the results area. The main
+                 cards (Analyzed chart / AI verdict / Analysis details) slide out to the
                  left while this panel slides in from the right, and vice versa. -->
-            <Grid x:Name="NewsfeedLayer" Panel.ZIndex="20" Visibility="Collapsed">
+            <Grid x:Name="NewsfeedLayer" Grid.RowSpan="2" Margin="12,0,12,12" Panel.ZIndex="20" Visibility="Collapsed">
+                <Grid.RenderTransform>
+                    <TranslateTransform x:Name="NewsfeedSlideTransform" X="0" />
+                </Grid.RenderTransform>
                 <Border x:Name="NewsfeedPanel"
                         HorizontalAlignment="Stretch" VerticalAlignment="Stretch"
                         Background="Transparent" BorderThickness="0">
-                    <Border.RenderTransform>
-                        <TranslateTransform X="0" />
-                    </Border.RenderTransform>
 
-                    <Grid Margin="12">
-                        <Grid.RowDefinitions>
-                            <RowDefinition Height="Auto" />
-                            <RowDefinition Height="*" />
-                        </Grid.RowDefinitions>
-
-                        <!-- Newsfeed header: identity + refresh/close (settings live in the main Settings menu). -->
-                        <Grid Grid.Row="0">
-                            <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="Auto" />
-                                <ColumnDefinition Width="*" />
-                                <ColumnDefinition Width="Auto" />
-                            </Grid.ColumnDefinitions>
-                            <Border Grid.Column="0" Style="{StaticResource IconTileBorder}">
-                                <Image Source="/Assets/NewsIcon.png" Margin="3" Stretch="Uniform" />
-                            </Border>
-                            <StackPanel Grid.Column="1" Margin="12,0,0,0" VerticalAlignment="Center">
-                                <TextBlock Text="Newsfeed" FontSize="20" FontWeight="SemiBold" Foreground="{DynamicResource TextBrush}" />
-                                <TextBlock Text="Market headlines &amp; economic calendar · index heavyweights" FontSize="11.5"
-                                           Foreground="{DynamicResource LabelBrush}" Margin="0,1,0,0" />
-                            </StackPanel>
-                            <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center">
-                                <TextBlock x:Name="NewsfeedUpdatedText" Text="Updated -"
-                                           FontSize="11.5" Foreground="{DynamicResource LabelBrush}"
-                                           VerticalAlignment="Center" Margin="0,0,12,0" />
-                                <Button x:Name="NewsfeedImportantButton" Content="Important only"
-                                        Style="{StaticResource RefreshButton}" Width="112" Margin="0,0,8,0"
-                                        ToolTip="Show only important headlines"
-                                        Click="NewsfeedImportantButton_Click"
-                                        AutomationProperties.Name="Show only important headlines" />
-                                <Button x:Name="NewsfeedRefreshButton" Content="Refresh"
-                                        Style="{StaticResource RefreshButton}" Margin="0"
-                                        ToolTip="Refresh the economic calendar, news feed and heavyweights now"
-                                        Click="NewsfeedRefreshButton_Click"
-                                        AutomationProperties.Name="Refresh newsfeed" />
-                            </StackPanel>
-                        </Grid>
-
-                        <!-- Calendar | News feed | Heavyweights, always side by side.
+                    <Grid>
+                        <!-- Economic calendar | News feed, always side by side.
                              Status info now lives in the main status bar (top). -->
-                        <Grid Grid.Row="1" Margin="0,10,0,0">
-                            <!-- Newsfeed layout: three equal cards (Economic calendar | News
-                                 feed | Heavyweights) with 12 px gutters at full width;
-                                 rearranged by UpdateNewsfeedLayout as the window narrows
-                                 (see MainWindow.xaml.cs). The grid is a fixed 5x5 definition set;
-                                 levels only reassign row/column definitions and each section's
+                        <Grid Margin="0">
+                            <!-- Newsfeed layout: two cards (Economic calendar | News feed)
+                                 with a 12 px gutter at full width; rearranged by
+                                 UpdateNewsfeedLayout as the window narrows (see
+                                 MainWindow.xaml.cs). The grid has a fixed 3x3 definition set;
+                                 levels only reassign row/column definitions and each card's
                                  row/column/span, so nothing is reparented and list containers,
                                  scroll positions and splitter sizes survive narrowing. -->
                             <Grid x:Name="NewsfeedColumnsGrid">
@@ -691,15 +662,11 @@
                                     <RowDefinition Height="*" />
                                     <RowDefinition Height="0" />
                                     <RowDefinition Height="0" />
-                                    <RowDefinition Height="0" />
-                                    <RowDefinition Height="0" />
                                 </Grid.RowDefinitions>
                                 <Grid.ColumnDefinitions>
                                     <ColumnDefinition Width="*" />
                                     <ColumnDefinition Width="12" />
-                                    <ColumnDefinition Width="*" />
-                                    <ColumnDefinition Width="12" />
-                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="2*" />
                                 </Grid.ColumnDefinitions>
 <Border x:Name="CalendarBorder" Grid.Column="0" Style="{StaticResource NewsfeedPanelStyle}">
                                                                         <Grid>
@@ -1095,298 +1062,345 @@
                                                                             </Grid>
                                                                         </Grid>
                                                                     </Border>
-                                <GridSplitter x:Name="NewsfeedSplitter2" Grid.Column="3" HorizontalAlignment="Stretch"
-                                              Background="Transparent" Cursor="SizeWE" />
-<Border x:Name="HeavyweightsBorder" Grid.Column="4" Style="{StaticResource NewsfeedPanelStyle}">
-                                                        <!-- Constituents of the selected index, highest weight first. -->
-                                                        <Grid x:Name="HeavyweightExpandPanel" Margin="0">
-                                                            <Grid.RowDefinitions>
-                                                                <RowDefinition Height="Auto" />
-                                                                <RowDefinition Height="Auto" />
-                                                                <RowDefinition Height="Auto" />
-                                                                <RowDefinition Height="*" />
-                                                                <RowDefinition Height="Auto" />
-                                                            </Grid.RowDefinitions>
-
-                                                            <DockPanel Grid.Row="0" Margin="14,12,14,8">
-                                                                <StackPanel>
-                                                                    <TextBlock x:Name="IndexDrawerTitleText" Text="HSI heavyweights"
-                                                                               Style="{StaticResource SectionTitle}" Margin="0,0,0,2" />
-                                                                    <TextBlock x:Name="IndexDrawerSubtitle" Text="Constituents · heaviest first"
-                                                                               Style="{StaticResource MutedText}" TextWrapping="Wrap" />
-                                                                </StackPanel>
-                                                            </DockPanel>
-
-                                                            <!-- Breadth of the latest changes: four buckets matching the row colours. -->
-                                                            <Border x:Name="ChangeDistributionPanel" Grid.Row="1"
-                                                                    Margin="12,0,12,10" Padding="10,9"
-                                                                    Background="{DynamicResource CardSurfaceBrush}" BorderBrush="{DynamicResource BorderBrush}" BorderThickness="1"
-                                                                    CornerRadius="4" Visibility="Collapsed">
-                                                                <StackPanel>
-                                                                    <TextBlock Text="CHANGE DISTRIBUTION" Foreground="{DynamicResource AccentBrush}"
-                                                                               FontSize="10" FontWeight="SemiBold" Margin="0,0,0,8" />
-
-                                                                    <Grid x:Name="ChangeDistributionBar" Height="8" Margin="0,0,0,8">
-                                                                        <Grid.ColumnDefinitions>
-                                                                            <ColumnDefinition x:Name="ChangeDown2Column" Width="0*" />
-                                                                            <ColumnDefinition x:Name="ChangeDownColumn" Width="0*" />
-                                                                            <ColumnDefinition x:Name="ChangeUpColumn" Width="0*" />
-                                                                            <ColumnDefinition x:Name="ChangeUp2Column" Width="0*" />
-                                                                        </Grid.ColumnDefinitions>
-                                                                        <Border x:Name="ChangeDown2Bar" Grid.Column="0" Background="{DynamicResource DangerBrush}" Margin="0,0,1,0" />
-                                                                        <Border x:Name="ChangeDownBar" Grid.Column="1" Background="{DynamicResource DangerLightBrush}" Margin="0,0,1,0" />
-                                                                        <Border x:Name="ChangeUpBar" Grid.Column="2" Background="{DynamicResource SuccessLightBrush}" Margin="0,0,1,0" />
-                                                                        <Border x:Name="ChangeUp2Bar" Grid.Column="3" Background="{DynamicResource SuccessBrush}" />
-                                                                    </Grid>
-
-                                                                    <UniformGrid Columns="4" Margin="0,0,0,0">
-                                                                        <StackPanel Orientation="Horizontal" HorizontalAlignment="Center">
-                                                                            <Border Width="7" Height="7" CornerRadius="2" Background="{DynamicResource DangerBrush}"
-                                                                                    VerticalAlignment="Center" Margin="0,0,3,0" />
-                                                                            <TextBlock Text="(&lt;-2%):" Foreground="{DynamicResource MutedBrush}" FontSize="10"
-                                                                                       VerticalAlignment="Center" />
-                                                                            <TextBlock x:Name="ChangeDown2CountText" Text="0" Foreground="{DynamicResource DangerBrush}"
-                                                                                       FontSize="10" FontWeight="SemiBold" Margin="3,0,0,0"
-                                                                                       VerticalAlignment="Center" />
-                                                                        </StackPanel>
-                                                                        <StackPanel Orientation="Horizontal" HorizontalAlignment="Center">
-                                                                            <Border Width="7" Height="7" CornerRadius="2" Background="{DynamicResource DangerLightBrush}"
-                                                                                    VerticalAlignment="Center" Margin="0,0,3,0" />
-                                                                            <TextBlock Text="(-2-0%):" Foreground="{DynamicResource MutedBrush}" FontSize="10"
-                                                                                       VerticalAlignment="Center" />
-                                                                            <TextBlock x:Name="ChangeDownCountText" Text="0" Foreground="{DynamicResource DangerLightBrush}"
-                                                                                       FontSize="10" FontWeight="SemiBold" Margin="3,0,0,0"
-                                                                                       VerticalAlignment="Center" />
-                                                                        </StackPanel>
-                                                                        <StackPanel Orientation="Horizontal" HorizontalAlignment="Center">
-                                                                            <Border Width="7" Height="7" CornerRadius="2" Background="{DynamicResource SuccessLightBrush}"
-                                                                                    VerticalAlignment="Center" Margin="0,0,3,0" />
-                                                                            <TextBlock Text="(0-2%):" Foreground="{DynamicResource MutedBrush}" FontSize="10"
-                                                                                       VerticalAlignment="Center" />
-                                                                            <TextBlock x:Name="ChangeUpCountText" Text="0" Foreground="{DynamicResource SuccessLightBrush}"
-                                                                                       FontSize="10" FontWeight="SemiBold" Margin="3,0,0,0"
-                                                                                       VerticalAlignment="Center" />
-                                                                        </StackPanel>
-                                                                        <StackPanel Orientation="Horizontal" HorizontalAlignment="Center">
-                                                                            <Border Width="7" Height="7" CornerRadius="2" Background="{DynamicResource SuccessBrush}"
-                                                                                    VerticalAlignment="Center" Margin="0,0,3,0" />
-                                                                            <TextBlock Text="(&gt;2%):" Foreground="{DynamicResource MutedBrush}" FontSize="10"
-                                                                                       VerticalAlignment="Center" />
-                                                                            <TextBlock x:Name="ChangeUp2CountText" Text="0" Foreground="{DynamicResource SuccessBrush}"
-                                                                                       FontSize="10" FontWeight="SemiBold" Margin="3,0,0,0"
-                                                                                       VerticalAlignment="Center" />
-                                                                        </StackPanel>
-                                                                    </UniformGrid>
-                                                                </StackPanel>
-                                                            </Border>
-
-                                                            <Grid Grid.Row="2" Margin="12,0,12,6">
-                                                                <Grid.ColumnDefinitions>
-                                                                    <ColumnDefinition Width="26" />
-                                                                    <ColumnDefinition Width="*" />
-                                                                    <ColumnDefinition Width="88" />
-                                                                    <ColumnDefinition Width="70" />
-                                                                </Grid.ColumnDefinitions>
-                                                                <TextBlock Grid.Column="0" Text="#" Style="{StaticResource FieldLabel}" Margin="0" />
-                                                                <TextBlock Grid.Column="1" Text="Stock" Style="{StaticResource FieldLabel}" Margin="0" />
-                                                                <TextBlock Grid.Column="2" Text="Trend" Style="{StaticResource FieldLabel}" Margin="0"
-                                                                           HorizontalAlignment="Center" />
-                                                                <TextBlock Grid.Column="3" Text="Chg %" Style="{StaticResource FieldLabel}" Margin="0"
-                                                                           HorizontalAlignment="Right" />
-                                                            </Grid>
-
-                                                            <ListBox x:Name="IndexConstituentsList" Grid.Row="3"
-                                                                          Margin="6,0,6,6"
-                                                                          BorderThickness="0" Background="Transparent"
-                                                                          controls:AutoHideScrollBehavior.KeepScrollBarVisible="True"
-                                                                          SelectionMode="Single"
-                                                                          ScrollViewer.HorizontalScrollBarVisibility="Disabled"
-                                                                          ScrollViewer.CanContentScroll="True"
-                                                                          VirtualizingPanel.VirtualizationMode="Recycling">
-                                                                    <ListBox.Resources>
-                                                                        <Style TargetType="ScrollBar" BasedOn="{StaticResource OverlayScrollBarStyle}" />
-                                                                    </ListBox.Resources>
-                                                                    <ListBox.ItemContainerStyle>
-                                                                        <Style TargetType="ListBoxItem">
-                                                                            <Setter Property="FocusVisualStyle" Value="{x:Null}" />
-                                                                            <Setter Property="Background" Value="Transparent" />
-                                                                            <Setter Property="BorderThickness" Value="0" />
-                                                                            <Setter Property="Padding" Value="0" />
-                                                                            <Setter Property="HorizontalContentAlignment" Value="Stretch" />
-                                                                            <Setter Property="Template">
-                                                                                <Setter.Value>
-                                                                                    <ControlTemplate TargetType="ListBoxItem">
-                                                                                        <Border Background="{TemplateBinding Background}"
-                                                                                                BorderBrush="{TemplateBinding BorderBrush}"
-                                                                                                BorderThickness="{TemplateBinding BorderThickness}">
-                                                                                            <ContentPresenter HorizontalAlignment="Stretch"
-                                                                                                              VerticalAlignment="{TemplateBinding VerticalAlignment}" />
-                                                                                        </Border>
-                                                                                    </ControlTemplate>
-                                                                                </Setter.Value>
-                                                                            </Setter>
-                                                                        </Style>
-                                                                    </ListBox.ItemContainerStyle>
-                                                                    <ListBox.ItemTemplate>
-                                                                        <DataTemplate>
-                                                                            <Border BorderBrush="{DynamicResource ComboPopupBrush}" BorderThickness="0,0,0,1" Padding="0,7"
-                                                                                    Loaded="HeavyweightRow_Loaded">
-                                                                                <Grid>
-                                                                                    <Grid.ColumnDefinitions>
-                                                                                        <ColumnDefinition Width="26" />
-                                                                                        <ColumnDefinition Width="*" />
-                                                                                        <ColumnDefinition Width="88" />
-                                                                                        <ColumnDefinition Width="70" />
-                                                                                    </Grid.ColumnDefinitions>
-                                                                                    <TextBlock Grid.Column="0" Text="{Binding Rank}" Foreground="{DynamicResource LabelBrush}"
-                                                                                               FontSize="11" VerticalAlignment="Center" />
-                                                                                    <StackPanel Grid.Column="1" Margin="0,0,8,0" VerticalAlignment="Center">
-                                                                                        <TextBlock Text="{Binding Name}" Foreground="{DynamicResource TextBrush}" FontSize="12.5"
-                                                                                                   TextTrimming="CharacterEllipsis"
-                                                                                                   ToolTip="{Binding Name}" />
-                                                                                        <StackPanel Orientation="Horizontal" Margin="0,2,0,0" VerticalAlignment="Center">
-                                                                                            <Button Content="{Binding Code}"
-                                                                                                    Style="{StaticResource StockCodeButton}"
-                                                                                                    Click="StockCodeButton_Click"
-                                                                                                    ToolTip="Show historical daily chart"
-                                                                                                    AutomationProperties.Name="Show daily chart" />
-                                                                                            <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                                                                                                <StackPanel.Style>
-                                                                                                    <Style TargetType="StackPanel">
-                                                                                                        <Style.Triggers>
-                                                                                                            <DataTrigger Binding="{Binding WeightText}" Value="">
-                                                                                                                <Setter Property="Visibility" Value="Collapsed" />
-                                                                                                            </DataTrigger>
-                                                                                                        </Style.Triggers>
-                                                                                                    </Style>
-                                                                                                </StackPanel.Style>
-                                                                                                <TextBlock Text=" · " Foreground="{DynamicResource LabelBrush}" FontSize="11"
-                                                                                                           VerticalAlignment="Center" />
-                                                                                                <TextBlock Text="{Binding WeightText}" Foreground="{DynamicResource MutedBrush}"
-                                                                                                           FontSize="11" VerticalAlignment="Center" />
-                                                                                            </StackPanel>
-                                                                                        </StackPanel>
-                                                                                    </StackPanel>
-                                                                                    <Button Grid.Column="2"
-                                                                                            Style="{StaticResource TrendButton}"
-                                                                                            Click="StockCodeButton_Click"
-                                                                                            ToolTip="Show historical daily chart"
-                                                                                            AutomationProperties.Name="Show daily chart trend">
-                                                                                        <controls:Sparkline Width="84" Height="26"
-                                                                                                            Values="{Binding TrendCloses}">
-                                                                                            <controls:Sparkline.Style>
-                                                                                                <Style TargetType="controls:Sparkline">
-                                                                                                    <Setter Property="Stroke" Value="{DynamicResource MutedBrush}" />
-                                                                                                    <Style.Triggers>
-                                                                                                        <DataTrigger Binding="{Binding ChangeLevel}" Value="Up">
-                                                                                                            <Setter Property="Stroke" Value="{DynamicResource SuccessBrush}" />
-                                                                                                        </DataTrigger>
-                                                                                                        <DataTrigger Binding="{Binding ChangeLevel}" Value="UpDull">
-                                                                                                            <Setter Property="Stroke" Value="{DynamicResource SuccessBrush}" />
-                                                                                                        </DataTrigger>
-                                                                                                        <DataTrigger Binding="{Binding ChangeLevel}" Value="DownDull">
-                                                                                                            <Setter Property="Stroke" Value="{DynamicResource DangerBrush}" />
-                                                                                                        </DataTrigger>
-                                                                                                        <DataTrigger Binding="{Binding ChangeLevel}" Value="Down">
-                                                                                                            <Setter Property="Stroke" Value="{DynamicResource DangerBrush}" />
-                                                                                                        </DataTrigger>
-                                                                                                    </Style.Triggers>
-                                                                                                </Style>
-                                                                                            </controls:Sparkline.Style>
-                                                                                        </controls:Sparkline>
-                                                                                    </Button>
-                                                                                    <TextBlock Grid.Column="3" Text="{Binding ChangeText}"
-                                                                                               FontSize="13" FontWeight="SemiBold"
-                                                                                               HorizontalAlignment="Right" VerticalAlignment="Center">
-                                                                                        <TextBlock.Style>
-                                                                                            <Style TargetType="TextBlock">
-                                                                                                <Setter Property="Foreground" Value="{DynamicResource MutedBrush}" />
-                                                                                                <Style.Triggers>
-                                                                                                    <DataTrigger Binding="{Binding ChangeLevel}" Value="UpDull">
-                                                                                                        <Setter Property="Foreground" Value="{DynamicResource SuccessBrush}" />
-                                                                                                    </DataTrigger>
-                                                                                                    <DataTrigger Binding="{Binding ChangeLevel}" Value="Up">
-                                                                                                        <Setter Property="Foreground" Value="{DynamicResource SuccessBrush}" />
-                                                                                                    </DataTrigger>
-                                                                                                    <DataTrigger Binding="{Binding ChangeLevel}" Value="DownDull">
-                                                                                                        <Setter Property="Foreground" Value="{DynamicResource DangerBrush}" />
-                                                                                                    </DataTrigger>
-                                                                                                    <DataTrigger Binding="{Binding ChangeLevel}" Value="Down">
-                                                                                                        <Setter Property="Foreground" Value="{DynamicResource DangerBrush}" />
-                                                                                                    </DataTrigger>
-                                                                                                </Style.Triggers>
-                                                                                            </Style>
-                                                                                        </TextBlock.Style>
-                                                                                    </TextBlock>
-                                                                                </Grid>
-                                                                            </Border>
-                                                                        </DataTemplate>
-                                                                    </ListBox.ItemTemplate>
-                                                                </ListBox>
-
-                                                            <TextBlock x:Name="IndexDrawerQuoteStatusText" Grid.Row="4" Margin="14,12,14,0"
-                                                                       Text="Updates automatically every minute while the selected market is open."
-                                                                       Style="{StaticResource MutedText}" TextWrapping="Wrap" />
-                                                        </Grid>
-
-                                                    </Border>
-
-                                <!-- Daily chart overlay for the stock code clicked in the
-                                     heavyweight list. It lives inside NewsfeedColumnsGrid and
-                                     spans the calendar + news columns in the wide layout, so the
-                                     heavyweights card beside it stays visible and interactive;
-                                     UpdateNewsfeedLayout only repositions the section cards,
-                                     never this frame. It slides in from the right
-                                     (ActualWidth -> 0) and back out on close. -->
-                                <Border x:Name="StockChartExpandFrame"
-                                        Grid.Row="0" Grid.RowSpan="5" Grid.Column="0" Grid.ColumnSpan="3" Margin="0"
-                                        HorizontalAlignment="Stretch" VerticalAlignment="Stretch" Panel.ZIndex="10"
-                                        Visibility="Collapsed" ClipToBounds="True"
-                                        Background="{DynamicResource CardBrush}" BorderBrush="{DynamicResource BorderBrush}" BorderThickness="1"
-                                        CornerRadius="10">
-                                    <Border.RenderTransform>
-                                        <TranslateTransform X="0" />
-                                    </Border.RenderTransform>
-
-                                    <Grid Margin="16">
-                                        <Grid.RowDefinitions>
-                                            <RowDefinition Height="Auto" />
-                                            <RowDefinition Height="Auto" />
-                                            <RowDefinition Height="*" />
-                                            <RowDefinition Height="Auto" />
-                                        </Grid.RowDefinitions>
-
-                                        <DockPanel Grid.Row="0" Margin="0,0,0,8">
-                                            <Button x:Name="CloseStockChartButton" DockPanel.Dock="Right"
-                                                    Content="✕" Width="26" Height="26" Padding="0" Margin="0"
-                                                    VerticalAlignment="Top" Click="CloseStockChartButton_Click"
-                                                    AutomationProperties.Name="Close daily chart"
-                                                    ToolTip="Close daily chart" />
-                                            <StackPanel>
-                                                <TextBlock x:Name="StockChartTitleText" Text="Daily chart"
-                                                           Style="{StaticResource SectionTitle}" Margin="0,0,0,2" />
-                                                <TextBlock x:Name="StockChartSubtitleText"
-                                                           Text="Click a stock code to load its history."
-                                                           Style="{StaticResource MutedText}" />
-                                            </StackPanel>
-                                        </DockPanel>
-
-                                        <TextBlock x:Name="StockChartStatsText" Grid.Row="1"
-                                                   Foreground="{DynamicResource TextBrush}" FontSize="12" TextWrapping="Wrap"
-                                                   Margin="0,0,0,4" />
-
-                                        <controls:DailyPriceChart x:Name="StockChart" Grid.Row="2"
-                                                                  MinHeight="220" Margin="0,4,0,0" />
-
-                                        <TextBlock x:Name="StockChartStatusText" Grid.Row="3"
-                                                   Text="Click a stock code to load its daily history."
-                                                   Style="{StaticResource MutedText}" Margin="0,8,0,0" />
-                                    </Grid>
-                                </Border>
                             </Grid>
                         </Grid>
                     </Grid>
                 </Border>
+            </Grid>
+            <Grid x:Name="ChartLayer" Grid.RowSpan="2" Margin="12,0,12,12" Panel.ZIndex="21" Visibility="Collapsed">
+                <Grid.RenderTransform>
+                    <TranslateTransform x:Name="ChartSlideTransform" X="0" />
+                </Grid.RenderTransform>
+                <Grid>
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="*" />
+                    </Grid.RowDefinitions>
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="2*" MinWidth="380" />
+                        <ColumnDefinition Width="12" />
+                        <ColumnDefinition Width="1*" MinWidth="260" MaxWidth="420" />
+                    </Grid.ColumnDefinitions>
+
+                    <!-- One common card: shared symbol header, controls and three chart panes. -->
+                    <Border x:Name="ChartCard" Grid.Row="0" Grid.Column="0" Margin="0" Style="{StaticResource NewsfeedPanelStyle}">
+                        <Grid x:Name="ChartGrid" Margin="12">
+                            <Grid.RowDefinitions>
+                                <RowDefinition Height="Auto" />
+                                <RowDefinition Height="Auto" />
+                                <RowDefinition Height="*" />
+                            </Grid.RowDefinitions>
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="8" />
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="8" />
+                                <ColumnDefinition Width="*" />
+                            </Grid.ColumnDefinitions>
+
+                            <!-- Common symbol identity, data source and current price -->
+                            <Grid Grid.Row="0" Grid.ColumnSpan="5" Margin="0,0,0,8">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+                                <StackPanel Grid.Column="0" VerticalAlignment="Center" Margin="0,0,10,0">
+                                    <TextBlock x:Name="ChartSymbolTitleText"
+                                               Text="Chart"
+                                               FontSize="15"
+                                               FontWeight="SemiBold"
+                                               Foreground="{DynamicResource TextBrush}"
+                                               TextTrimming="CharacterEllipsis" />
+                                    <TextBlock x:Name="ChartSymbolSubtitleText"
+                                               Text="Select a stock to load its chart."
+                                               FontSize="11"
+                                               Foreground="{DynamicResource LabelBrush}"
+                                               TextTrimming="CharacterEllipsis" />
+                                </StackPanel>
+                                <StackPanel Grid.Column="1" Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center">
+                                    <Border x:Name="ChartLiveBadge"
+                                            Background="{DynamicResource SuccessPillBrush}"
+                                            CornerRadius="6"
+                                            Padding="6,1"
+                                            VerticalAlignment="Center"
+                                            Visibility="Collapsed">
+                                        <TextBlock Text="LIVE"
+                                                   FontSize="9.5"
+                                                   Foreground="{DynamicResource SuccessBrush}" />
+                                    </Border>
+                                    <TextBlock x:Name="ChartPriceText"
+                                               FontSize="18"
+                                               FontWeight="SemiBold"
+                                               Foreground="{DynamicResource TextBrush}"
+                                               Margin="10,0,0,0"
+                                               VerticalAlignment="Center" />
+                                </StackPanel>
+                            </Grid>
+
+                            <!-- Shared controls: one selection drives all three timeframes. -->
+                            <StackPanel Grid.Row="0" Grid.ColumnSpan="5"
+                                        Orientation="Horizontal"
+                                        HorizontalAlignment="Right" VerticalAlignment="Center"
+                                        Margin="0,0,0,8">
+                                <ToggleButton x:Name="GlobalMaToggle"
+                                              Content="MA"
+                                              Style="{StaticResource IndicatorToggleStyle}"
+                                              Margin="0,0,4,0"
+                                              Checked="SharedIndicatorToggle_Changed"
+                                              Unchecked="SharedIndicatorToggle_Changed" />
+                                <ToggleButton x:Name="GlobalRsiToggle"
+                                              Content="RSI"
+                                              Style="{StaticResource IndicatorToggleStyle}"
+                                              Margin="0,0,4,0"
+                                              Checked="SharedIndicatorToggle_Changed"
+                                              Unchecked="SharedIndicatorToggle_Changed" />
+                                <ToggleButton x:Name="GlobalMacdToggle"
+                                              Content="MACD"
+                                              Style="{StaticResource IndicatorToggleStyle}"
+                                              Checked="SharedIndicatorToggle_Changed"
+                                              Unchecked="SharedIndicatorToggle_Changed" />
+                            </StackPanel>
+
+                            <controls:ChartView x:Name="ChartView" Grid.Row="2" Grid.Column="0" />
+                            <controls:ChartView x:Name="ChartViewHourly" Grid.Row="2" Grid.Column="2" />
+                            <controls:ChartView x:Name="ChartViewFiveMin" Grid.Row="2" Grid.Column="4" />
+                        </Grid>
+                    </Border>
+                    <GridSplitter x:Name="ChartSplitter" Grid.Row="0" Grid.Column="1" Margin="0" HorizontalAlignment="Stretch" Background="Transparent" Cursor="SizeWE" />
+                    <Border x:Name="HeavyweightsBorder" Grid.Row="0" Grid.Column="2" Margin="0" Style="{StaticResource NewsfeedPanelStyle}">
+                        <!-- Constituents of the selected index, highest weight first. -->
+                        <Grid x:Name="HeavyweightExpandPanel" Margin="0">
+                            <Grid.RowDefinitions>
+                                <RowDefinition Height="Auto" />
+                                <RowDefinition Height="Auto" />
+                                <RowDefinition Height="Auto" />
+                                <RowDefinition Height="*" />
+                                <RowDefinition Height="Auto" />
+                            </Grid.RowDefinitions>
+
+                            <DockPanel Grid.Row="0" Margin="14,12,14,8">
+                                <StackPanel>
+                                    <TextBlock x:Name="IndexDrawerTitleText" Text="HSI heavyweights"
+                                               Style="{StaticResource SectionTitle}" Margin="0,0,0,2" />
+                                    <TextBlock x:Name="IndexDrawerSubtitle" Text="Constituents · heaviest first"
+                                               Style="{StaticResource MutedText}" TextWrapping="Wrap" />
+                                </StackPanel>
+                            </DockPanel>
+
+                            <!-- Breadth of the latest changes: four buckets matching the row colours. -->
+                            <Border x:Name="ChangeDistributionPanel" Grid.Row="0"
+                                    Margin="12,0,12,10" Padding="10,9"
+                                    Background="{DynamicResource CardSurfaceBrush}" BorderBrush="{DynamicResource BorderBrush}" BorderThickness="1"
+                                    CornerRadius="4" Visibility="Collapsed">
+                                <StackPanel>
+                                    <TextBlock Text="CHANGE DISTRIBUTION" Foreground="{DynamicResource AccentBrush}"
+                                               FontSize="10" FontWeight="SemiBold" Margin="0,0,0,8" />
+
+                                    <Grid x:Name="ChangeDistributionBar" Height="8" Margin="0,0,0,8">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition x:Name="ChangeDown2Column" Width="0*" />
+                                            <ColumnDefinition x:Name="ChangeDownColumn" Width="0*" />
+                                            <ColumnDefinition x:Name="ChangeUpColumn" Width="0*" />
+                                            <ColumnDefinition x:Name="ChangeUp2Column" Width="0*" />
+                                        </Grid.ColumnDefinitions>
+                                        <Border x:Name="ChangeDown2Bar" Grid.Column="0" Background="{DynamicResource DangerBrush}" Margin="0,0,1,0" />
+                                        <Border x:Name="ChangeDownBar" Grid.Column="1" Background="{DynamicResource DangerLightBrush}" Margin="0,0,1,0" />
+                                        <Border x:Name="ChangeUpBar" Grid.Column="2" Background="{DynamicResource SuccessLightBrush}" Margin="0,0,1,0" />
+                                        <Border x:Name="ChangeUp2Bar" Grid.Column="3" Background="{DynamicResource SuccessBrush}" />
+                                    </Grid>
+
+                                    <UniformGrid Columns="4" Margin="0,0,0,0">
+                                        <StackPanel Orientation="Horizontal" HorizontalAlignment="Center">
+                                            <Border Width="7" Height="7" CornerRadius="2" Background="{DynamicResource DangerBrush}"
+                                                    VerticalAlignment="Center" Margin="0,0,3,0" />
+                                            <TextBlock Text="(&lt;-2%):" Foreground="{DynamicResource MutedBrush}" FontSize="10"
+                                                       VerticalAlignment="Center" />
+                                            <TextBlock x:Name="ChangeDown2CountText" Text="0" Foreground="{DynamicResource DangerBrush}"
+                                                       FontSize="10" FontWeight="SemiBold" Margin="3,0,0,0"
+                                                       VerticalAlignment="Center" />
+                                        </StackPanel>
+                                        <StackPanel Orientation="Horizontal" HorizontalAlignment="Center">
+                                            <Border Width="7" Height="7" CornerRadius="2" Background="{DynamicResource DangerLightBrush}"
+                                                    VerticalAlignment="Center" Margin="0,0,3,0" />
+                                            <TextBlock Text="(-2-0%):" Foreground="{DynamicResource MutedBrush}" FontSize="10"
+                                                       VerticalAlignment="Center" />
+                                            <TextBlock x:Name="ChangeDownCountText" Text="0" Foreground="{DynamicResource DangerLightBrush}"
+                                                       FontSize="10" FontWeight="SemiBold" Margin="3,0,0,0"
+                                                       VerticalAlignment="Center" />
+                                        </StackPanel>
+                                        <StackPanel Orientation="Horizontal" HorizontalAlignment="Center">
+                                            <Border Width="7" Height="7" CornerRadius="2" Background="{DynamicResource SuccessLightBrush}"
+                                                    VerticalAlignment="Center" Margin="0,0,3,0" />
+                                            <TextBlock Text="(0-2%):" Foreground="{DynamicResource MutedBrush}" FontSize="10"
+                                                       VerticalAlignment="Center" />
+                                            <TextBlock x:Name="ChangeUpCountText" Text="0" Foreground="{DynamicResource SuccessLightBrush}"
+                                                       FontSize="10" FontWeight="SemiBold" Margin="3,0,0,0"
+                                                       VerticalAlignment="Center" />
+                                        </StackPanel>
+                                        <StackPanel Orientation="Horizontal" HorizontalAlignment="Center">
+                                            <Border Width="7" Height="7" CornerRadius="2" Background="{DynamicResource SuccessBrush}"
+                                                    VerticalAlignment="Center" Margin="0,0,3,0" />
+                                            <TextBlock Text="(&gt;2%):" Foreground="{DynamicResource MutedBrush}" FontSize="10"
+                                                       VerticalAlignment="Center" />
+                                            <TextBlock x:Name="ChangeUp2CountText" Text="0" Foreground="{DynamicResource SuccessBrush}"
+                                                       FontSize="10" FontWeight="SemiBold" Margin="3,0,0,0"
+                                                       VerticalAlignment="Center" />
+                                        </StackPanel>
+                                    </UniformGrid>
+                                </StackPanel>
+                            </Border>
+
+                            <Grid Grid.Row="2" Margin="12,0,12,6">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="26" />
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="88" />
+                                    <ColumnDefinition Width="70" />
+                                </Grid.ColumnDefinitions>
+                                <TextBlock Grid.Column="0" Text="#" Style="{StaticResource FieldLabel}" Margin="0" />
+                                <TextBlock Grid.Column="1" Text="Stock" Style="{StaticResource FieldLabel}" Margin="0" />
+                                <TextBlock Grid.Column="2" Text="Trend" Style="{StaticResource FieldLabel}" Margin="0"
+                                           HorizontalAlignment="Center" />
+                                <TextBlock Grid.Column="3" Text="Chg %" Style="{StaticResource FieldLabel}" Margin="0"
+                                           HorizontalAlignment="Right" />
+                            </Grid>
+
+                            <ListBox x:Name="IndexConstituentsList" Grid.Row="3"
+                                          Margin="6,0,6,8"
+                                          BorderThickness="0" Background="Transparent"
+                                          controls:AutoHideScrollBehavior.KeepScrollBarVisible="True"
+                                          SelectionMode="Single"
+                                          ScrollViewer.HorizontalScrollBarVisibility="Disabled"
+                                          ScrollViewer.CanContentScroll="True"
+                                          VirtualizingPanel.VirtualizationMode="Recycling">
+                                    <ListBox.Resources>
+                                        <Style TargetType="ScrollBar" BasedOn="{StaticResource OverlayScrollBarStyle}" />
+                                    </ListBox.Resources>
+                                    <ListBox.ItemContainerStyle>
+                                        <Style TargetType="ListBoxItem">
+                                            <Setter Property="FocusVisualStyle" Value="{x:Null}" />
+                                            <Setter Property="Background" Value="Transparent" />
+                                            <Setter Property="BorderThickness" Value="0" />
+                                            <Setter Property="Padding" Value="0" />
+                                            <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+                                            <Setter Property="Template">
+                                                <Setter.Value>
+                                                    <ControlTemplate TargetType="ListBoxItem">
+                                                        <Border Background="{TemplateBinding Background}"
+                                                                BorderBrush="{TemplateBinding BorderBrush}"
+                                                                BorderThickness="{TemplateBinding BorderThickness}">
+                                                            <ContentPresenter HorizontalAlignment="Stretch"
+                                                                              VerticalAlignment="{TemplateBinding VerticalAlignment}" />
+                                                        </Border>
+                                                    </ControlTemplate>
+                                                </Setter.Value>
+                                            </Setter>
+                                        </Style>
+                                    </ListBox.ItemContainerStyle>
+                                    <ListBox.ItemTemplate>
+                                        <DataTemplate>
+                                            <Border BorderBrush="{DynamicResource ComboPopupBrush}" BorderThickness="0,0,0,1" Padding="0,7,8,7"
+                                                    Loaded="HeavyweightRow_Loaded">
+                                                <Grid>
+                                                    <Grid.ColumnDefinitions>
+                                                        <ColumnDefinition Width="26" />
+                                                        <ColumnDefinition Width="*" />
+                                                        <ColumnDefinition Width="88" />
+                                                        <ColumnDefinition Width="70" />
+                                                    </Grid.ColumnDefinitions>
+                                                    <TextBlock Grid.Column="0" Text="{Binding RankText}" Foreground="{DynamicResource LabelBrush}"
+                                                               FontSize="11" VerticalAlignment="Center" />
+                                                    <StackPanel Grid.Column="1" Margin="0,0,8,0" VerticalAlignment="Center">
+                                                        <TextBlock Text="{Binding Name}" Foreground="{DynamicResource TextBrush}" FontSize="12.5"
+                                                                   TextTrimming="CharacterEllipsis"
+                                                                   ToolTip="{Binding Name}" />
+                                                        <StackPanel Orientation="Horizontal" Margin="0,2,0,0" VerticalAlignment="Center">
+                                                            <Button Content="{Binding Code}"
+                                                                    Style="{StaticResource StockCodeButton}"
+                                                                    Click="StockCodeButton_Click"
+                                                                    ToolTip="Show historical daily chart"
+                                                                    AutomationProperties.Name="Show daily chart" />
+                                                            <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                                                <StackPanel.Style>
+                                                                    <Style TargetType="StackPanel">
+                                                                        <Style.Triggers>
+                                                                            <DataTrigger Binding="{Binding WeightText}" Value="">
+                                                                                <Setter Property="Visibility" Value="Collapsed" />
+                                                                            </DataTrigger>
+                                                                        </Style.Triggers>
+                                                                    </Style>
+                                                                </StackPanel.Style>
+                                                                <TextBlock Text=" · " Foreground="{DynamicResource LabelBrush}" FontSize="11"
+                                                                           VerticalAlignment="Center" />
+                                                                <TextBlock Text="{Binding WeightText}" Foreground="{DynamicResource MutedBrush}"
+                                                                           FontSize="11" VerticalAlignment="Center" />
+                                                            </StackPanel>
+                                                        </StackPanel>
+                                                    </StackPanel>
+                                                    <Button Grid.Column="2"
+                                                            Style="{StaticResource TrendButton}"
+                                                            Click="StockCodeButton_Click"
+                                                            ToolTip="Show historical daily chart"
+                                                            AutomationProperties.Name="Show daily chart trend">
+                                                        <controls:Sparkline Width="84" Height="26"
+                                                                            Values="{Binding TrendCloses}">
+                                                            <controls:Sparkline.Style>
+                                                                <Style TargetType="controls:Sparkline">
+                                                                    <Setter Property="Stroke" Value="{DynamicResource MutedBrush}" />
+                                                                    <Style.Triggers>
+                                                                        <DataTrigger Binding="{Binding ChangeLevel}" Value="Up">
+                                                                            <Setter Property="Stroke" Value="{DynamicResource SuccessBrush}" />
+                                                                        </DataTrigger>
+                                                                        <DataTrigger Binding="{Binding ChangeLevel}" Value="UpDull">
+                                                                            <Setter Property="Stroke" Value="{DynamicResource SuccessBrush}" />
+                                                                        </DataTrigger>
+                                                                        <DataTrigger Binding="{Binding ChangeLevel}" Value="DownDull">
+                                                                            <Setter Property="Stroke" Value="{DynamicResource DangerBrush}" />
+                                                                        </DataTrigger>
+                                                                        <DataTrigger Binding="{Binding ChangeLevel}" Value="Down">
+                                                                            <Setter Property="Stroke" Value="{DynamicResource DangerBrush}" />
+                                                                        </DataTrigger>
+                                                                    </Style.Triggers>
+                                                                </Style>
+                                                            </controls:Sparkline.Style>
+                                                        </controls:Sparkline>
+                                                    </Button>
+                                                    <TextBlock Grid.Column="3" Text="{Binding ChangeText}"
+                                                               FontSize="13" FontWeight="SemiBold"
+                                                               HorizontalAlignment="Right" VerticalAlignment="Center">
+                                                        <TextBlock.Style>
+                                                            <Style TargetType="TextBlock">
+                                                                <Setter Property="Foreground" Value="{DynamicResource MutedBrush}" />
+                                                                <Style.Triggers>
+                                                                    <DataTrigger Binding="{Binding ChangeLevel}" Value="UpDull">
+                                                                        <Setter Property="Foreground" Value="{DynamicResource SuccessBrush}" />
+                                                                    </DataTrigger>
+                                                                    <DataTrigger Binding="{Binding ChangeLevel}" Value="Up">
+                                                                        <Setter Property="Foreground" Value="{DynamicResource SuccessBrush}" />
+                                                                    </DataTrigger>
+                                                                    <DataTrigger Binding="{Binding ChangeLevel}" Value="DownDull">
+                                                                        <Setter Property="Foreground" Value="{DynamicResource DangerBrush}" />
+                                                                    </DataTrigger>
+                                                                    <DataTrigger Binding="{Binding ChangeLevel}" Value="Down">
+                                                                        <Setter Property="Foreground" Value="{DynamicResource DangerBrush}" />
+                                                                    </DataTrigger>
+                                                                </Style.Triggers>
+                                                            </Style>
+                                                        </TextBlock.Style>
+                                                    </TextBlock>
+                                                </Grid>
+                                            </Border>
+                                        </DataTemplate>
+                                    </ListBox.ItemTemplate>
+                                </ListBox>
+
+                            <TextBlock x:Name="IndexDrawerQuoteStatusText" Grid.Row="4" Margin="14,12,14,0"
+                                       Visibility="Collapsed"
+                                       Text="Updates automatically on the configured refresh interval while the selected market is open."
+                                       Style="{StaticResource MutedText}" TextWrapping="Wrap" />
+                        </Grid>
+
+                    </Border>
+                </Grid>
             </Grid>
             </Grid>
         </Grid>
@@ -1429,19 +1443,8 @@
                     </StackPanel>
                 </Button>
 
-                <Button x:Name="AiTab"
-                        Grid.Row="2"
-                        Margin="0,8,0,0"
-                        Style="{StaticResource MenuTabButton}"
-                        Click="MenuAi_Click">
-                    <StackPanel Orientation="Horizontal">
-                        <TextBlock Text="‹" FontSize="13" />
-                        <TextBlock Text="AI" FontSize="12.5" Margin="8,0,0,0" />
-                    </StackPanel>
-                </Button>
-
                 <Button x:Name="AboutTab"
-                        Grid.Row="3"
+                        Grid.Row="2"
                         Margin="0,8,0,0"
                         Style="{StaticResource MenuTabButton}"
                         Click="MenuAbout_Click">
@@ -1539,51 +1542,20 @@
 
                         <Border Style="{StaticResource SettingsCard}">
                             <StackPanel>
-                                <TextBlock Text="CAPTURE &amp; ANALYSIS" Style="{StaticResource SectionLabel}" Margin="0,0,0,10" />
+                                <TextBlock Text="ANALYSIS" Style="{StaticResource SectionLabel}" Margin="0,0,0,10" />
 
                                 <TextBlock Text="Market index" Style="{StaticResource FieldLabel}" Margin="2,0,0,5" />
                                 <ComboBox x:Name="IndexComboBox" DisplayMemberPath="DisplayName"
-                                          TabIndex="1"
+                                          TabIndex="0"
                                           SelectionChanged="IndexComboBox_SelectionChanged"
                                           AutomationProperties.Name="Market index" />
 
-                                <TextBlock Text="Target window" Style="{StaticResource FieldLabel}" Margin="2,10,0,5" />
-                                <Grid>
-                                    <Grid.ColumnDefinitions>
-                                        <ColumnDefinition Width="*" />
-                                        <ColumnDefinition Width="Auto" />
-                                    </Grid.ColumnDefinitions>
-                                    <ComboBox x:Name="TargetWindowCombo" Grid.Column="0" DisplayMemberPath="DisplayName"
-                                              TabIndex="2"
-                                              Margin="0,0,8,0" />
-                                    <Button x:Name="RefreshWindowsButton" Grid.Column="1" Content="Refresh"
-                                            Style="{StaticResource BaseButton}" MinWidth="76"
-                                            Click="RefreshWindowsButton_Click" />
-                                </Grid>
-
                                 <TextBlock Text="Analysis strategy" Style="{StaticResource FieldLabel}" Margin="2,10,0,5" />
-                                <ComboBox x:Name="StrategyComboBox" TabIndex="3">
+                                <ComboBox x:Name="StrategyComboBox" TabIndex="1">
                                     <ComboBoxItem Content="Scalping (&lt;1 hour)" Tag="scalping" />
                                     <ComboBoxItem Content="Swing (&lt;1 day)" Tag="swing" />
                                     <ComboBoxItem Content="Investing (1 day+)" Tag="investing" />
                                 </ComboBox>
-
-                                <TextBlock Text="Focus delay (ms)" Style="{StaticResource FieldLabel}" Margin="2,10,0,5" />
-                                <Grid>
-                                    <Grid.ColumnDefinitions>
-                                        <ColumnDefinition Width="*" />
-                                        <ColumnDefinition Width="Auto" />
-                                    </Grid.ColumnDefinitions>
-                                    <Slider x:Name="FocusDelaySlider" Grid.Column="0" Margin="0,0,10,0"
-                                            Minimum="0" Maximum="1000" TickFrequency="100"
-                                            IsSnapToTickEnabled="True" SmallChange="100" LargeChange="100"
-                                            AutomationProperties.Name="Focus delay"
-                                            ValueChanged="FocusDelaySlider_ValueChanged" />
-                                    <TextBlock x:Name="FocusDelayValueText" Grid.Column="1"
-                                               Text="100 ms" Foreground="{DynamicResource TextBrush}" FontWeight="SemiBold"
-                                               MinWidth="70" TextAlignment="Right" VerticalAlignment="Center"
-                                               AutomationProperties.Name="Focus delay value" />
-                                </Grid>
 
                                 <TextBlock Text="Entry alert probability" Style="{StaticResource FieldLabel}" Margin="2,10,0,5" />
                                 <Grid>
@@ -1592,6 +1564,7 @@
                                         <ColumnDefinition Width="Auto" />
                                     </Grid.ColumnDefinitions>
                                     <Slider x:Name="EntryAlertPercentSlider" Grid.Column="0" Margin="0,0,10,0"
+                                            TabIndex="2"
                                             Minimum="0" Maximum="8" TickFrequency="1"
                                             IsSnapToTickEnabled="True" SmallChange="1" LargeChange="1"
                                             AutomationProperties.Name="Entry alert probability"
@@ -1602,13 +1575,9 @@
                                                AutomationProperties.Name="Entry alert probability value" />
                                 </Grid>
 
-                                <CheckBox x:Name="SilentAutoCaptureCheckBox" Margin="0,12,0,0">
-                                    <TextBlock Text="Capture silently in auto mode" Foreground="{DynamicResource LabelBrush}" TextWrapping="Wrap" />
-                                </CheckBox>
-
                                 <TextBlock Text="Automatic refresh (seconds)" Style="{StaticResource FieldLabel}" Margin="2,14,0,5" />
                                 <TextBox x:Name="RefreshIntervalTextBox"
-                                         TabIndex="4"
+                                         TabIndex="3"
                                          VerticalContentAlignment="Center"
                                          KeyDown="RefreshIntervalTextBox_KeyDown"
                                          LostFocus="RefreshIntervalTextBox_LostFocus"
@@ -1620,68 +1589,10 @@
                                            Visibility="Collapsed" />
                             </StackPanel>
                         </Border>
-                    </controls:EqualHeightWrapPanel>
-                </ScrollViewer>
 
-                <Grid Grid.Row="2" Margin="0,14,0,0">
-                    <Grid.ColumnDefinitions>
-                        <ColumnDefinition Width="Auto" />
-                        <ColumnDefinition Width="*" />
-                    </Grid.ColumnDefinitions>
-                    <Button Content="⟳ Restore defaults"
-                            Style="{StaticResource BaseButton}"
-                            HorizontalAlignment="Left"
-                            Click="RestoreSettingsDefaults_Click" />
-                    <TextBlock Grid.Column="1"
-                               Text="✓ Changes are saved automatically."
-                               FontSize="11"
-                               Foreground="{DynamicResource MutedBrush}"
-                               TextTrimming="CharacterEllipsis"
-                               HorizontalAlignment="Right"
-                               VerticalAlignment="Center"
-                               Margin="12,0,0,0" />
-                </Grid>
-            </Grid>
-        </Border>
-
-        <!-- ======================= AI panel ======================= -->
-        <Border x:Name="AiPanel"
-                Grid.Row="1"
-                Grid.RowSpan="2"
-                Panel.ZIndex="17"
-                Width="560"
-                Margin="0,0,322,0"
-                HorizontalAlignment="Right"
-                Visibility="Collapsed"
-                Background="{DynamicResource SidebarBrush}"
-                BorderBrush="{DynamicResource BorderBrush}"
-                BorderThickness="1,0,0,0">
-            <Grid Margin="18,14,18,14">
-                <Grid.RowDefinitions>
-                    <RowDefinition Height="Auto" />
-                    <RowDefinition Height="*" />
-                    <RowDefinition Height="Auto" />
-                </Grid.RowDefinitions>
-
-                <Grid Grid.Row="0" Margin="0,0,0,12">
-                    <TextBlock Text="AI" Style="{StaticResource SectionLabel}" FontSize="15" VerticalAlignment="Center" />
-                    <Button Style="{StaticResource CloseButton}"
-                            ToolTip="Back to menu"
-                            Width="26"
-                            Height="26"
-                            HorizontalAlignment="Right"
-                            VerticalAlignment="Center"
-                            Click="CloseAiPanel_Click" />
-                </Grid>
-
-                <ScrollViewer Grid.Row="1"
-                              VerticalScrollBarVisibility="Auto"
-                              HorizontalScrollBarVisibility="Disabled"
-                              VerticalContentAlignment="Top">
-                    <controls:EqualHeightWrapPanel HorizontalAlignment="Center" VerticalAlignment="Top">
                         <Border Style="{StaticResource SettingsCard}">
                             <StackPanel>
-                                <TextBlock Text="PROVIDER" Style="{StaticResource SectionLabel}" Margin="0,0,0,6" />
+                                <TextBlock Text="REMOTE API" Style="{StaticResource SectionLabel}" Margin="0,0,0,6" />
 
                                 <TextBlock Text="Provider" Style="{StaticResource FieldLabel}" Margin="2,0,0,5" />
                                 <ComboBox x:Name="ProviderComboBox"
@@ -1699,7 +1610,7 @@
                                          Text=""
                                          LostFocus="AiField_LostFocus"
                                          TextChanged="AiSettingsField_Changed"
-                                         ToolTip="OpenAI-compatible base URL, e.g. https://api.openai.com/v1" />
+                                         ToolTip="Remote API base URL, or your own base URL such as http://localhost:8080/v1 when using Custom" />
 
                                 <TextBlock Text="API key" Style="{StaticResource FieldLabel}" />
                                 <Grid>
@@ -1723,18 +1634,12 @@
                                               Foreground="{DynamicResource LabelBrush}"
                                               VerticalAlignment="Center"
                                               MinWidth="96"
-                                              Margin="8,0,0,0"
+                                              Margin="14,0,0,0"
                                               Checked="ShowApiKeyCheck_Changed"
                                               Unchecked="ShowApiKeyCheck_Changed" />
                                 </Grid>
-                            </StackPanel>
-                        </Border>
 
-                        <Border Style="{StaticResource SettingsCard}">
-                            <StackPanel>
-                                <TextBlock Text="MODELS &amp; CONNECTION" Style="{StaticResource SectionLabel}" Margin="0,0,0,6" />
-
-                                <TextBlock Text="Models" Style="{StaticResource FieldLabel}" Margin="2,0,0,5" />
+                                <TextBlock Text="Model" Style="{StaticResource FieldLabel}" />
                                 <Grid>
                                     <Grid.ColumnDefinitions>
                                         <ColumnDefinition Width="*" />
@@ -1746,10 +1651,10 @@
                                               LostFocus="AiField_LostFocus"
                                               ToolTip="Pick from the fetched list, or type a model id and press Tab" />
                                     <Button x:Name="RefreshModelsButton" Grid.Column="1"
-                                            MinWidth="96"
                                             Content="Refresh"
                                             Style="{StaticResource BaseButton}"
-                                            Margin="8,0,0,0"
+                                            Margin="12,0,0,0"
+                                            VerticalAlignment="Center"
                                             Click="RefreshModelsButton_Click" />
                                 </Grid>
 
@@ -1765,13 +1670,19 @@
                                                Foreground="{DynamicResource MutedBrush}"
                                                VerticalAlignment="Center"
                                                Margin="2,0,12,0"
-                                               Text="Changes are saved automatically." />
+                                               Text="Press Refresh for models, or type one." />
                                     <Button x:Name="TestConnectionButton"
                                             Grid.Column="1"
                                             Content="Test connection"
                                             Style="{StaticResource AccentButton}"
                                             Click="TestConnectionButton_Click" />
                                 </Grid>
+
+                                <Button Content="↻ Restore AI defaults"
+                                        Style="{StaticResource BaseButton}"
+                                        HorizontalAlignment="Left"
+                                        Margin="0,12,0,0"
+                                        Click="RestoreAiDefaults_Click" />
                             </StackPanel>
                         </Border>
                     </controls:EqualHeightWrapPanel>
@@ -1782,10 +1693,10 @@
                         <ColumnDefinition Width="Auto" />
                         <ColumnDefinition Width="*" />
                     </Grid.ColumnDefinitions>
-                    <Button Content="⟳ Restore defaults"
+                    <Button Content="↻ Restore defaults"
                             Style="{StaticResource BaseButton}"
                             HorizontalAlignment="Left"
-                            Click="RestoreAiDefaults_Click" />
+                            Click="RestoreSettingsDefaults_Click" />
                     <TextBlock Grid.Column="1"
                                Text="✓ Changes are saved automatically."
                                FontSize="11"
@@ -1840,7 +1751,7 @@
                                     <TextBlock x:Name="AboutVersionText" Text="v1.0" Foreground="{DynamicResource TextBrush}" />
                                 </StackPanel>
                                 <TextBlock Style="{StaticResource MutedText}" FontSize="11.5" LineHeight="18" Margin="0,8,0,0"
-                                           Text="Chart Analysis AI captures a financial chart window, sends the screenshot to your configured vision AI model, and turns it into a structured technical verdict - trend, reversal risk, probabilities, price ladder, key levels and market news context. Built for fast, repeatable chart review on Windows." />
+                                           Text="Chart Analysis AI analyzes a financial chart, sends it to your configured vision AI model, and turns it into a structured technical verdict - trend, reversal risk, probabilities, price ladder, key levels and market news context. Built for fast, repeatable chart review on Windows." />
                                 <TextBlock Style="{StaticResource MutedText}" FontSize="11" Margin="0,10,0,0"
                                            Text="This app provides automated chart interpretation, not financial advice. Always verify levels and signals yourself." />
                             </StackPanel>
@@ -1866,7 +1777,7 @@
             </Grid>
         </Border>
 
-        <!-- Full-screen preview for either captured image. Click the background (or press Esc) to
+        <!-- Full-screen preview for either analyzed chart image. Click the background (or press Esc) to
              close; the toolbar lets the snapshot be copied or saved as a PNG. -->
         <Grid x:Name="ImageViewerLayer" Grid.Row="0" Grid.RowSpan="3" Panel.ZIndex="30"
               Visibility="Collapsed"

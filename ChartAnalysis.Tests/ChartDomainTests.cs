@@ -1,0 +1,108 @@
+using ChartAnalysis.Models;
+using ChartAnalysis.Services;
+using Microsoft.VisualStudio.TestTools.UnitTesting;
+
+namespace ChartAnalysis.Tests;
+
+[TestClass]
+public sealed class ChartDomainTests
+{
+    private static readonly (ChartTimeframe Timeframe, string Label, string Range, string Interval, int BarMinutes, string TencentPeriod, int TencentBars)[] Expected =
+    {
+        (ChartTimeframe.OneDay, "1D", "1d", "5m", 5, "m5", 100),
+        (ChartTimeframe.FiveDays, "5D", "5d", "15m", 15, "m15", 400),
+        (ChartTimeframe.OneMonth, "1M", "1mo", "60m", 0, "day", 120),
+        (ChartTimeframe.ThreeMonths, "3M", "3mo", "1d", 0, "day", 120),
+        (ChartTimeframe.SixMonths, "6M", "6mo", "1d", 0, "day", 160),
+        (ChartTimeframe.YearToDate, "YTD", "ytd", "1d", 0, "day", 260),
+        (ChartTimeframe.OneYear, "1Y", "1y", "1d", 0, "day", 320),
+        (ChartTimeframe.FiveYears, "5Y", "5y", "1wk", 0, "week", 640),
+        (ChartTimeframe.All, "All", "max", "1mo", 0, "month", 320),
+    };
+
+    [TestMethod]
+    public void Timeframes_AllIsInEnumOrderAndCoversEveryValue()
+    {
+        CollectionAssert.AreEqual(Expected.Select(row => row.Timeframe).ToArray(), ChartTimeframes.All.ToArray());
+        CollectionAssert.AreEqual(Enum.GetValues<ChartTimeframe>(), ChartTimeframes.All.ToArray());
+    }
+
+    [TestMethod]
+    public void Timeframes_MappingTablesMatchExpectations()
+    {
+        foreach (var row in Expected)
+        {
+            Assert.AreEqual(row.Label, ChartTimeframes.Label(row.Timeframe), $"Label {row.Timeframe}");
+            Assert.AreEqual(row.Range, ChartTimeframes.YahooRange(row.Timeframe), $"YahooRange {row.Timeframe}");
+            Assert.AreEqual(row.Interval, ChartTimeframes.YahooInterval(row.Timeframe), $"YahooInterval {row.Timeframe}");
+            Assert.AreEqual(row.BarMinutes, ChartTimeframes.BarMinutes(row.Timeframe), $"BarMinutes {row.Timeframe}");
+            Assert.AreEqual(row.BarMinutes > 0, ChartTimeframes.IsIntraday(row.Timeframe), $"IsIntraday {row.Timeframe}");
+            Assert.AreEqual(row.TencentPeriod, ChartTimeframes.TencentPeriod(row.Timeframe), $"TencentPeriod {row.Timeframe}");
+            Assert.AreEqual(row.TencentBars, ChartTimeframes.TencentBarCount(row.Timeframe), $"TencentBarCount {row.Timeframe}");
+        }
+    }
+
+    [TestMethod]
+    public void Parse_MatchesLabelsEnumNamesAndFallsBackToOneDay()
+    {
+        Assert.AreEqual(ChartTimeframe.OneDay, ChartTimeframes.Parse("1D"));
+        Assert.AreEqual(ChartTimeframe.YearToDate, ChartTimeframes.Parse("ytd"));
+        Assert.AreEqual(ChartTimeframe.OneDay, ChartTimeframes.Parse("not-a-timeframe"));
+        Assert.AreEqual(ChartTimeframe.OneDay, ChartTimeframes.Parse(null));
+        Assert.AreEqual(ChartTimeframe.OneDay, ChartTimeframes.Parse(""));
+        Assert.AreEqual(ChartTimeframe.FiveYears, ChartTimeframes.Parse("FiveYears"));
+        Assert.AreEqual(ChartTimeframe.All, ChartTimeframes.Parse("all"));
+
+        foreach (var row in Expected)
+        {
+            Assert.AreEqual(row.Timeframe, ChartTimeframes.Parse(row.Label), $"Parse label {row.Label}");
+            Assert.AreEqual(row.Timeframe, ChartTimeframes.Parse(row.Timeframe.ToString()), $"Parse name {row.Timeframe}");
+        }
+    }
+
+    [TestMethod]
+    public void IndexCatalog_EveryIndexHasChartSymbols()
+    {
+        foreach (var index in IndexCatalog.All)
+        {
+            Assert.IsFalse(string.IsNullOrWhiteSpace(index.ChartYahooSymbol), $"{index.Id} ChartYahooSymbol");
+        }
+
+        Assert.AreEqual("hkHSI", IndexCatalog.FindById("hsi")!.ChartQuoteSymbol);
+        Assert.AreEqual("^HSI", IndexCatalog.FindById("hsi")!.ChartYahooSymbol);
+    }
+
+    [TestMethod]
+    public void ChartSeries_WithBarsAndWithDisplayNamePreserveOtherFields()
+    {
+        var fetchedAt = new DateTime(2026, 12, 29, 10, 0, 0, DateTimeKind.Utc);
+        var bars = new[]
+        {
+            new PriceBar(new DateTime(2026, 12, 29, 9, 30, 0), 100, 101, 99, 100.5, 1234),
+        };
+        var series = new ChartSeries("^HSI", "Hang Seng", ChartTimeframe.OneDay, bars, "Yahoo", fetchedAt, true, 5, 99.5);
+
+        var newBars = new[] { bars[0], new PriceBar(bars[0].Time.AddMinutes(5), 100.5, 102, 100, 101.5, 4321) };
+        var rebased = series.WithBars(newBars, 101.0);
+        Assert.AreEqual(newBars, rebased.Bars);
+        Assert.AreEqual(101.0, rebased.PreviousClose);
+        Assert.AreEqual(series.Symbol, rebased.Symbol);
+        Assert.AreEqual(series.DisplayName, rebased.DisplayName);
+        Assert.AreEqual(series.Timeframe, rebased.Timeframe);
+        Assert.AreEqual(series.Source, rebased.Source);
+        Assert.AreEqual(fetchedAt, rebased.FetchedAtUtc);
+        Assert.AreEqual(series.IsIntraday, rebased.IsIntraday);
+        Assert.AreEqual(series.BarMinutes, rebased.BarMinutes);
+
+        var renamed = series.WithDisplayName("HSI");
+        Assert.AreEqual("HSI", renamed.DisplayName);
+        Assert.AreEqual(series.Symbol, renamed.Symbol);
+        Assert.AreEqual(series.Timeframe, renamed.Timeframe);
+        Assert.AreSame(bars, renamed.Bars);
+        Assert.AreEqual(series.Source, renamed.Source);
+        Assert.AreEqual(fetchedAt, renamed.FetchedAtUtc);
+        Assert.AreEqual(series.IsIntraday, renamed.IsIntraday);
+        Assert.AreEqual(series.BarMinutes, renamed.BarMinutes);
+        Assert.AreEqual(series.PreviousClose, renamed.PreviousClose);
+    }
+}

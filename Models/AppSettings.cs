@@ -1,11 +1,5 @@
 namespace ChartAnalysis.Models;
 
-public enum CaptureMode
-{
-    ForegroundScreen = 0,
-    PrintWindow = 1
-}
-
 public enum AnalysisStrategy
 {
     Scalping = 0,
@@ -29,22 +23,20 @@ public sealed class AppSettings
     public string Model { get; set; } = string.Empty;
     public string ApiKey { get; set; } = string.Empty;
 
-    public int FocusDelayMs { get; set; } = 100;
-
     // Drives the analysis horizon and the decision timeframe used for entries.
     public AnalysisStrategy Strategy { get; set; } = AnalysisStrategy.Swing;
-
-    public CaptureMode CaptureMode { get; set; } = CaptureMode.ForegroundScreen;
-
-    // Auto mode captures through the window buffer so the chart window is never raised or focused.
-    public bool SilentAutoCapture { get; set; } = true;
 
     public bool RequestJsonMode { get; set; } = true;
 
     public string IndexId { get; set; } = "hsi";
-    public string ChartWindowKeyword { get; set; } = "HSI";
 
     // 0 disables the alert; otherwise alert when any bull or bear target has at least this
     // estimated probability (percent). The UI offers Off and 60-95 in 5-point steps.
     public int EntryAlertPercent { get; set; } = 60;
+
+    // Chart preferences (persisted in ChartAnalysis.json).
+    public ChartTimeframe ChartTimeframe { get; set; } = ChartTimeframe.OneDay;
+    public bool ChartShowMovingAverages { get; set; } = true;
+    public bool ChartShowRsi { get; set; } = true;
+    public bool ChartShowMacd { get; set; } = true;
 }

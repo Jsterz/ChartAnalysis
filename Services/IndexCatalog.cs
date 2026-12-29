@@ -15,6 +15,8 @@ public static class IndexCatalog
     private static readonly MarketIndex Hsi = new()
     {
         Id = "hsi",
+        ChartYahooSymbol = "^HSI",
+        ChartQuoteSymbol = "hkHSI",
         Name = "Hang Seng Index",
         ShortName = "HSI",
         WindowKeyword = "HSI",
@@ -122,6 +124,8 @@ public static class IndexCatalog
     private static readonly MarketIndex Cac40 = new()
     {
         Id = "cac40",
+        ChartYahooSymbol = "^FCHI",
+        ChartQuoteSymbol = "",
         Name = "CAC 40",
         ShortName = "CAC 40",
         WindowKeyword = "CAC 40",
@@ -175,6 +179,8 @@ public static class IndexCatalog
     private static readonly MarketIndex Dax = new()
     {
         Id = "dax",
+        ChartYahooSymbol = "^GDAXI",
+        ChartQuoteSymbol = "",
         Name = "DAX",
         ShortName = "DAX",
         WindowKeyword = "DAX",
@@ -228,6 +234,8 @@ public static class IndexCatalog
     private static readonly MarketIndex DowJones = new()
     {
         Id = "dow",
+        ChartYahooSymbol = "^DJI",
+        ChartQuoteSymbol = "",
         Name = "Dow Jones Industrial Average",
         ShortName = "Dow Jones",
         WindowKeyword = "Dow Jones",
@@ -271,6 +279,8 @@ public static class IndexCatalog
     private static readonly MarketIndex Ftse100 = new()
     {
         Id = "ftse100",
+        ChartYahooSymbol = "^FTSE",
+        ChartQuoteSymbol = "",
         Name = "FTSE 100",
         ShortName = "FTSE 100",
         WindowKeyword = "FTSE 100",
@@ -384,6 +394,8 @@ public static class IndexCatalog
     private static readonly MarketIndex Kospi = new()
     {
         Id = "kospi",
+        ChartYahooSymbol = "^KS11",
+        ChartQuoteSymbol = "",
         Name = "KOSPI",
         ShortName = "KOSPI",
         WindowKeyword = "KOSPI",
@@ -497,6 +509,8 @@ public static class IndexCatalog
     private static readonly MarketIndex Nasdaq100 = new()
     {
         Id = "nasdaq100",
+        ChartYahooSymbol = "^NDX",
+        ChartQuoteSymbol = "",
         Name = "Nasdaq 100",
         ShortName = "Nasdaq 100",
         WindowKeyword = "Nasdaq 100",
@@ -610,6 +624,8 @@ public static class IndexCatalog
     private static readonly MarketIndex Nikkei225 = new()
     {
         Id = "nikkei225",
+        ChartYahooSymbol = "^N225",
+        ChartQuoteSymbol = "",
         Name = "Nikkei 225",
         ShortName = "Nikkei 225",
         WindowKeyword = "Nikkei 225",
@@ -727,6 +743,8 @@ public static class IndexCatalog
     private static readonly MarketIndex Sp500 = new()
     {
         Id = "sp500",
+        ChartYahooSymbol = "^GSPC",
+        ChartQuoteSymbol = "",
         Name = "S&P 500",
         ShortName = "S&P 500",
         WindowKeyword = "S&P 500",
@@ -840,6 +858,8 @@ public static class IndexCatalog
     private static readonly MarketIndex Asx200 = new()
     {
         Id = "asx200",
+        ChartYahooSymbol = "^AXJO",
+        ChartQuoteSymbol = "",
         Name = "S&P/ASX 200",
         ShortName = "ASX 200",
         WindowKeyword = "ASX 200",
@@ -953,6 +973,8 @@ public static class IndexCatalog
     private static readonly MarketIndex Sensex = new()
     {
         Id = "sensex",
+        ChartYahooSymbol = "^BSESN",
+        ChartQuoteSymbol = "",
         Name = "Sensex",
         ShortName = "Sensex",
         WindowKeyword = "Sensex",
@@ -996,6 +1018,8 @@ public static class IndexCatalog
     private static readonly MarketIndex ShanghaiComposite = new()
     {
         Id = "shanghai",
+        ChartYahooSymbol = "000001.SS",
+        ChartQuoteSymbol = "sh000001",
         Name = "Shanghai Composite",
         ShortName = "Shanghai Composite",
         WindowKeyword = "Shanghai Composite",
@@ -1127,6 +1151,36 @@ public static class IndexCatalog
     }.OrderBy(index => index.Name, StringComparer.OrdinalIgnoreCase).ToList();
 
     public static MarketIndex DefaultIndex => Hsi;
+
+    /// <summary>
+    /// The synthetic row shown at the top of the heavyweight list for the index
+    /// itself: star rank, no weight, quoted via the index's feed symbol.
+    /// </summary>
+    public static IndexConstituent CreateIndexRow(MarketIndex index) => new()
+    {
+        Rank = 0,
+        Code = index.ShortName,
+        Name = index.Name,
+        Weight = 0,
+        QuoteSymbol = index.ChartQuoteSymbol,
+        IsIndex = true
+    };
+
+    /// <summary>
+    /// A new list with the synthetic index row first, followed by the given
+    /// constituents. A null constituent list yields just the index row.
+    /// </summary>
+    public static IReadOnlyList<IndexConstituent> WithIndexRow(
+        MarketIndex index,
+        IReadOnlyList<IndexConstituent> constituents)
+    {
+        var rows = new List<IndexConstituent> { CreateIndexRow(index) };
+        if (constituents is not null)
+        {
+            rows.AddRange(constituents);
+        }
+        return rows;
+    }
 
     public static MarketIndex? FindById(string? id) =>
         string.IsNullOrWhiteSpace(id)

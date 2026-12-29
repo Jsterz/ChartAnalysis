@@ -24,7 +24,7 @@ namespace ChartAnalysis
     /// </summary>
     public partial class MainWindow : Window
     {
-        private readonly WindowCaptureService _captureService = new();
+
         private readonly AiAnalysisService _aiService = new();
         private readonly AiProviderService _providerService = new();
         private readonly StockQuoteService _quoteService = new();
@@ -54,8 +54,6 @@ namespace ChartAnalysis
 
         // Countdowns brighten while active so a running timer stands out from static grey info.
 
-        private const double StackedResultsMinWidth = 860;
-        private const double AnalysisCardsWideMinWidth = 720;
         private const double ChartZoomMin = 1.0;
         private const double ChartZoomMax = 3.0;
         private const double ChartZoomStep = 0.25;
@@ -87,8 +85,6 @@ namespace ChartAnalysis
         private bool _loadingSettings;
         private bool _loadingAiFields;
         private CancellationTokenSource? _analysisCts;
-        private CancellationTokenSource? _stockHistoryCts;
-        private string? _stockHistoryCode;
         private bool _autoStoppedOnCancel;
         private byte[]? _lastImageBytes;
         private byte[]? _viewerImageBytes;
@@ -102,8 +98,7 @@ namespace ChartAnalysis
         private bool _forceAutoCapture;
         private bool _hasIndexQuotes;
         private CancellationTokenSource? _quoteCts;
-        private CancellationTokenSource? _enumerateWindowsCts;
-        private bool _isRefreshingWindows;
+
         private bool _suppressIndexChange;
         private bool _suppressProviderChange;
 
@@ -126,8 +121,6 @@ namespace ChartAnalysis
         // and detects instance changes to re-hook.
         private readonly Dictionary<ComboBox, TextBox> _aiComboEditors = new();
         private int _analysisCount;
-        private bool? _stackedLayout;
-        private bool? _analysisCardsWide;
 
         // In-RAM history of AI prompt/response exchanges; the arrow buttons step through it.
         private const int MaxAnalysisHistory = 100;
@@ -169,30 +162,18 @@ namespace ChartAnalysis
         private bool _newsfeedRefreshing;
 
         private TrayIcon? CurrentTray => (System.Windows.Application.Current as App)?.Tray;
+        private enum ContentSection { Analysis, Chart, Newsfeed }
+        private ContentSection _activeSection = ContentSection.Analysis;
+        private bool _syncingSectionRadios;
         private bool _newsfeedOpen;
         private bool _newsfeedImportantOnly;
         private bool _newsfeedPrewarmed;
         private int _newsfeedLayoutLevel = -1;
+        private string _chartSymbolKey = string.Empty;
 
-        // Intended X offsets for the drawer slide (see SetNewsfeedOpen).
-        // Reading TranslateTransform.X mid-animation returns an in-between
-        // frame - or, after an interrupt, the stale base value - so a
-        // mid-flight toggle restarted the slide from the wrong place. The
-        // fields hold where each panel is heading (or last came to rest);
-        // _newsfeedSlideX is NaN while the drawer is fully collapsed, which
-        // means the next open slides the panel in from offscreen.
-        private double _resultsSlideX;
-        private double _newsfeedSlideX = double.NaN;
-
-        // The stock-chart overlay's intended state and slide offset, following the
-        // same rule as the drawer fields above (see ShowStockChartFrame and
-        // HideStockChart): _stockChartOpen says whether the frame is meant to be
-        // showing - it is already false while a closing slide is still in flight,
-        // which is what keeps Escape, the X button and a reopened selection from
-        // restarting it - and _stockChartSlideX is NaN while the frame is fully
-        // collapsed, so the next open slides it in from offscreen at its own width.
-        private bool _stockChartOpen;
-        private double _stockChartSlideX = double.NaN;
+        // Section layers (Analysis / Chart / Newsfeed) swap with a horizontal slide.
+        // Each transition bumps the version so stale completion callbacks are ignored.
+        private int _sectionTransitionVersion;
 
         // Inner ScrollViewers of the virtualized lists, found once and reused:
         // the visual-tree walk runs on every refresh and every expired
@@ -215,6 +196,7 @@ namespace ChartAnalysis
 
             _settingsService = settingsService;
             _settings = settingsService.Settings;
+            InitializeChartPreferences();
 
             // Fit inside the work area on smaller/portrait screens.
             var workArea = SystemParameters.WorkArea;
@@ -274,27 +256,19 @@ namespace ChartAnalysis
             ApplySettingsToUi();
             Topmost = _settings.AlwaysOnTop;
 
-            // Window enumeration walks UI Automation for every browser window/tab, which
-            // can block on a busy browser. It runs in the background (see the
-            // RefreshWindowsAsync call below) so the window shows immediately; the
-            // combo is populated, and any stale parked window restored, once it finishes.
-
             ResetVerdict();
             UpdateScheduleUi();
             UpdateHistoryNavButtons();
-            SetStatus("Ready - select a target window and capture or analyze.");
+            SetStatus("Ready - toggle Auto to analyze the chart.");
 
             // Load all background information right away (news feed, economic calendar
             // and heavyweight quotes) so opening the newsfeed view later is instant.
             _ = RefreshIndexQuotesAsync();
             _ = RefreshNewsfeedAsync(resetScroll: true);
-            _ = RefreshWindowsAsync();
         }
 
         private void MainWindow_SizeChanged(object sender, SizeChangedEventArgs e)
         {
-            UpdateResponsiveLayout();
-            UpdateAnalysisCardsLayout();
             UpdatePanelWidths();
 
             // Debounced: a resize drag fires SizeChanged continuously, and re-laying
@@ -310,107 +284,6 @@ namespace ChartAnalysis
             WindowTheme.ApplyTitleBar(this);
         }
 
-        /// <summary>
-        /// Captured images and the AI verdict share a row only when the results area is wide
-        /// enough. A narrow results area or a portrait window stacks the verdict under the images.
-        /// </summary>
-        private void UpdateResponsiveLayout()
-        {
-            if (PreviewVerdictRow is null) return;
-
-            // The results span the full window width now that the heavyweight sidebar
-            // lives in the newsfeed drawer, so derive the width from the window itself.
-            var resultsWidth = ActualWidth - 32;
-            var stacked = ActualHeight > ActualWidth || resultsWidth < StackedResultsMinWidth;
-            if (_stackedLayout == stacked) return;
-            _stackedLayout = stacked;
-
-            if (stacked)
-            {
-                PreviewColumn.Width = new GridLength(1, GridUnitType.Star);
-                VerdictColumn.Width = new GridLength(0);
-
-                Grid.SetRow(CapturedImagesPanel, 0);
-                Grid.SetColumn(CapturedImagesPanel, 0);
-                Grid.SetRow(VerdictPanel, 1);
-                Grid.SetColumn(VerdictPanel, 0);
-
-                CapturedImagesPanel.Margin = new Thickness(0, 0, 0, 12);
-                VerdictPanel.Margin = new Thickness(0);
-                return;
-            }
-
-            PreviewColumn.Width = new GridLength(1, GridUnitType.Star);
-            VerdictColumn.Width = new GridLength(1, GridUnitType.Star);
-
-            Grid.SetRow(CapturedImagesPanel, 0);
-            Grid.SetColumn(CapturedImagesPanel, 0);
-            Grid.SetRow(VerdictPanel, 0);
-            Grid.SetColumn(VerdictPanel, 1);
-
-            CapturedImagesPanel.Margin = new Thickness(0, 0, 6, 0);
-            VerdictPanel.Margin = new Thickness(6, 0, 0, 0);
-        }
-
-        /// <summary>
-        /// Three lower analysis cards share one row on wide windows and stack in a single
-        /// column on narrow ones. Only the grid tracks and placements change; the card
-        /// instances are never reparented, so their bindings and visual state survive
-        /// threshold crossings.
-        /// </summary>
-        private void UpdateAnalysisCardsLayout()
-        {
-            if (AnalysisCardsGrid is null) return;
-
-            var resultsWidth = ActualWidth > 0 ? ActualWidth - 32 : 1200;
-            var wide = resultsWidth >= AnalysisCardsWideMinWidth;
-            if (_analysisCardsWide == wide) return;
-            _analysisCardsWide = wide;
-
-            if (wide)
-            {
-                AnalysisCardColumn0.Width = new GridLength(1, GridUnitType.Star);
-                AnalysisCardColumn1.Width = new GridLength(12);
-                AnalysisCardColumn2.Width = new GridLength(1, GridUnitType.Star);
-                AnalysisCardColumn3.Width = new GridLength(12);
-                AnalysisCardColumn4.Width = new GridLength(1, GridUnitType.Star);
-                AnalysisCardRow0.Height = GridLength.Auto;
-                AnalysisCardRow1.Height = new GridLength(0);
-                AnalysisCardRow2.Height = new GridLength(0);
-                AnalysisCardRow3.Height = new GridLength(0);
-                AnalysisCardRow4.Height = new GridLength(0);
-
-                Place(PriceLadderCard, 0, 0);
-                Place(EvidenceIndicatorsCard, 0, 2);
-                Place(NewsContextCard, 0, 4);
-            }
-            else
-            {
-                AnalysisCardColumn0.Width = new GridLength(1, GridUnitType.Star);
-                AnalysisCardColumn1.Width = new GridLength(0);
-                AnalysisCardColumn2.Width = new GridLength(0);
-                AnalysisCardColumn3.Width = new GridLength(0);
-                AnalysisCardColumn4.Width = new GridLength(0);
-                AnalysisCardRow0.Height = GridLength.Auto;
-                AnalysisCardRow1.Height = new GridLength(12);
-                AnalysisCardRow2.Height = GridLength.Auto;
-                AnalysisCardRow3.Height = new GridLength(12);
-                AnalysisCardRow4.Height = GridLength.Auto;
-
-                Place(PriceLadderCard, 0, 0);
-                Place(EvidenceIndicatorsCard, 2, 0);
-                Place(NewsContextCard, 4, 0);
-            }
-
-            static void Place(FrameworkElement element, int row, int column)
-            {
-                Grid.SetRow(element, row);
-                Grid.SetColumn(element, column);
-                Grid.SetRowSpan(element, 1);
-                Grid.SetColumnSpan(element, 1);
-            }
-        }
-
         private async void MainWindow_Loaded(object sender, RoutedEventArgs e)
         {
             HookAiComboBoxEditors();
@@ -420,14 +293,8 @@ namespace ChartAnalysis
             // real layout size, so the first open does not hitch on layout.
             PrewarmNewsfeedPanel();
 
-            UpdateResponsiveLayout();
-            UpdateAnalysisCardsLayout();
             UpdatePanelWidths();
 
-            if (TargetWindowCombo.Items.Count > 0 && TargetWindowCombo.SelectedIndex < 0)
-            {
-                TargetWindowCombo.SelectedIndex = 0;
-            }
 
             // Fill the selected provider's fields (URL, key, model). Only fetch the live
             // model list when there is a URL and either a key or a keyless local endpoint:
@@ -479,24 +346,13 @@ namespace ChartAnalysis
             _newsfeedRefreshTimer.Stop();
             _newsfeedCountdownTimer.Stop();
             _newsfeedLayoutTimer.Stop();
-            // The next-capture countdown and the AI-timeout countdown have no
+            // The next-analysis countdown and the AI-timeout countdown have no
             // run left to count down to either.
             _countdownTimer.Stop();
             _analysisTimeoutTimer.Stop();
 
             _quoteCts?.Cancel();
             _quoteTimer.Stop();
-
-            // An in-flight stock-history fetch is cancelled on exit as well; its
-            // continuation checks _closed before touching the chart again.
-            _stockHistoryCts?.Cancel();
-
-            _enumerateWindowsCts?.Cancel();
-
-            // Never leave a window parked at the desktop edge if the app closes mid-capture or
-            // while auto mode is still running.
-            WindowCaptureService.EndAutoModeSession();
-            WindowCaptureService.RestoreStagedWindows();
 
             if (_autoTimer.IsEnabled)
             {
@@ -525,7 +381,7 @@ namespace ChartAnalysis
         private const double MinSideBySideContentWidth = 492;
         private const double SideBySideMinWidth = MenuSidebarWidth + MinSideBySideContentWidth;
 
-        private enum MenuPage { None, Settings, About, Ai }
+        private enum MenuPage { None, Settings, About }
 
         private MenuPage _activeMenuPage = MenuPage.None;
         private MenuPage _pendingMenuPage = MenuPage.None;
@@ -562,7 +418,6 @@ namespace ChartAnalysis
             if (ReferenceEquals(button, MenuBtn)) return;
             if (MenuPanel.IsAncestorOf(button)
                 || SettingsPanel.IsAncestorOf(button)
-                || AiPanel.IsAncestorOf(button)
                 || AboutPanel.IsAncestorOf(button))
             {
                 return;
@@ -710,7 +565,6 @@ namespace ChartAnalysis
             {
                 case MenuPage.Settings: HideSettingsPanel(animate: true, onHidden: closeMenu); break;
                 case MenuPage.About: HideAboutPanel(animate: true, onHidden: closeMenu); break;
-                case MenuPage.Ai: HideAiPanel(animate: true, onHidden: closeMenu); break;
                 default: closeMenu(); break;
             }
 
@@ -731,8 +585,6 @@ namespace ChartAnalysis
                 "TabSettingsBrush", "TabSettingsBorderBrush");
             ApplyMenuTabState(AboutTab, _activeMenuPage == MenuPage.About,
                 "TabAboutBrush", "TabAboutBorderBrush");
-            ApplyMenuTabState(AiTab, _activeMenuPage == MenuPage.Ai,
-                "TabStatusBrush", "TabStatusBorderBrush");
         }
 
         private void ApplyMenuTabState(Button tab, bool active, string activeBackgroundKey, string activeBorderKey)
@@ -760,19 +612,16 @@ namespace ChartAnalysis
                 var menuOffset = new Thickness(0, 0, menuWidth, 0);
                 SettingsPanel.Margin = menuOffset;
                 AboutPanel.Margin = menuOffset;
-                AiPanel.Margin = menuOffset;
             }
             else
             {
                 _sidePanelWidth = clientWidth;
                 SettingsPanel.Margin = new Thickness(0);
                 AboutPanel.Margin = new Thickness(0);
-                AiPanel.Margin = new Thickness(0);
             }
 
             SettingsPanel.Width = _sidePanelWidth;
             AboutPanel.Width = _sidePanelWidth;
-            AiPanel.Width = _sidePanelWidth;
         }
 
         // Menu tab buttons switch the expanded page (or close it if it is already open).
@@ -796,16 +645,6 @@ namespace ChartAnalysis
             ShowMenuPage(MenuPage.About);
         }
 
-        private void MenuAi_Click(object sender, RoutedEventArgs e)
-        {
-            if (IsMenuPageOpen(MenuPage.Ai))
-            {
-                CloseAiPanel_Click(sender, e);
-                return;
-            }
-            ShowMenuPage(MenuPage.Ai);
-        }
-
         private void CloseSettingsPanel_Click(object sender, RoutedEventArgs e)
         {
             CancelPendingPanelShow();
@@ -816,12 +655,6 @@ namespace ChartAnalysis
         {
             CancelPendingPanelShow();
             HideAboutPanel(animate: true, onHidden: ShowPendingPanel);
-        }
-
-        private void CloseAiPanel_Click(object sender, RoutedEventArgs e)
-        {
-            CancelPendingPanelShow();
-            HideAiPanel(animate: true, onHidden: ShowPendingPanel);
         }
 
         // No-engine banner buttons (parity with LocalAiServer). ChartAnalysis has no
@@ -904,7 +737,7 @@ namespace ChartAnalysis
         }
 
         /// <summary>
-        /// Opens the existing fullscreen image viewer for the captured chart preview.
+        /// Opens the existing fullscreen image viewer for the analyzed chart preview.
         /// Shared by clicking the preview image and the overlay fullscreen button.
         /// </summary>
         private void OpenPreviewImageViewer(Image image)
@@ -1365,7 +1198,7 @@ namespace ChartAnalysis
         }
 
         /// <summary>
-        /// Shows the selected history entry on the main screen only: captured chart,
+        /// Shows the selected history entry on the main screen only: analyzed chart,
         /// AI verdict and the lower analysis cards (plus its chart screenshot). The
         /// heavyweight column in the newsfeed view is deliberately not touched - it
         /// always shows the live quotes. An open request/response viewer follows along.
@@ -1505,7 +1338,6 @@ namespace ChartAnalysis
             || ProviderComboBox.IsDropDownOpen
             || ModelComboBox.IsDropDownOpen
             || IndexComboBox.IsDropDownOpen
-            || TargetWindowCombo.IsDropDownOpen
             || StrategyComboBox.IsDropDownOpen;
 
         private void MainWindow_PreviewKeyDown(object sender, System.Windows.Input.KeyEventArgs e)
@@ -1522,14 +1354,6 @@ namespace ChartAnalysis
                 return;
             }
 
-            // The stock-chart overlay opens inside the newsfeed columns.
-            if (_stockChartOpen)
-            {
-                HideStockChart(animate: true);
-                e.Handled = true;
-                return;
-            }
-
             // Esc closes the open menu page (mirroring its header close button) before the menu.
             if (_activeMenuPage != MenuPage.None)
             {
@@ -1538,7 +1362,6 @@ namespace ChartAnalysis
                 {
                     case MenuPage.Settings: CloseSettingsPanel_Click(this, e); break;
                     case MenuPage.About: CloseAboutPanel_Click(this, e); break;
-                    case MenuPage.Ai: CloseAiPanel_Click(this, e); break;
                 }
                 return;
             }
@@ -1559,7 +1382,7 @@ namespace ChartAnalysis
 
             if (_newsfeedOpen)
             {
-                SetNewsfeedOpen(false);
+                SetActiveSection(ContentSection.Analysis);
                 e.Handled = true;
             }
         }
@@ -1597,7 +1420,6 @@ namespace ChartAnalysis
                 {
                     case MenuPage.Settings: HideSettingsPanel(animate: true, onHidden: ShowPendingPanel); break;
                     case MenuPage.About: HideAboutPanel(animate: true, onHidden: ShowPendingPanel); break;
-                    case MenuPage.Ai: HideAiPanel(animate: true, onHidden: ShowPendingPanel); break;
                 }
                 return;
             }
@@ -1612,12 +1434,13 @@ namespace ChartAnalysis
 
             HideSettingsPanel(animate: false);
             HideAboutPanel(animate: false);
-            HideAiPanel(animate: false);
 
             switch (page)
             {
-                case MenuPage.Settings: LoadSettingsIntoPanel(); break;
-                case MenuPage.Ai: LoadAiIntoPanel(); break;
+                case MenuPage.Settings:
+                    LoadSettingsIntoPanel();
+                    LoadAiIntoPanel();
+                    break;
             }
 
             _activeMenuPage = page;
@@ -1653,7 +1476,6 @@ namespace ChartAnalysis
         {
             MenuPage.Settings => SettingsPanel,
             MenuPage.About => AboutPanel,
-            MenuPage.Ai => AiPanel,
             _ => null
         };
 
@@ -1665,9 +1487,6 @@ namespace ChartAnalysis
 
         private void HideAboutPanel(bool animate = true, Action? onHidden = null) =>
             HidePanel(AboutPanel, MenuPage.About, animate, onHidden);
-
-        private void HideAiPanel(bool animate = true, Action? onHidden = null) =>
-            HidePanel(AiPanel, MenuPage.Ai, animate, onHidden);
 
         private void HidePanel(Border panel, MenuPage page, bool animate, Action? onHidden)
         {
@@ -1742,6 +1561,7 @@ namespace ChartAnalysis
             AttachDragScroll(CalendarList);
             AttachDragScroll(NewsList);
             AttachDragScroll(IndexConstituentsList);
+            IndexConstituentsList.SelectionChanged += IndexConstituentsList_SelectionChanged;
 
             _newsfeedRefreshTimer.Tick += async (_, _) => await RefreshNewsfeedAsync();
             _newsfeedCountdownTimer.Interval = TimeSpan.FromSeconds(1);
@@ -1815,135 +1635,168 @@ namespace ChartAnalysis
             UpdateMenuTabStates();
         }
 
-        private void NewsfeedButton_Click(object sender, RoutedEventArgs e)
+        private void SectionRadio_Checked(object sender, RoutedEventArgs e)
         {
-            SetNewsfeedOpen(!_newsfeedOpen);
+            if (_syncingSectionRadios) return;
+            // IsChecked="True" in XAML raises Checked while the remaining radios are not parsed yet.
+            if (AnalysisSectionRadio is null || ChartSectionRadio is null || NewsfeedSectionRadio is null) return;
+            if ((sender as FrameworkElement)?.Tag is not string tag) return;
+            if (!Enum.TryParse<ContentSection>(tag, ignoreCase: false, out var section)) return;
+            SetActiveSection(section);
         }
 
-        /// <summary>
-        /// Swaps the results area between the main cards (Captured chart / AI verdict /
-        /// Price ladder / Evidence & indicators / News context) and the newsfeed view. Opening slides the main cards out to
-        /// the left (clipped by the results host) while the newsfeed panel slides in from
-        /// the right; closing reverses it - the newsfeed slides back out to the right and
-        /// the main cards slide back in from the left.
-        /// </summary>
-        private void SetNewsfeedOpen(bool open)
+        private void SetActiveSection(ContentSection section)
         {
-            if (_newsfeedOpen == open) return;
-            _newsfeedOpen = open;
+            if (section == _activeSection)
+            {
+                SyncSectionRadios(section);
+                return;
+            }
 
-            // The main status bar shows the newsfeed status while the newsfeed view is open.
+            var previous = _activeSection;
+            _activeSection = section;
+            _newsfeedOpen = section == ContentSection.Newsfeed;
+            SyncSectionRadios(section);
+
+            if (section == ContentSection.Newsfeed)
+            {
+                _newsfeedPrewarmed = true;
+                // Opening the newsfeed closes the menu (the reverse is not
+                // needed: the menu opens on top of the newsfeed view).
+                CloseMenuAndSettings();
+                // Jump the calendar to the current time (the next upcoming event).
+                _ = Dispatcher.BeginInvoke(() => ScrollCalendarToCurrentTime(), DispatcherPriority.Loaded);
+            }
+
             UpdateMainStatusBarVisibility();
-            SetToggleButtonPressed(NewsfeedButton, pressed: open);
-            if (open) _newsfeedPrewarmed = true;
+            AnimateSectionChange(previous, section);
+
+            ChartView.SetActive(section == ContentSection.Chart);
+            ChartViewHourly.SetActive(section == ContentSection.Chart);
+            ChartViewFiveMin.SetActive(section == ContentSection.Chart);
+        }
+
+        private FrameworkElement GetSectionLayer(ContentSection section) => section switch
+        {
+            ContentSection.Chart => ChartLayer,
+            ContentSection.Newsfeed => NewsfeedLayer,
+            _ => AnalysisLayer,
+        };
+
+        private TranslateTransform GetSectionTransform(ContentSection section) => section switch
+        {
+            ContentSection.Chart => ChartSlideTransform,
+            ContentSection.Newsfeed => NewsfeedSlideTransform,
+            _ => AnalysisSlideTransform,
+        };
+
+        /// <summary>
+        /// Slides the old section out and the new one in, clipped by the results host.
+        /// Moving to a section to the right in the switcher slides both leftwards (old
+        /// exits left, new enters from the right); moving left reverses the direction.
+        /// </summary>
+        private void AnimateSectionChange(ContentSection previous, ContentSection section)
+        {
+            var version = ++_sectionTransitionVersion;
 
             var width = ResultsHostGrid.ActualWidth;
             if (width <= 0) width = Math.Max(ActualWidth - 32, 880);
 
-            var resultsTransform = (TranslateTransform)ResultsScrollViewer.RenderTransform;
-            var newsTransform = (TranslateTransform)NewsfeedPanel.RenderTransform;
+            // +1 when moving to the right (Analysis -> Chart -> Newsfeed), -1 when moving left.
+            var direction = (int)section > (int)previous ? 1 : -1;
+            var duration = direction > 0 ? 280 : 240;
             var easeOut = new CubicEase { EasingMode = EasingMode.EaseOut };
             var easeIn = new CubicEase { EasingMode = EasingMode.EaseIn };
 
-            if (open)
+            // Cancel in-flight animations and snapshot where each layer currently sits.
+            // Any third layer left over from an interrupted transition is hidden.
+            foreach (var value in new[]
+                     {
+                         ContentSection.Analysis, ContentSection.Chart, ContentSection.Newsfeed,
+                     })
             {
-                // Opening the newsfeed view closes the menu (the reverse is not
-                // needed: the menu opens on top of the newsfeed view). The
-                // stock-chart overlay lives inside the columns grid and cannot
-                // outlive a closed newsfeed (see the close branch below), so this
-                // is a defensive reset that guarantees a clean columns view on
-                // entry.
-                CloseMenuAndSettings();
-                HideStockChart(animate: false);
+                var layer = GetSectionLayer(value);
+                var transform = GetSectionTransform(value);
+                var current = transform.X;
+                transform.BeginAnimation(TranslateTransform.XProperty, null);
+                transform.X = current;
 
-                NewsfeedLayer.Visibility = Visibility.Visible;
-                ResultsScrollViewer.Visibility = Visibility.Visible;
-                ResultsScrollViewer.IsHitTestVisible = false;
-
-                // Restart from the intended offsets (the fields), not from
-                // TranslateTransform.X: a mid-flight toggle would otherwise
-                // read an in-between frame - or a stale base after an
-                // interrupt - and jump. A collapsed newsfeed panel (NaN)
-                // always enters from offscreen.
-                var resultsFrom = _resultsSlideX;
-                _resultsSlideX = -width;
-                var newsFrom = double.IsNaN(_newsfeedSlideX) ? width : _newsfeedSlideX;
-                _newsfeedSlideX = 0;
-
-                // Main cards slide out to the left; newsfeed follows in from the right.
-                AnimateSlideX(resultsTransform, resultsFrom, -width, 280, easeIn, () =>
+                if (value != previous && value != section)
                 {
-                    if (!_newsfeedOpen) return;
-                    _resultsSlideX = -width;
-                    ResultsScrollViewer.Visibility = Visibility.Collapsed;
-
-                    // If this open interrupted a close, the close's completion
-                    // handler - which restores hit-testing - never ran; heal it
-                    // here. The panel is collapsed now, so the flag is inert
-                    // until the next close reuses it.
-                    ResultsScrollViewer.IsHitTestVisible = true;
-                });
-                AnimateSlideX(newsTransform, newsFrom, 0, 280, easeOut, () =>
-                {
-                    if (_newsfeedOpen) _newsfeedSlideX = 0;
-                });
-
-                // Opening the newsfeed jumps the calendar to the current time
-                // (the next upcoming event), wherever it was left last time.
-                _ = Dispatcher.BeginInvoke(() => ScrollCalendarToCurrentTime(), DispatcherPriority.Loaded);
-                return;
+                    layer.Visibility = Visibility.Collapsed;
+                    layer.IsHitTestVisible = false;
+                    transform.X = 0;
+                }
             }
 
-            // Closing the newsfeed view closes the stock-chart overlay with it: the
-            // frame is a child of NewsfeedColumnsGrid, so leaving it open would only
-            // hide it inside the panel sliding out. It closes immediately (no slide)
-            // so its state and texts are clean the next time the view opens.
-            HideStockChart(animate: false);
+            var oldLayer = GetSectionLayer(previous);
+            var oldTransform = GetSectionTransform(previous);
+            var newLayer = GetSectionLayer(section);
+            var newTransform = GetSectionTransform(section);
 
-            // Newsfeed slides back out to the right; main cards return from the left.
-            ResultsScrollViewer.Visibility = Visibility.Visible;
-            ResultsScrollViewer.IsHitTestVisible = false;
+            var oldFrom = oldTransform.X;
+            var oldTo = -direction * width;
 
-            // Same intended-offset rule for the reverse direction.
-            var newsOutFrom = _newsfeedSlideX;
-            _newsfeedSlideX = width;
-            var resultsHomeFrom = _resultsSlideX;
-            _resultsSlideX = 0;
+            // A coalesced new layer that is already on screen continues from its
+            // current offset; a collapsed one enters from offscreen on the far side.
+            var newFrom = newLayer.Visibility == Visibility.Visible && Math.Abs(newTransform.X) > 0.5
+                ? newTransform.X
+                : direction * width;
 
-            AnimateSlideX(newsTransform, newsOutFrom, width, 240, easeIn, () =>
+            oldLayer.Visibility = Visibility.Visible;
+            oldLayer.IsHitTestVisible = false;
+            newLayer.Visibility = Visibility.Visible;
+            newLayer.IsHitTestVisible = false;
+
+            AnimateSlideX(oldTransform, oldFrom, oldTo, duration, easeIn, () =>
             {
-                if (_newsfeedOpen) return;
-
-                // Collapsed and resting at home: NaN marks "slide in from
-                // offscreen next time".
-                _newsfeedSlideX = double.NaN;
-                NewsfeedLayer.Visibility = Visibility.Collapsed;
-                newsTransform.BeginAnimation(TranslateTransform.XProperty, null);
-                newsTransform.X = 0;
-                ResultsScrollViewer.IsHitTestVisible = true;
+                if (version != _sectionTransitionVersion) return;
+                oldLayer.Visibility = Visibility.Collapsed;
+                oldLayer.IsHitTestVisible = false;
+                oldTransform.BeginAnimation(TranslateTransform.XProperty, null);
+                oldTransform.X = 0;
             });
-            AnimateSlideX(resultsTransform, resultsHomeFrom, 0, 240, easeOut, () =>
+            AnimateSlideX(newTransform, newFrom, 0, duration, easeOut, () =>
             {
-                if (_newsfeedOpen) return;
-                _resultsSlideX = 0;
-                resultsTransform.BeginAnimation(TranslateTransform.XProperty, null);
-                resultsTransform.X = 0;
-                ResultsScrollViewer.IsHitTestVisible = true;
+                if (version != _sectionTransitionVersion) return;
+                if (_activeSection != section) return;
+                newTransform.BeginAnimation(TranslateTransform.XProperty, null);
+                newTransform.X = 0;
+                newLayer.IsHitTestVisible = true;
             });
         }
 
+        private void SyncSectionRadios(ContentSection section)
+        {
+            _syncingSectionRadios = true;
+            try
+            {
+                AnalysisSectionRadio.IsChecked = section == ContentSection.Analysis;
+                ChartSectionRadio.IsChecked = section == ContentSection.Chart;
+                NewsfeedSectionRadio.IsChecked = section == ContentSection.Newsfeed;
+
+                // Section-specific actions now live in the shared app header.
+                AutoModeButton.Visibility = section == ContentSection.Analysis
+                    ? Visibility.Visible : Visibility.Collapsed;
+                NewsfeedImportantButton.Visibility = section == ContentSection.Newsfeed
+                    ? Visibility.Visible : Visibility.Collapsed;
+                NewsfeedRefreshButton.Visibility = section == ContentSection.Newsfeed
+                    ? Visibility.Visible : Visibility.Collapsed;
+            }
+            finally
+            {
+                _syncingSectionRadios = false;
+            }
+        }
+
         /// <summary>
-        /// Rearranges the newsfeed sections for the available width (by results-host width):
-        /// full width - three equal bordered cards with 12 px gutters
-        /// (Economic calendar | News feed | Heavyweights); medium - reordered to
-        /// Heavyweights | Calendar | News feed; narrow - Heavyweights stacked over
-        /// Calendar in one column beside a full-height News feed; smallest - one
-        /// section per row (Heavyweights, Calendar, News feed), no columns.
-        /// The grid is the fixed 5x5 definition set declared in XAML: a level only
-        /// reassigns column/row definitions and each section's row/column/span.
-        /// Nothing is reparented, so ListView containers, scroll positions, selection
-        /// and focus survive threshold crossings (the old clear-and-reparent rebuild
-        /// destroyed all of those on every crossing).
+        /// Rearranges the two newsfeed cards for the available width (by results-host width):
+        /// side by side - Economic calendar | News feed with a 12 px gutter; stacked -
+        /// Calendar over News feed in one column. The grid is the fixed definition set
+        /// declared in XAML: a level only reassigns column/row definitions and each card's
+        /// row/column/span. Nothing is reparented, so ListView containers, scroll positions,
+        /// selection and focus survive threshold crossings (the old clear-and-reparent
+        /// rebuild destroyed all of those on every crossing).
         /// </summary>
         private void UpdateNewsfeedLayout()
         {
@@ -1952,34 +1805,27 @@ namespace ChartAnalysis
             var width = ResultsHostGrid.ActualWidth;
             if (width <= 0) return;
 
-            // Long/portrait windows stack the three cards like the main content page so
-            // every card keeps a readable width instead of squeezing into narrow columns.
-            // Wide starts where three equal cards stay usable (roughly 325 px each
-            // including the two 12 px gutters); below that the reordered, two-column
-            // and single-column fallbacks take over without reparenting anything.
             var isLongView = ActualHeight > ActualWidth || ResultsHostGrid.ActualHeight > width;
-            var level = isLongView
-                ? 3
-                : width >= 1000 ? 0 : width >= 820 ? 1 : width >= 640 ? 2 : 3;
+            var level = (!isLongView && width >= 760) ? 0 : 1;
             if (level == _newsfeedLayoutLevel) return;
             _newsfeedLayoutLevel = level;
 
             var grid = NewsfeedColumnsGrid;
 
-            void SetColumn(int index, double widthValue, double min = 0, double max = double.PositiveInfinity)
+            void SetColumn(int index, double widthValue, double min = 0, double max = double.PositiveInfinity, double starWeight = 1)
             {
                 var column = grid.ColumnDefinitions[index];
                 column.Width = double.IsInfinity(widthValue)
-                    ? new GridLength(1, GridUnitType.Star)
+                    ? new GridLength(starWeight, GridUnitType.Star)
                     : new GridLength(widthValue);
                 column.MinWidth = min;
                 column.MaxWidth = max;
             }
 
-            void SetRow(int index, double heightValue)
+            void SetRow(int index, double heightValue, double starWeight = 1)
             {
                 grid.RowDefinitions[index].Height = double.IsInfinity(heightValue)
-                    ? new GridLength(1, GridUnitType.Star)
+                    ? new GridLength(starWeight, GridUnitType.Star)
                     : new GridLength(heightValue);
             }
 
@@ -1992,88 +1838,36 @@ namespace ChartAnalysis
                 element.Visibility = Visibility.Visible;
             }
 
-            void SingleRow()
-            {
-                SetRow(0, double.PositiveInfinity);
-                SetRow(1, 0);
-                SetRow(2, 0);
-                SetRow(3, 0);
-                SetRow(4, 0);
-            }
-
             switch (level)
             {
                 case 0:
-                    // Three equal star columns separated by 12 px gutters.
-                    SetColumn(0, double.PositiveInfinity);
+                    // Side-by-side cards separated by a 12 px gutter:
+                    // Economic calendar 1/3, News feed 2/3.
+                    SetColumn(0, double.PositiveInfinity, starWeight: 1);
                     SetColumn(1, 12);
-                    SetColumn(2, double.PositiveInfinity);
-                    SetColumn(3, 12);
-                    SetColumn(4, double.PositiveInfinity);
-                    SingleRow();
+                    SetColumn(2, double.PositiveInfinity, starWeight: 2);
+                    SetRow(0, double.PositiveInfinity);
+                    SetRow(1, 0);
+                    SetRow(2, 0);
                     ConfigureSplitter(NewsfeedSplitter1, horizontal: false);
-                    ConfigureSplitter(NewsfeedSplitter2, horizontal: false);
                     Place(CalendarBorder, 0, 0);
                     Place(NewsfeedSplitter1, 0, 1);
                     Place(NewsBorder, 0, 2);
-                    Place(NewsfeedSplitter2, 0, 3);
-                    Place(HeavyweightsBorder, 0, 4);
-                    break;
-
-                case 1:
-                    SetColumn(0, double.PositiveInfinity, 240);
-                    SetColumn(1, 12);
-                    SetColumn(2, double.PositiveInfinity, 240);
-                    SetColumn(3, 12);
-                    SetColumn(4, double.PositiveInfinity, 240);
-                    SingleRow();
-                    ConfigureSplitter(NewsfeedSplitter1, horizontal: false);
-                    ConfigureSplitter(NewsfeedSplitter2, horizontal: false);
-                    Place(HeavyweightsBorder, 0, 0);
-                    Place(NewsfeedSplitter1, 0, 1);
-                    Place(CalendarBorder, 0, 2);
-                    Place(NewsfeedSplitter2, 0, 3);
-                    Place(NewsBorder, 0, 4);
-                    break;
-
-                case 2:
-                    SetColumn(0, 320, 260, 520);
-                    SetColumn(1, 12);
-                    SetColumn(2, double.PositiveInfinity, 260);
-                    SetColumn(3, 0);
-                    SetColumn(4, 0);
-                    SetRow(0, double.PositiveInfinity);
-                    SetRow(1, 12);
-                    SetRow(2, double.PositiveInfinity);
-                    SetRow(3, 0);
-                    SetRow(4, 0);
-                    ConfigureSplitter(NewsfeedSplitter1, horizontal: false);
-                    ConfigureSplitter(NewsfeedSplitter2, horizontal: true);
-                    Place(HeavyweightsBorder, 0, 0);
-                    Place(NewsfeedSplitter2, 1, 0);
-                    Place(CalendarBorder, 2, 0);
-                    Place(NewsfeedSplitter1, 0, 1, rowSpan: 3);
-                    Place(NewsBorder, 0, 2, rowSpan: 3);
                     break;
 
                 default:
+                    // Stacked cards separated by a 12 px row gutter:
+                    // Economic calendar 1/3, News feed 2/3.
                     SetColumn(0, double.PositiveInfinity);
                     SetColumn(1, 0);
                     SetColumn(2, 0);
-                    SetColumn(3, 0);
-                    SetColumn(4, 0);
-                    SetRow(0, double.PositiveInfinity);
+                    SetRow(0, double.PositiveInfinity, starWeight: 1);
                     SetRow(1, 12);
-                    SetRow(2, double.PositiveInfinity);
-                    SetRow(3, 12);
-                    SetRow(4, double.PositiveInfinity);
+                    SetRow(2, double.PositiveInfinity, starWeight: 2);
                     ConfigureSplitter(NewsfeedSplitter1, horizontal: true);
-                    ConfigureSplitter(NewsfeedSplitter2, horizontal: true);
                     Place(CalendarBorder, 0, 0);
                     Place(NewsfeedSplitter1, 1, 0);
                     Place(NewsBorder, 2, 0);
-                    Place(NewsfeedSplitter2, 3, 0);
-                    Place(HeavyweightsBorder, 4, 0);
                     break;
             }
         }
@@ -2184,12 +1978,12 @@ namespace ChartAnalysis
                 // and the open path performs its own layout - touching the
                 // transform during a slide would cancel the animation.
                 // Nothing left to prewarm.
-                if (_closed || _newsfeedOpen || !double.IsNaN(_newsfeedSlideX)) return;
+                if (_closed || _newsfeedOpen || NewsfeedLayer.Visibility == Visibility.Visible) return;
 
                 var panelWidth = ResultsHostGrid.ActualWidth;
                 if (panelWidth <= 0) return;
 
-                var transform = (TranslateTransform)NewsfeedPanel.RenderTransform;
+                var transform = NewsfeedSlideTransform;
                 transform.BeginAnimation(TranslateTransform.XProperty, null);
                 transform.X = panelWidth;
 
@@ -2235,10 +2029,13 @@ namespace ChartAnalysis
         /// </summary>
         private void UpdateMainStatusBarVisibility()
         {
-            AnalysisStatusPanel.Visibility = _newsfeedOpen ? Visibility.Collapsed : Visibility.Visible;
-            NewsfeedStatusPanel.Visibility = _newsfeedOpen ? Visibility.Visible : Visibility.Collapsed;
-            StatusDetailText.Visibility = _newsfeedOpen ? Visibility.Visible : Visibility.Collapsed;
-            NewsfeedStatusInfoPanel.Visibility = _newsfeedOpen ? Visibility.Visible : Visibility.Collapsed;
+            var chartActive = _activeSection == ContentSection.Chart;
+            var newsfeedActive = _activeSection == ContentSection.Newsfeed;
+            AnalysisStatusPanel.Visibility = chartActive || newsfeedActive ? Visibility.Collapsed : Visibility.Visible;
+            ChartStatusPanel.Visibility = chartActive ? Visibility.Visible : Visibility.Collapsed;
+            NewsfeedStatusPanel.Visibility = newsfeedActive ? Visibility.Visible : Visibility.Collapsed;
+            StatusDetailText.Visibility = newsfeedActive ? Visibility.Visible : Visibility.Collapsed;
+            NewsfeedStatusInfoPanel.Visibility = newsfeedActive ? Visibility.Visible : Visibility.Collapsed;
             StatusText.Visibility = Visibility.Visible;
         }
 
@@ -2431,8 +2228,113 @@ namespace ChartAnalysis
 
             StartupManager.Apply(false);
             ThemeManager.Apply(ThemeCatalog.DefaultName);
+            var options = new ChartRenderOptions(_settings.ChartShowMovingAverages, _settings.ChartShowRsi, _settings.ChartShowMacd);
+            SetSharedChartOptions(options, persist: false);
             LoadSettingsIntoPanel();
             SetStatus("General settings restored to defaults.");
+        }
+
+        private bool _syncingChartOptions;
+
+        private void InitializeChartPreferences()
+        {
+            // The chart section always shows the same instrument in three fixed timeframes.
+            ChartView.ConfigureFixedTimeframe(ChartTimeframe.ThreeMonths, "Daily");
+            ChartViewHourly.ConfigureFixedTimeframe(ChartTimeframe.OneMonth, "Hourly");
+            ChartViewFiveMin.ConfigureFixedTimeframe(ChartTimeframe.OneDay, "5min");
+            ChartView.SetPaneMode("Daily");
+            ChartViewHourly.SetPaneMode("Hourly");
+            ChartViewFiveMin.SetPaneMode("5min");
+
+            var options = new ChartRenderOptions(
+                _settings.ChartShowMovingAverages,
+                _settings.ChartShowRsi,
+                _settings.ChartShowMacd);
+            SetSharedChartOptions(options, persist: false);
+
+            ChartView.HeaderChanged += (_, _) => UpdateCommonChartHeader();
+            ChartView.StatusChanged += ChartView_StatusChanged;
+            ChartViewHourly.StatusChanged += ChartView_StatusChanged;
+            ChartViewFiveMin.StatusChanged += ChartView_StatusChanged;
+            UpdateCommonChartHeader();
+        }
+
+        private void UpdateCommonChartHeader()
+        {
+            if (ChartSymbolTitleText is null) return;
+            ChartSymbolTitleText.Text = ChartView.DisplayName;
+            ChartSymbolSubtitleText.Text = ChartView.DataSourceLabel;
+            ChartPriceText.Text = ChartView.LastPriceDisplay;
+            ChartLiveBadge.Visibility = ChartView.IsLive ? Visibility.Visible : Visibility.Collapsed;
+        }
+
+        private void MarkChartUpdated()
+        {
+            if (ChartUpdatedStatusText is not null)
+            {
+                ChartUpdatedStatusText.Text = $"Updated {DateTime.Now:HH:mm:ss} local";
+            }
+        }
+
+        private void SetSharedChartOptions(ChartRenderOptions options, bool persist)
+        {
+            if (persist)
+            {
+                _settings.ChartShowMovingAverages = options.ShowMovingAverages;
+                _settings.ChartShowRsi = options.ShowRsi;
+                _settings.ChartShowMacd = options.ShowMacd;
+                PersistChartPreferences();
+            }
+
+            _syncingChartOptions = true;
+            try
+            {
+                GlobalMaToggle.IsChecked = options.ShowMovingAverages;
+                GlobalRsiToggle.IsChecked = options.ShowRsi;
+                GlobalMacdToggle.IsChecked = options.ShowMacd;
+            }
+            finally
+            {
+                _syncingChartOptions = false;
+            }
+
+            ChartView.SetOptions(options);
+            ChartViewHourly.SetOptions(options);
+            ChartViewFiveMin.SetOptions(options);
+        }
+
+        private void SharedIndicatorToggle_Changed(object sender, RoutedEventArgs e)
+        {
+            if (_syncingChartOptions) return;
+            if (GlobalMaToggle is null || GlobalRsiToggle is null || GlobalMacdToggle is null) return;
+
+            var options = new ChartRenderOptions(
+                GlobalMaToggle.IsChecked == true,
+                GlobalRsiToggle.IsChecked == true,
+                GlobalMacdToggle.IsChecked == true);
+            SetSharedChartOptions(options, persist: true);
+        }
+
+        private void ChartView_StatusChanged(object? sender, string text)
+        {
+            if (text.StartsWith("Updated", StringComparison.Ordinal)
+                || text.StartsWith("Live", StringComparison.Ordinal))
+            {
+                MarkChartUpdated();
+            }
+        }
+
+        private void PersistChartPreferences()
+        {
+            _settingsService.Settings = _settings;
+            try
+            {
+                _settingsService.Save();
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                SetStatus("Couldn't save chart settings: " + ex.Message, true);
+            }
         }
 
         private void RefreshIntervalTextBox_KeyDown(object sender, System.Windows.Input.KeyEventArgs e)
@@ -2547,10 +2449,17 @@ namespace ChartAnalysis
             Close();
         }
 
-        public void RequestCaptureFromTray()
+        /// <summary>Runs the analysis path (the window is restored first).</summary>
+        public void RequestAnalyzeFromTray()
         {
             if (_closed) return;
-            AnalyzeNowButton_Click(this, new RoutedEventArgs());
+            if (!_autoTimer.IsEnabled)
+            {
+                AutoModeButton_Click(this, new RoutedEventArgs());
+                return;
+            }
+
+            RequestAutoCaptureNow();
         }
 
         /// <summary>
@@ -2577,12 +2486,6 @@ namespace ChartAnalysis
         {
             if (!IsVisible) return;
 
-            // Put any auto-mode-parked windows back where they were before
-            // disappearing to the tray (closing to tray takes the same path).
-            // Auto mode itself keeps running and re-parks on its next silent
-            // capture; without this the chart window would stay parked at the
-            // desktop edge for as long as the app sits in the tray.
-            WindowCaptureService.EndAutoModeSession();
 
             // The non-modal request/response viewer belongs to this window's
             // session: hide it with the main window instead of leaving it
@@ -2617,7 +2520,7 @@ namespace ChartAnalysis
 
             try
             {
-                WindowCaptureService.FocusWindow(handle);
+                NativeMethods.SetForegroundWindow(handle);
             }
             catch
             {
@@ -2891,6 +2794,11 @@ namespace ChartAnalysis
             ? TimeSpan.FromSeconds(_newsfeedSettings.RefreshIntervalSeconds)
             : TimeSpan.Zero;
 
+        private string AutoRefreshStatusText() =>
+            _newsfeedSettings.RefreshIntervalSeconds == 0
+                ? "Automatic updates are off."
+                : $"Updates automatically every {_newsfeedSettings.RefreshIntervalDisplay} while the selected market is open.";
+
         /// <summary>
         /// Interval used to (re)arm the auto-mode timer itself. With automatic refresh
         /// off there is no repeat interval, so fall back to one minute as a scheduling
@@ -2930,7 +2838,33 @@ namespace ChartAnalysis
             }
 
             // Auto mode reads CommonRefreshInterval/GetAutoRepeatInterval when it
-            // (re)schedules, so it picks the new value up on its next run.
+            // (re)schedules; re-arm it now so a changed interval takes effect at once.
+            if (_autoTimer.IsEnabled)
+            {
+                if (ScheduleNextAutoRun())
+                {
+                    if (!_autoTimer.IsEnabled) _autoTimer.Start();
+                    if (!_countdownTimer.IsEnabled) _countdownTimer.Start();
+                }
+                else
+                {
+                    SetBusy(_isBusy);
+                    UpdateAutoModeButton();
+                }
+                UpdateScheduleUi();
+            }
+
+            // Chart auto-update (live quotes + periodic series refresh) follows the same value.
+            ChartView.SetRefreshInterval(common);
+            ChartViewHourly.SetRefreshInterval(common);
+            ChartViewFiveMin.SetRefreshInterval(common);
+
+            if (IndexDrawerQuoteStatusText is not null
+                && (IndexDrawerQuoteStatusText.Text.StartsWith("Updates automatically", StringComparison.Ordinal)
+                    || IndexDrawerQuoteStatusText.Text.StartsWith("Automatic updates", StringComparison.Ordinal)))
+            {
+                IndexDrawerQuoteStatusText.Text = AutoRefreshStatusText();
+            }
         }
 
         private async Task RefreshNewsfeedAsync(bool resetScroll = false)
@@ -3022,7 +2956,6 @@ namespace ChartAnalysis
                 CurrentTray?.SetToolTip($"{AppInfo.AppName} - {_news.Count} headlines · {_calendar.Count} events");
 
                 var updatedAt = DateTime.Now;
-                NewsfeedUpdatedText.Text = $"Updated {updatedAt:HH:mm:ss} local";
                 var status = $"Updated {updatedAt:HH:mm:ss} · {_news.Count} headlines · {_calendar.Count} events";
                 if (newsResult.Errors.Count > 0)
                 {
@@ -3200,245 +3133,51 @@ namespace ChartAnalysis
             }
         }
 
-        private async void StockCodeButton_Click(object sender, RoutedEventArgs e)
+        private void StockCodeButton_Click(object sender, RoutedEventArgs e)
         {
-            if (sender is not FrameworkElement element
-                || element.DataContext is not IndexConstituent stock)
+            if (sender is FrameworkElement { DataContext: IndexConstituent stock })
             {
+                IndexConstituentsList.SelectedItem = stock;
+            }
+        }
+
+        private void SelectChartSymbol(IndexConstituent row)
+        {
+            if (string.IsNullOrWhiteSpace(row.QuoteSymbol)) return;
+            if (_chartSymbolKey == row.QuoteSymbol) return;
+            _chartSymbolKey = row.QuoteSymbol;
+            var symbol = ChartSymbolResolver.Resolve(row.QuoteSymbol) with { DisplayName = row.Name };
+            ChartView.SetSymbol(symbol);
+            ChartViewHourly.SetSymbol(symbol);
+            ChartViewFiveMin.SetSymbol(symbol);
+        }
+
+        private void SelectDefaultChartSymbol(MarketIndex index)
+        {
+            _chartSymbolKey = string.Empty;
+            IndexConstituent? row = null;
+            foreach (var item in _heavyweightItems)
+            {
+                if (item.IsIndex)
+                {
+                    row = item;
+                    break;
+                }
+            }
+
+            if (row is not null)
+            {
+                IndexConstituentsList.SelectedItem = row;
+                SelectChartSymbol(row);
                 return;
             }
 
-            // The chart overlay opens inside the newsfeed columns, above the
-            // calendar and news cards. The heavyweight rows live there already;
-            // open the view first if it is not showing so this path also works
-            // from any future call site outside it. Both the code link and the
-            // trend button land here.
-            if (!_newsfeedOpen) SetNewsfeedOpen(true);
-
-            await ShowStockChartAsync(stock);
+            SelectChartSymbol(IndexCatalog.CreateIndexRow(index));
         }
 
-        private async Task ShowStockChartAsync(IndexConstituent stock)
+        private void IndexConstituentsList_SelectionChanged(object sender, SelectionChangedEventArgs e)
         {
-            // The chart overlay opens above the calendar and news columns; an
-            // already-visible frame is left in place so another row selection
-            // updates the title, stats and history without replaying the slide.
-            ShowStockChartFrame();
-
-            StockChartTitleText.Text = $"{stock.Name} · {stock.Code}";
-            StockChartSubtitleText.Text = "Historical daily OHLC · last 180 trading sessions";
-            StockChartStatsText.Text = string.Empty;
-            SetTextBrush(StockChartStatusText, "MutedBrush");
-
-            if (string.IsNullOrWhiteSpace(stock.QuoteSymbol))
-            {
-                _stockHistoryCts?.Cancel();
-                _stockHistoryCts = null;
-                _stockHistoryCode = stock.Code;
-                StockChart.SetPrices(Array.Empty<DailyPrice>(), "Daily history unavailable.");
-                StockChartStatusText.Text =
-                    "Daily history is available for Hong Kong, US and mainland China constituents only.";
-                return;
-            }
-
-            StockChartStatusText.Text = "Loading daily history…";
-
-            _stockHistoryCode = stock.Code;
-            StockChart.SetPrices(Array.Empty<DailyPrice>(), "Loading daily history…");
-
-            _stockHistoryCts?.Cancel();
-            var cts = new CancellationTokenSource(TimeSpan.FromSeconds(15));
-            _stockHistoryCts = cts;
-
-            try
-            {
-                var prices = await _quoteService.GetDailyHistoryAsync(stock.QuoteSymbol, 180, cts.Token);
-
-                // Real exit while the history loaded: the chart, its statistics
-                // and its status line must not be touched again.
-                if (_closed) return;
-                if (cts.IsCancellationRequested) return;
-                if (!ReferenceEquals(_stockHistoryCts, cts) || _stockHistoryCode != stock.Code) return;
-
-                if (prices.Count == 0)
-                {
-                    StockChart.SetPrices(Array.Empty<DailyPrice>(), "No daily history returned.");
-                    SetTextBrush(StockChartStatusText, "DangerBrush");
-                    StockChartStatusText.Text = "No daily history returned for this stock.";
-                    return;
-                }
-
-                StockChart.SetPrices(prices);
-                StockChartStatsText.Text = BuildStockStats(prices);
-                SetTextBrush(StockChartStatusText, "MutedBrush");
-                StockChartStatusText.Text =
-                    $"Updated {FormatLocalTime(DateTime.Now)} · {prices.Count} sessions";
-            }
-            catch (OperationCanceledException) when (cts.IsCancellationRequested)
-            {
-                // _closed keeps the timeout message (and chart redraw) off a
-                // window that has already really exited.
-                if (!_closed
-                    && ReferenceEquals(_stockHistoryCts, cts) && _stockHistoryCode == stock.Code)
-                {
-                    StockChart.SetPrices(Array.Empty<DailyPrice>(), "Daily history request timed out.");
-                    SetTextBrush(StockChartStatusText, "DangerBrush");
-                    StockChartStatusText.Text = "Daily history request timed out. Click the code to retry.";
-                }
-            }
-            catch (Exception ex)
-            {
-                if (!_closed
-                    && ReferenceEquals(_stockHistoryCts, cts) && _stockHistoryCode == stock.Code)
-                {
-                    StockChart.SetPrices(Array.Empty<DailyPrice>(), "Daily history unavailable.");
-                    SetTextBrush(StockChartStatusText, "DangerBrush");
-                    StockChartStatusText.Text = "Daily history unavailable: " + ex.Message;
-                }
-            }
-            finally
-            {
-                if (ReferenceEquals(_stockHistoryCts, cts))
-                {
-                    _stockHistoryCts = null;
-                }
-
-                cts.Dispose();
-            }
-        }
-
-        /// <summary>
-        /// Shows the stock-chart overlay above the calendar and news columns of the
-        /// newsfeed grid, sliding it in from offscreen at its own ActualWidth. When
-        /// the frame is already showing the call is a no-op, so selecting another
-        /// row updates the title, stats and history without replaying the slide.
-        /// </summary>
-        private void ShowStockChartFrame()
-        {
-            if (_stockChartOpen) return;
-            _stockChartOpen = true;
-
-            var transform = (TranslateTransform)StockChartExpandFrame.RenderTransform;
-
-            StockChartExpandFrame.Visibility = Visibility.Visible;
-
-            // The frame was collapsed, so nothing has measured it yet; run one
-            // layout pass so ActualWidth reflects the columns it covers and the
-            // slide starts exactly offscreen at its own width.
-            StockChartExpandFrame.UpdateLayout();
-            var width = StockChartExpandFrame.ActualWidth;
-            if (width <= 0) width = NewsfeedColumnsGrid.ActualWidth;
-
-            // Restart from the intended offset (the field), not from
-            // TranslateTransform.X: a mid-flight toggle would otherwise read an
-            // in-between frame - or a stale base after an interrupt - and jump. A
-            // collapsed frame (NaN) always enters from offscreen.
-            var from = double.IsNaN(_stockChartSlideX) ? width : _stockChartSlideX;
-            _stockChartSlideX = 0;
-
-            AnimateSlideX(transform, from, 0, 250,
-                new CubicEase { EasingMode = EasingMode.EaseOut },
-                () =>
-                {
-                    if (_stockChartOpen) _stockChartSlideX = 0;
-                });
-        }
-
-        /// <summary>
-        /// Closes the stock-chart overlay. An animated close slides the frame back
-        /// out to the right (0 to ActualWidth) and collapses it only once the slide
-        /// has finished; animate:false - the newsfeed closing underneath - resets
-        /// straight to the collapsed state. Either way the in-flight history
-        /// request is cancelled and the chart content cleared.
-        /// </summary>
-        private void HideStockChart(bool animate)
-        {
-            _stockHistoryCts?.Cancel();
-            _stockHistoryCts = null;
-            _stockHistoryCode = null;
-
-            if (!animate)
-            {
-                _stockChartOpen = false;
-                _stockChartSlideX = double.NaN;
-                CollapseStockChartFrame();
-                return;
-            }
-
-            if (!_stockChartOpen) return;
-            _stockChartOpen = false;
-
-            var transform = (TranslateTransform)StockChartExpandFrame.RenderTransform;
-            var width = StockChartExpandFrame.ActualWidth;
-            if (width <= 0) width = NewsfeedColumnsGrid.ActualWidth;
-
-            // Same intended-offset rule for the reverse direction: the closing
-            // slide starts from where the frame was heading, never from a
-            // mid-flight X.
-            var from = _stockChartSlideX;
-            _stockChartSlideX = width;
-
-            AnimateSlideX(transform, from, width, 200,
-                new CubicEase { EasingMode = EasingMode.EaseIn },
-                () =>
-                {
-                    // A rapid reopen (another row selection) has already restarted
-                    // the slide; leave the frame to it instead of collapsing it
-                    // out from under the new selection.
-                    if (_stockChartOpen) return;
-
-                    // Collapsed and resting offscreen: NaN marks "slide in from
-                    // offscreen next time".
-                    _stockChartSlideX = double.NaN;
-                    CollapseStockChartFrame();
-                });
-        }
-
-        /// <summary>Stops the slide, collapses the frame and clears the chart.</summary>
-        private void CollapseStockChartFrame()
-        {
-            var transform = (TranslateTransform)StockChartExpandFrame.RenderTransform;
-            transform.BeginAnimation(TranslateTransform.XProperty, null);
-            transform.X = 0;
-            StockChartExpandFrame.Visibility = Visibility.Collapsed;
-            StockChart.Clear();
-            ResetStockChartTexts();
-        }
-
-        private void CloseStockChartButton_Click(object sender, RoutedEventArgs e)
-        {
-            HideStockChart(animate: true);
-        }
-
-        private void ResetStockChartTexts()
-        {
-            StockChartTitleText.Text = "Daily chart";
-            StockChartSubtitleText.Text = "Click a stock code to load its history.";
-            StockChartStatsText.Text = string.Empty;
-            SetTextBrush(StockChartStatusText, "MutedBrush");
-            StockChartStatusText.Text = "Click a stock code to load its daily history.";
-        }
-
-        private static string BuildStockStats(IReadOnlyList<DailyPrice> prices)
-        {
-            var last = prices[^1];
-            var previous = prices.Count > 1 ? prices[^2] : last;
-            var change = previous.Close == 0
-                ? 0
-                : (last.Close - previous.Close) / previous.Close * 100;
-            var high = prices.Max(price => price.High);
-            var low = prices.Min(price => price.Low);
-            var average = prices.Skip(Math.Max(0, prices.Count - 20)).Average(price => price.Close);
-
-            return string.Format(
-                CultureInfo.InvariantCulture,
-                "{0:dd MMM yyyy}   Close {1:0.00} ({2:+0.00;-0.00;0.00}%)   Range {3:0.00}–{4:0.00}   MA20 {5:0.00}",
-                last.Date,
-                last.Close,
-                change,
-                low,
-                high,
-                average);
+            if (IndexConstituentsList.SelectedItem is IndexConstituent row) SelectChartSymbol(row);
         }
 
         private async Task RefreshIndexQuotesAsync()
@@ -3448,7 +3187,7 @@ namespace ChartAnalysis
             if (_closed) return;
 
             var index = _selectedIndex;
-            var quoteSymbols = index.Heavyweights
+            var quoteSymbols = IndexCatalog.WithIndexRow(index, index.Heavyweights)
                 .Select(constituent => constituent.QuoteSymbol)
                 .Where(symbol => !string.IsNullOrWhiteSpace(symbol))
                 .ToList();
@@ -3571,10 +3310,11 @@ namespace ChartAnalysis
                 hasQuotes: true,
                 _marketContext);
 
-            HeavyweightSync.Sync(_heavyweightItems, items);
+            HeavyweightSync.Sync(_heavyweightItems, IndexCatalog.WithIndexRow(index, items));
             UpdateChangeDistribution(items);
             SetTextBrush(IndexDrawerQuoteStatusText, "MutedBrush");
             IndexDrawerQuoteStatusText.Text = statusText;
+            MarkChartUpdated();
         }
 
         /// <summary>
@@ -3589,6 +3329,8 @@ namespace ChartAnalysis
             {
                 return;
             }
+
+            if (row.IsIndex) return;
 
             var quoteSymbol = (row.QuoteSymbol ?? string.Empty).Trim();
             if (quoteSymbol.Length == 0) return;
@@ -3664,7 +3406,7 @@ namespace ChartAnalysis
         {
             IndexDrawerTitleText.Text = snapshot.Title;
             IndexDrawerSubtitle.Text = snapshot.Subtitle;
-            HeavyweightSync.Sync(_heavyweightItems, snapshot.Constituents);
+            HeavyweightSync.Sync(_heavyweightItems, IndexCatalog.WithIndexRow(_selectedIndex, snapshot.Constituents));
 
             if (snapshot.HasQuotes)
             {
@@ -3849,10 +3591,10 @@ namespace ChartAnalysis
             var distribution = changes.Count == 0
                 ? string.Empty
                 : $"Change distribution ({changes.Count} quoted): "
-                    + $"≤ -2% {changes.Count(value => value <= -2)}, "
+                    + $"<-2% {changes.Count(value => value <= -2)}, "
                     + $"-2% to 0 {changes.Count(value => value > -2 && value < 0)}, "
                     + $"0 to 2% {changes.Count(value => value >= 0 && value < 2)}, "
-                    + $"≥ 2% {changes.Count(value => value >= 2)}.\n";
+                    + $">2% {changes.Count(value => value >= 2)}.\n";
 
             return heading + "\n"
                 + distribution
@@ -3879,10 +3621,6 @@ namespace ChartAnalysis
             return string.IsNullOrWhiteSpace(initials) ? "local" : initials;
         }
 
-        private void RefreshWindowsButton_Click(object sender, RoutedEventArgs e)
-        {
-            _ = RefreshWindowsAsync();
-        }
 
         private async void ProviderComboBox_SelectionChanged(object sender, SelectionChangedEventArgs e)
         {
@@ -4034,6 +3772,7 @@ namespace ChartAnalysis
             }
 
             CaptureAiSettingsSnapshot();
+            ShowModelStatus(DefaultModelHint(provider));
         }
 
         private void SetApiKeyDisplay(bool showPlainText)
@@ -4336,7 +4075,7 @@ namespace ChartAnalysis
                 return;
             }
 
-            ShowModelStatus("AI settings restored to defaults.", forceShow: true);
+            ShowModelStatus(DefaultModelHint(), forceShow: true);
         }
 
         /// <summary>
@@ -4397,23 +4136,6 @@ namespace ChartAnalysis
             ShowModelStatus(catalog.Message);
         }
 
-        private async void AnalyzeNowButton_Click(object sender, RoutedEventArgs e)
-        {
-            if (_isBusy)
-            {
-                CancelCurrentRun();
-                return;
-            }
-
-            if (_autoTimer.IsEnabled)
-            {
-                RequestAutoCaptureNow();
-                return;
-            }
-
-            await RunCaptureAndAnalyzeAsync();
-        }
-
         private void CancelCurrentRun()
         {
             var cts = _analysisCts;
@@ -4431,16 +4153,16 @@ namespace ChartAnalysis
             {
                 // The current run owns the UI; fire the next one as soon as it finishes.
                 _autoRunNowRequested = true;
-                SetStatus("Auto mode - capture queued for the moment the current analysis finishes.");
+                SetStatus("Auto mode - analysis queued for the moment the current analysis finishes.");
                 return;
             }
 
-            // Re-arm the existing timer at "now" so the normal auto-mode path performs the capture.
+            // Re-arm the existing timer at "now" so the normal auto-mode path runs the analysis.
             _forceAutoCapture = true;
             _autoTimer.Interval = TimeSpan.FromMilliseconds(1);
             _nextRunAt = DateTime.Now;
             UpdateScheduleUi();
-            SetStatus("Auto mode - capturing now…");
+            SetStatus("Auto mode - analyzing the chart now…");
         }
 
         private void StopCurrentRun()
@@ -4487,23 +4209,19 @@ namespace ChartAnalysis
                     // put any parked windows back and cleared the next-run marker
                     // (UpdateScheduleUi above leaves the icon unpressed). Say what
                     // is missing instead of counting down to a run that will
-                    // never happen - no first capture either, since auto mode
+                    // never happen - no first analysis either, since auto mode
                     // itself never started.
                     SetStatus("Auto mode needs a refresh interval - set one in General settings.", true);
                     return;
                 }
 
-                if (MarketTimeService.IsMarketOpen(_selectedIndex))
-                {
-                    SetStatus("Auto mode started - running the first analysis…");
-                    await RunCaptureAndAnalyzeAsync();
-                }
-                else
-                {
-                    SetStatus(
-                        $"Auto mode started - waiting for the {_selectedIndex.MarketName} market to open "
-                        + $"({_selectedIndex.SessionDescription}).");
-                }
+                // Every off -> on transition runs one analysis immediately, then
+                // ScheduleNextAutoRun (after the run) decides the next slot: the
+                // repeat interval while the market is open, or the next market open.
+                SetStatus(MarketTimeService.IsMarketOpen(_selectedIndex)
+                    ? "Auto mode started - running the first analysis…"
+                    : $"Auto mode started - running a first analysis, then waiting for the {_selectedIndex.MarketName} market to open…");
+                await RunAnalysisAsync();
             }
             catch (Exception ex)
             {
@@ -4514,8 +4232,8 @@ namespace ChartAnalysis
 
         private void AutoTimer_Tick(object? sender, EventArgs e)
         {
-            // Leave "capture now" mode after a single tick, even if the timer was shortened by
-            // the capture button. ScheduleNextAutoRun will set the real interval when the run ends.
+            // Leave "analyze now" mode after a single tick, even if the timer was shortened by
+            // the Analyze button. ScheduleNextAutoRun will set the real interval when the run ends.
             var forceCapture = _forceAutoCapture;
             _forceAutoCapture = false;
             _autoTimer.Interval = GetAutoRepeatInterval();
@@ -4528,7 +4246,7 @@ namespace ChartAnalysis
 
             if (!forceCapture && !MarketTimeService.IsMarketOpen(_selectedIndex))
             {
-                // Keep auto mode armed, but do not capture outside market hours. The next tick
+                // Keep auto mode armed, but do not analyze outside market hours. The next tick
                 // is moved to the next market open so the countdown matches it.
                 ScheduleNextAutoRun();
                 SetStatus(
@@ -4537,11 +4255,11 @@ namespace ChartAnalysis
                 return;
             }
 
-            _ = RunCaptureAndAnalyzeAsync();
+            _ = RunAnalysisAsync();
         }
 
         /// <summary>
-        /// Points the auto timer at the next allowed capture: the common refresh
+        /// Points the auto timer at the next allowed analysis: the common refresh
         /// interval (General settings) while the market is open, or the next market
         /// open while it is closed. Returns false when automatic refresh is off and
         /// the market is open - then there is no next run and the timer (and its
@@ -4576,10 +4294,8 @@ namespace ChartAnalysis
                 _nextRunAt = null;
 
                 // Auto mode effectively ends here without StopAuto being called, so
-                // put any parked windows back ourselves - and stop the countdown
-                // timer too, otherwise it keeps ticking against a "pending" run
-                // that will never come.
-                WindowCaptureService.EndAutoModeSession();
+                // stop the countdown timer too, otherwise it keeps ticking against a
+                // "pending" run that will never come.
                 _autoTimer.Stop();
                 _countdownTimer.Stop();
                 return false;
@@ -4655,6 +4371,7 @@ namespace ChartAnalysis
             _lastImageSource = string.Empty;
             _analysisCount = 0;
             PreviewImage.Source = null;
+            PreviewPlaceholder.Text = "No chart analyzed yet - toggle Auto.";
             PreviewPlaceholder.Visibility = Visibility.Visible;
             ResetVerdict();
 
@@ -4664,7 +4381,7 @@ namespace ChartAnalysis
             }
         }
 
-        private async Task RunCaptureAndAnalyzeAsync(byte[]? suppliedImage = null, string? suppliedSource = null)
+        private async Task RunAnalysisAsync()
         {
             // Real exit while a run was being queued (an auto tick during
             // close): start nothing and touch nothing.
@@ -4672,7 +4389,7 @@ namespace ChartAnalysis
 
             if (_isBusy)
             {
-                SetStatus("A capture/analysis is already running - skipping this run.");
+                SetStatus("An analysis is already running - skipping this run.");
                 return;
             }
 
@@ -4692,32 +4409,38 @@ namespace ChartAnalysis
                 UpdateCountdownText();
                 runStarted = true;
 
-                byte[] png;
-                string source;
+                var renderResults = await Task.WhenAll(
+                    ChartView.GetRenderDataAsync(token),
+                    ChartViewHourly.GetRenderDataAsync(token),
+                    ChartViewFiveMin.GetRenderDataAsync(token));
 
-                // The input freeze is deliberately scoped to the chart capture so
-                // input is available again during the analysis itself.
-                using (CreateCaptureInputFreeze(suppliedImage is null))
+                // The window may really have exited while the chart rendered; do not
+                // touch the UI (or the history being cleared) from here on.
+                if (_closed) return;
+
+                var chartLabels = new[] { "Daily", "Hourly", "5min" };
+                var charts = new List<ChartRenderData>();
+                var labels = new List<string>();
+                for (var i = 0; i < renderResults.Length; i++)
                 {
-                    if (suppliedImage is not null)
+                    if (renderResults[i] is { Bars.Count: > 1 } renderItem)
                     {
-                        png = suppliedImage;
-                        source = string.IsNullOrWhiteSpace(suppliedSource) ? "Loaded image" : suppliedSource!;
-                    }
-                    else
-                    {
-                        var target = GetSelectedTarget();
-                        var capture = await CaptureTargetAsync(target, token);
-
-                        // The window may really have exited while the capture
-                        // ran; do not touch the UI (or the history being
-                        // cleared) from here on.
-                        if (_closed) return;
-
-                        png = capture.PngBytes;
-                        source = capture.SourceDescription;
+                        charts.Add(renderItem);
+                        labels.Add(chartLabels[i]);
                     }
                 }
+
+                if (charts.Count == 0)
+                {
+                    throw new InvalidOperationException("Chart data is not ready yet - wait for the chart to load and try again.");
+                }
+
+                // Render the PNG on the UI thread; this flow has no ConfigureAwait(false).
+                // All three timeframes are merged into one image before analysis.
+                var png = charts.Count == 1
+                    ? ChartImageService.RenderPng(charts[0])
+                    : ChartImageService.RenderCombinedPng(charts, labels);
+                var source = $"{charts[0].Series.DisplayName} · {string.Join(", ", labels)} charts";
 
                 // The run stays in the background: the previously displayed analysis (and its
                 // screenshots) stays on screen until the new result is ready.
@@ -4728,7 +4451,7 @@ namespace ChartAnalysis
                 UpdateAnalysisTimeoutText();
                 _analysisTimeoutTimer.Start();
 
-                // Capture the sidebar exactly as it is sent to the AI, so stepping back to this
+                // Snapshot the sidebar exactly as it is sent to the AI, so stepping back to this
                 // analysis restores the matching heavyweights and quote timestamp.
                 var indexSnapshot = _liveIndexSnapshot ?? CreateIndexSnapshot(
                     IndexDrawerTitleText.Text,
@@ -4762,10 +4485,7 @@ namespace ChartAnalysis
                 UpdateHistoryNavButtons();
                 resultDisplayed = true;
 
-                if (_autoTimer.IsEnabled)
-                {
-                    CheckEntryAlert(result);
-                }
+                CheckEntryAlert(result);
 
                 _analysisCount++;
                 SetStatus($"Analysis {_analysisCount} complete - {result.TrendNormalized}, {result.ReversalNormalized}.");
@@ -4838,14 +4558,14 @@ namespace ChartAnalysis
                     {
                         ResetVerdict();
                         PreviewImage.Source = null;
-                        PreviewPlaceholder.Text = "No capture yet - click Capture & Analyze.";
+                        PreviewPlaceholder.Text = "No chart analyzed yet - toggle Auto.";
                         PreviewPlaceholder.Visibility = Visibility.Visible;
                     }
                     if (_autoTimer.IsEnabled)
                     {
                         if (_autoRunNowRequested)
                         {
-                            // The user asked for an immediate capture while this run was in progress.
+                            // The user asked for an immediate analysis while this run was in progress.
                             _autoRunNowRequested = false;
                             _forceAutoCapture = true;
                             _autoTimer.Interval = TimeSpan.FromMilliseconds(1);
@@ -4865,18 +4585,6 @@ namespace ChartAnalysis
             }
         }
 
-        /// <summary>
-        /// Silent capture is used only while auto mode repeats on its own. A manual capture keeps
-        /// raising the window so the user can see what is being sent.
-        /// </summary>
-        private bool IsSilentCaptureActive =>
-            _settings.SilentAutoCapture && _autoTimer.IsEnabled;
-
-        private WindowInfo GetSelectedTarget()
-        {
-            if (TargetWindowCombo.SelectedItem is WindowInfo target) return target;
-            throw new InvalidOperationException("Select a target window from the list first.");
-        }
 
         private AppSettings ReadSettingsFromUi()
         {
@@ -4910,14 +4618,14 @@ namespace ChartAnalysis
                     : (providerId.Equals("custom", StringComparison.OrdinalIgnoreCase)
                         ? string.Empty
                         : _settings.ApiKey),
-                FocusDelayMs = GetSelectedFocusDelayMs(),
                 Strategy = GetSelectedStrategy(),
-                CaptureMode = CaptureMode.ForegroundScreen,
-                SilentAutoCapture = SilentAutoCaptureCheckBox.IsChecked == true,
                 EntryAlertPercent = GetSelectedEntryAlertPercent(),
                 RequestJsonMode = _settings.RequestJsonMode,
                 IndexId = _selectedIndex.Id,
-                ChartWindowKeyword = _selectedIndex.WindowKeyword
+                ChartTimeframe = _settings.ChartTimeframe,
+                ChartShowMovingAverages = _settings.ChartShowMovingAverages,
+                ChartShowRsi = _settings.ChartShowRsi,
+                ChartShowMacd = _settings.ChartShowMacd
             };
             _settingsService.Settings = updated;
             return updated;
@@ -4942,123 +4650,6 @@ namespace ChartAnalysis
             }
         }
 
-        /// <summary>
-        /// Lists windows in the background and repopulates the target combo when done.
-        /// Enumeration walks UI Automation for every browser window, so it must never run
-        /// on the UI thread (startup used to block on it before the window was shown).
-        /// A newer call supersedes an in-flight one: the old token is cancelled and its
-        /// result discarded. On timeout/failure the previous list and selection are kept
-        /// and the reason is shown in the status bar.
-        /// </summary>
-        private async Task RefreshWindowsAsync()
-        {
-            _enumerateWindowsCts?.Cancel();
-            var cts = new CancellationTokenSource();
-            _enumerateWindowsCts = cts;
-            _isRefreshingWindows = true;
-            RefreshWindowsButton.IsEnabled = false;
-            Cursor = System.Windows.Input.Cursors.Wait;
-
-            try
-            {
-                var windows = await _captureService.EnumerateWindowsAsync(cts.Token);
-                if (_closed || !ReferenceEquals(_enumerateWindowsCts, cts)) return;
-
-                RefreshWindows(windows);
-
-                // If a previous instance died while auto mode had the chart window parked
-                // at the desktop edge, put it back on screen now that a target is known.
-                try
-                {
-                    WindowCaptureService.RestoreStaleParkedWindow(GetSelectedTarget().Handle);
-                }
-                catch (InvalidOperationException)
-                {
-                    // No target window enumerated; nothing to un-park.
-                }
-            }
-            catch (OperationCanceledException) when (cts.IsCancellationRequested)
-            {
-                // Superseded by a newer refresh, or the window is closing.
-            }
-            catch (Exception ex)
-            {
-                if (!_closed && ReferenceEquals(_enumerateWindowsCts, cts))
-                {
-                    SetStatus("Could not list windows: " + ex.Message, true);
-                }
-            }
-            finally
-            {
-                // Field-clearing and the busy/cursor reset must only happen for the
-                // newest refresh, but the CTS itself is disposed unconditionally:
-                // a superseded call would otherwise leak its (already cancelled)
-                // CTS for the process lifetime. Same pattern as ShowStockChartAsync.
-                if (ReferenceEquals(_enumerateWindowsCts, cts))
-                {
-                    _enumerateWindowsCts = null;
-                    _isRefreshingWindows = false;
-
-                    // Recompute button/combo enablement (busy/auto locks still
-                    // apply) and clear the wait cursor set above - except after
-                    // a real exit, when the closing path owns the UI and SetBusy
-                    // would touch cursors and inputs of a closed window.
-                    if (!_closed)
-                    {
-                        SetBusy(_isBusy);
-                    }
-                }
-
-                cts.Dispose();
-            }
-        }
-
-        private void RefreshWindows(IReadOnlyList<WindowInfo> windows)
-        {
-            var previous = TargetWindowCombo.SelectedItem as WindowInfo;
-            TargetWindowCombo.ItemsSource = windows;
-
-            // Always prefer a browser window/tab whose title matches the selected index keyword,
-            // regardless of the current selection. Background tabs are included, so a chart on
-            // tab 1 is found even while a news tab is active.
-            var keyword = _selectedIndex.WindowKeyword.Trim();
-            var preferred = keyword.Length == 0
-                ? null
-                : FindWindowByKeyword(windows, keyword, browserOnly: true);
-
-            if (preferred is not null)
-            {
-                TargetWindowCombo.SelectedItem = preferred;
-            }
-            else if (previous is not null)
-            {
-                var match = windows.FirstOrDefault(w =>
-                    w.Handle == previous.Handle && w.IsTab == previous.IsTab && w.TabIndex == previous.TabIndex);
-                match ??= windows.FirstOrDefault(w =>
-                    w.Handle == previous.Handle &&
-                    string.Equals(w.Title, previous.Title, StringComparison.OrdinalIgnoreCase));
-                match ??= windows.FirstOrDefault(w =>
-                    string.Equals(w.Title, previous.Title, StringComparison.OrdinalIgnoreCase) &&
-                    string.Equals(w.ProcessName, previous.ProcessName, StringComparison.OrdinalIgnoreCase));
-                if (match is not null) TargetWindowCombo.SelectedItem = match;
-            }
-
-            if (TargetWindowCombo.SelectedIndex < 0 && windows.Count > 0)
-            {
-                TargetWindowCombo.SelectedIndex = 0;
-            }
-        }
-
-        private static WindowInfo? FindWindowByKeyword(
-            IEnumerable<WindowInfo> windows,
-            string keyword,
-            bool browserOnly)
-        {
-            return windows.FirstOrDefault(w =>
-                (!browserOnly || WindowCaptureService.IsBrowserProcess(w.ProcessName))
-                && w.Title.Contains(keyword, StringComparison.OrdinalIgnoreCase));
-        }
-
         private void ApplySettingsToUi()
         {
             LoadSettingsIntoPanel();
@@ -5068,10 +4659,8 @@ namespace ChartAnalysis
             // Restore the model last saved by the user.
             ModelComboBox.Text = _settings.Model;
 
-            SelectFocusDelayMs(_settings.FocusDelayMs);
             SelectStrategyInUi(_settings.Strategy);
             SelectEntryAlertPercent(_settings.EntryAlertPercent);
-            SilentAutoCaptureCheckBox.IsChecked = _settings.SilentAutoCapture;
             SelectIndexInUi(_settings.IndexId);
         }
 
@@ -5080,26 +4669,24 @@ namespace ChartAnalysis
             if (_suppressIndexChange) return;
             if (IndexComboBox.SelectedItem is not MarketIndex index) return;
 
-            ApplySelectedIndex(index, refreshWindows: true, loadQuotes: true);
+            ApplySelectedIndex(index, loadQuotes: true);
         }
 
         private void SelectIndexInUi(string indexId)
         {
             var index = IndexCatalog.FindById(indexId)
-                ?? IndexCatalog.FindByWindowKeyword(_settings.ChartWindowKeyword)
                 ?? IndexCatalog.DefaultIndex;
 
             _suppressIndexChange = true;
             IndexComboBox.SelectedItem = index;
-            ApplySelectedIndex(index, refreshWindows: false, loadQuotes: false);
+            ApplySelectedIndex(index, loadQuotes: false);
             _suppressIndexChange = false;
         }
 
-        private void ApplySelectedIndex(MarketIndex index, bool refreshWindows, bool loadQuotes)
+        private void ApplySelectedIndex(MarketIndex index, bool loadQuotes)
         {
             _selectedIndex = index;
             _settings.IndexId = index.Id;
-            _settings.ChartWindowKeyword = index.WindowKeyword;
             _indexHeavyweights = index.Heavyweights;
 
             var title = $"{index.ShortName} heavyweights";
@@ -5107,10 +4694,11 @@ namespace ChartAnalysis
             var statusText = index.HasQuoteData
                 ? loadQuotes
                     ? "Loading latest changes…"
-                    : "Updates automatically every minute while the selected market is open."
+                    : AutoRefreshStatusText()
                 : $"Live change data is unavailable for the {index.Name}. Constituents are listed by index weight.";
 
-            HeavyweightSync.Sync(_heavyweightItems, _indexHeavyweights);
+            HeavyweightSync.Sync(_heavyweightItems, IndexCatalog.WithIndexRow(index, _indexHeavyweights));
+            SelectDefaultChartSymbol(index);
             IndexDrawerTitleText.Text = title;
             IndexDrawerSubtitle.Text = subtitle;
 
@@ -5135,11 +4723,6 @@ namespace ChartAnalysis
             if (index.HasQuoteData && loadQuotes)
             {
                 _ = RefreshIndexQuotesAsync();
-            }
-
-            if (refreshWindows)
-            {
-                _ = RefreshWindowsAsync();
             }
         }
 
@@ -5172,32 +4755,6 @@ namespace ChartAnalysis
             _suppressProviderChange = false;
         }
 
-        private int GetSelectedFocusDelayMs()
-        {
-            return SnapFocusDelayMs(FocusDelaySlider.Value);
-        }
-
-        private void SelectFocusDelayMs(int milliseconds)
-        {
-            FocusDelaySlider.Value = SnapFocusDelayMs(milliseconds);
-            UpdateFocusDelayText();
-        }
-
-        private static int SnapFocusDelayMs(double value)
-        {
-            var stepped = (int)Math.Round(value / 100.0, MidpointRounding.AwayFromZero) * 100;
-            return Math.Clamp(stepped, 0, 1000);
-        }
-
-        private void FocusDelaySlider_ValueChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
-        {
-            if (FocusDelayValueText is not null) UpdateFocusDelayText();
-        }
-
-        private void UpdateFocusDelayText()
-        {
-            FocusDelayValueText.Text = $"{SnapFocusDelayMs(FocusDelaySlider.Value)} ms";
-        }
 
         private int GetSelectedEntryAlertPercent()
         {
@@ -5212,7 +4769,7 @@ namespace ChartAnalysis
 
         /// <summary>
         /// The alert scale is Off followed by 60-95 in 5-point steps. The slider moves over scale
-        /// positions (0 = Off, 1 = 60%, … 8 = 95%) so a drag or one keyboard step always lands on
+        /// positions (0 = Off, 1 = 60%, ..., 8 = 95%) so a drag or one keyboard step always lands on
         /// a selectable choice instead of an unusable 5-55% threshold.
         /// </summary>
         private static int SnapEntryAlertPercent(double sliderValue)
@@ -5344,9 +4901,7 @@ namespace ChartAnalysis
             {
                 ModelComboBox.ItemsSource = model.Length > 0 ? new[] { model } : Array.Empty<string>();
                 ModelComboBox.Text = model;
-                ShowModelStatus(provider.ApiBaseUrl.Length == 0
-                    ? "Enter the API base URL and API key, then click Refresh to load models."
-                    : string.Empty);
+                ShowModelStatus(DefaultModelHint(provider));
             }
 
             _settings.Model = ModelComboBox.Text.Trim();
@@ -5362,8 +4917,8 @@ namespace ChartAnalysis
         }
 
         /// <summary>
-        /// Shows the template's "Changes are saved automatically." status line by default;
-        /// actionable model-load messages replace it.
+        /// Shows the provider's default model hint (for example "Gemini preset. Paste key,
+        /// press Refresh.") by default; actionable model-load messages replace it.
         /// </summary>
         private void ShowModelStatus(string? message, bool forceShow = false)
         {
@@ -5372,46 +4927,63 @@ namespace ChartAnalysis
 
             if (!forceShow && (text.Length == 0 || text.StartsWith("Loaded ", StringComparison.OrdinalIgnoreCase)))
             {
-                ModelStatusText.Text = "Changes are saved automatically.";
+                ModelStatusText.Text = DefaultModelHint();
                 return;
             }
 
-            ModelStatusText.Text = text.Length == 0 ? "Changes are saved automatically." : text;
+            ModelStatusText.Text = text.Length == 0 ? DefaultModelHint() : text;
+        }
+
+        // Display names of the prefilled presets in AiProviderCatalog (the catalog keeps its
+        // BuiltIn list private, so the panel mirrors the names here to tell a preset apart
+        // from Custom and from saved/typed custom providers).
+        private static readonly HashSet<string> BuiltInProviderNames = new(StringComparer.OrdinalIgnoreCase)
+        {
+            "Anthropic", "Baseten", "Cerebras", "Cloudflare", "DeepSeek", "Fireworks AI",
+            "Gemini", "Groq", "Mistral AI", "Modal", "Nvidia", "OpenAI", "OpenCode",
+            "OpenRouter", "SiliconFlow", "Together AI", "Tokenharbor", "Z.ai"
+        };
+
+        /// <summary>
+        /// The hint shown under the Model field whenever no live status replaces it.
+        /// Built-in presets name themselves; Custom and typed/custom names share one hint.
+        /// </summary>
+        private string DefaultModelHint() => DefaultModelHint(GetDisplayedProvider());
+
+        private string DefaultModelHint(AiProviderDefinition provider)
+        {
+            if (provider.Id.Equals("custom", StringComparison.OrdinalIgnoreCase)
+                || !BuiltInProviderNames.Contains(provider.DisplayName))
+            {
+                return "Press Refresh for models, or type one.";
+            }
+
+            return $"{provider.DisplayName} preset. Paste key, press Refresh.";
+        }
+
+        private AiProviderDefinition GetDisplayedProvider()
+        {
+            var typed = ProviderComboBox.Text.Trim();
+            return typed.Length > 0
+                ? AiProviderCatalog.Resolve(typed)
+                : AiProviderCatalog.Get((ProviderComboBox.SelectedItem as ComboBoxItem)?.Tag as string);
         }
 
         private void SetBusy(bool busy)
         {
             _isBusy = busy;
             // A run happens in the background, so keep the normal pointer and leave history
-            // browsing usable instead of showing a wait cursor over the whole window -
-            // except while a window enumeration is in progress: it set the Wait cursor,
-            // and an analysis starting mid-refresh must not wipe it before the list
-            // finishes (the refresh's own SetBusy restores the arrow when it ends).
-            if (!_isRefreshingWindows)
-            {
-                Cursor = System.Windows.Input.Cursors.Arrow;
-            }
+            // browsing usable instead of showing a wait cursor over the whole window.
+            Cursor = System.Windows.Input.Cursors.Arrow;
 
-            // Auto mode locks inputs for its whole lifetime, not just while a capture is running.
+            // Auto mode locks inputs for its whole lifetime, not just while an analysis is running.
             var autoOn = _autoTimer.IsEnabled;
             var lockInputs = busy || autoOn;
 
-            AnalyzeNowButton.IsEnabled = true;
-            AnalyzeNowButton.Content = busy ? "Stop" : "Capture & Analyze";
-            System.Windows.Automation.AutomationProperties.SetName(
-                AnalyzeNowButton,
-                busy ? "Stop" : "Capture & Analyze");
-            AnalyzeNowButton.ToolTip = busy
-                ? "Stop analysis"
-                : autoOn ? "Capture now" : "Capture & Analyze";
-            RefreshWindowsButton.IsEnabled = !lockInputs && !_isRefreshingWindows;
-            TargetWindowCombo.IsEnabled = !lockInputs;
             IndexComboBox.IsEnabled = !lockInputs;
-            FocusDelaySlider.IsEnabled = !lockInputs;
             StrategyComboBox.IsEnabled = !lockInputs;
             UpdateAutoModeButton();
             EntryAlertPercentSlider.IsEnabled = !lockInputs;
-            SilentAutoCaptureCheckBox.IsEnabled = !lockInputs;
             AutoStartCheckBox.IsEnabled = !lockInputs;
             MinimizeToTrayCheckBox.IsEnabled = !lockInputs;
             CloseToTrayCheckBox.IsEnabled = !lockInputs;
@@ -5426,7 +4998,7 @@ namespace ChartAnalysis
             ShowApiKeyCheck.IsEnabled = !lockInputs;
             UpdateAiSettingsButtonsState();
             // Scrolling stays available so locked content can still be viewed.
-            ResultsScrollViewer.IsEnabled = true;
+            AnalysisContentGrid.IsEnabled = true;
         }
 
         /// <summary>
@@ -5464,8 +5036,6 @@ namespace ChartAnalysis
             _autoRunNowRequested = false;
             _forceAutoCapture = false;
 
-            // Put the chart and news windows back exactly where the user had them before auto mode.
-            WindowCaptureService.EndAutoModeSession();
 
             SetBusy(_isBusy);
             UpdateScheduleUi();
@@ -5502,7 +5072,7 @@ namespace ChartAnalysis
         private void UpdateCountdownText()
         {
             // While an analysis is running only the AI timeout countdown is shown;
-            // the next-capture countdown resumes once the run finishes.
+            // the next-analysis countdown resumes once the run finishes.
             if (_isBusy)
             {
                 NextRunText.Visibility = Visibility.Collapsed;
@@ -5520,35 +5090,35 @@ namespace ChartAnalysis
 
             SetTextBrush(NextRunText, "TextBrush");
 
-            // Outside market hours the next capture waits for the next open, so show that
+            // Outside market hours the next analysis waits for the next open, so show that
             // countdown instead of the interval that is currently armed.
             if (!MarketTimeService.IsMarketOpen(_selectedIndex))
             {
                 var nextOpenUtc = MarketTimeService.GetNextMarketOpenUtc(_selectedIndex, DateTime.UtcNow);
                 if (!nextOpenUtc.HasValue)
                 {
-                    NextRunText.Text = "Next capture: market hours unavailable";
+                    NextRunText.Text = "Next analysis: market hours unavailable";
                     return;
                 }
 
                 var openLocal = MarketTimeService.ToMarketLocalTime(_selectedIndex, nextOpenUtc.Value);
                 var wait = nextOpenUtc.Value - DateTime.UtcNow;
                 NextRunText.Text =
-                    $"Next capture when market opens in {FormatCountdown(wait)} "
+                    $"Next analysis when market opens in {FormatCountdown(wait)} "
                     + $"({openLocal:HH:mm} {_selectedIndex.TimeZoneAbbreviation})";
                 return;
             }
 
             if (!_nextRunAt.HasValue)
             {
-                NextRunText.Text = "Next capture: pending";
+                NextRunText.Text = "Next analysis: pending";
                 return;
             }
 
             var seconds = Math.Ceiling((_nextRunAt.Value - DateTime.Now).TotalSeconds);
             NextRunText.Text = seconds <= 0
-                ? "Next capture: now"
-                : $"Next capture in {seconds:0}s";
+                ? "Next analysis: now"
+                : $"Next analysis in {seconds:0}s";
         }
 
         private static string FormatCountdown(TimeSpan remaining)
@@ -5592,7 +5162,7 @@ namespace ChartAnalysis
         internal static string BuildCapturedBadgeText(string? source, DateTime timestamp, DateTime now)
         {
             var label = string.IsNullOrWhiteSpace(source) ? "unknown source" : source.Trim();
-            return $"Captured: {label} \u00B7 {FormatRelativeTime(timestamp, now)}";
+            return $"Analyzed: {label} \u00B7 {FormatRelativeTime(timestamp, now)}";
         }
 
         internal static string FormatRelativeTime(DateTime timestamp, DateTime now)
@@ -5605,62 +5175,6 @@ namespace ChartAnalysis
             if (elapsed.TotalHours < 1) return $"{(int)elapsed.TotalMinutes}m ago";
             if (elapsed.TotalDays < 1) return $"{(int)elapsed.TotalHours}h ago";
             return $"{(int)elapsed.TotalDays}d ago";
-        }
-
-        /// <summary>
-        /// Blocks key presses and mouse-button/wheel input for the duration of the snapshot phase.
-        /// Pointer movement stays live so the cursor does not freeze. One snapshot takes about one
-        /// focus delay. Background buffer and silent captures do not take focus, so they need no freeze.
-        /// </summary>
-        private InputBlocker? CreateCaptureInputFreeze(bool willCapture)
-        {
-            if (!willCapture || IsSilentCaptureActive || _settings.CaptureMode != CaptureMode.ForegroundScreen)
-            {
-                return null;
-            }
-
-            return _settings.FocusDelayMs > 0
-                ? new InputBlocker(TimeSpan.FromMilliseconds(_settings.FocusDelayMs))
-                : null;
-        }
-
-        /// <summary>
-        /// Captures one window. Auto mode uses the silent window-buffer path: its chart
-        /// window is recorded and parked at the desktop edge once, kept active there for the
-        /// whole session, and restored when auto mode stops or the app exits. A silent capture
-        /// failure is reported as a failed run instead of falling back to a visible capture that
-        /// would steal focus.
-        /// </summary>
-        private async Task<CaptureResult> CaptureTargetAsync(
-            WindowInfo target,
-            CancellationToken cancellationToken)
-        {
-            if (IsSilentCaptureActive)
-            {
-                SetStatus($"Capturing {target.Title} silently from its window buffer…");
-
-                // Auto mode parks its target windows once and keeps them at the desktop edge for
-                // the whole session, so they stay active and keep fetching data between captures.
-                _captureService.ParkForAutoMode(target);
-
-                return await _captureService.CaptureSilentlyAsync(
-                    target,
-                    _settings.FocusDelayMs,
-                    cancellationToken);
-            }
-
-            var backgroundCapture = _settings.CaptureMode == CaptureMode.PrintWindow;
-            SetStatus(backgroundCapture
-                ? $"Capturing {target.Title} from its window buffer…"
-                : $"Capturing {target.Title} - waiting for it to finish painting…");
-
-            return await _captureService.CaptureAsync(
-                target,
-                _settings.CaptureMode,
-                bringToFront: !backgroundCapture,
-                true,
-                _settings.FocusDelayMs,
-                cancellationToken);
         }
 
         private static BitmapImage CreateBitmapImage(byte[] png, int? decodePixelWidth)
@@ -5686,7 +5200,7 @@ namespace ChartAnalysis
             if (_analysisHistory.Count > 0) return;
 
             PreviewImage.Source = null;
-            PreviewPlaceholder.Text = "Capturing chart…";
+            PreviewPlaceholder.Text = "Rendering chart…";
             PreviewPlaceholder.Visibility = Visibility.Visible;
 
             RenderSignals(new[] { "Scanning…" }, null);
@@ -5700,9 +5214,8 @@ namespace ChartAnalysis
             SwingHorizonText.Text = "Horizon…";
             PriceText.Text = "Price: -";
             DataQualityText.Text = "Data quality: -";
-            SummaryText.Text = "Capturing the chart and waiting for the AI analysis…";
+            SummaryText.Text = "Rendering the chart and waiting for the AI analysis…";
             VerdictRecommendationText.Text = "Waiting for the analysis…";
-            RiskNoteText.Text = "No risk note returned.";
 
             RenderPriceLadder(null, "Analyzing…");
             RenderEvidenceAndIndicators(null, "Analyzing…");
@@ -5724,9 +5237,8 @@ namespace ChartAnalysis
             SwingHorizonText.Text = "Horizon: -";
             PriceText.Text = "Price: -";
             DataQualityText.Text = "Data quality: -";
-            SummaryText.Text = "Capture a chart to begin.";
+            SummaryText.Text = "Toggle Auto to begin.";
             VerdictRecommendationText.Text = "-";
-            RiskNoteText.Text = "No risk note returned.";
             CapturedTimeframesText.Text = string.Empty;
             CapturedBadgeText.Text = string.Empty;
             CapturedBadgePanel.Visibility = Visibility.Collapsed;
@@ -5793,9 +5305,6 @@ namespace ChartAnalysis
             VerdictRecommendationText.Text = string.IsNullOrWhiteSpace(result.Recommendation)
                 ? "No recommendation returned."
                 : result.Recommendation.Trim();
-            RiskNoteText.Text = string.IsNullOrWhiteSpace(result.RiskNote)
-                ? "No risk note returned."
-                : result.RiskNote.Trim();
 
             RenderPriceLadder(result);
             RenderEvidenceAndIndicators(result);
@@ -5860,16 +5369,12 @@ namespace ChartAnalysis
         private void RenderEvidenceAndIndicators(AnalysisResult? result, string? emptyText = null)
         {
             var evidence = CleanList(result?.Evidence);
-            var indicators = CleanList(result?.Indicators);
 
             EvidenceList.ItemsSource = evidence;
-            IndicatorsList.ItemsSource = indicators;
 
             var placeholder = emptyText ?? "None returned.";
             EvidenceEmptyText.Text = placeholder;
             EvidenceEmptyText.Visibility = evidence.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
-            IndicatorsEmptyText.Text = placeholder;
-            IndicatorsEmptyText.Visibility = indicators.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
         }
 
         private static List<string> CleanList(List<string>? values)
@@ -5948,7 +5453,7 @@ namespace ChartAnalysis
         private void ViewFullNewsfeedButton_Click(object sender, RoutedEventArgs e)
         {
             // Only swaps the view: the displayed analysis and history position stay untouched.
-            SetNewsfeedOpen(true);
+            SetActiveSection(ContentSection.Newsfeed);
         }
 
         /// <summary>
@@ -6072,14 +5577,27 @@ namespace ChartAnalysis
 
             _lastEntryAlertAt = DateTime.Now;
 
-            // Highlight this app in the taskbar without changing the window state or stealing focus.
-            AlertAppWindow();
-
             var best = hits[0];
             var extra = hits.Count > 1 ? $" (+{hits.Count - 1} more)" : string.Empty;
+            var alertText =
+                $"{best.Side} target at {best.Probability:0.#}% probability (alert {threshold}%+){extra}";
+            var hiddenOrMinimized = !IsVisible || WindowState == WindowState.Minimized;
+
+            // When the window is minimized or hidden in the tray the taskbar flash alone
+            // cannot be seen (a tray-hidden window has no taskbar button), so surface a
+            // tray toast instead. While minimized to the taskbar, do both.
+            if (hiddenOrMinimized)
+            {
+                CurrentTray?.ShowBalloon($"{AppInfo.AppName} - Entry alert", alertText);
+            }
+            if (IsVisible)
+            {
+                AlertAppWindow();
+            }
+
             SetStatus(
-                $"{best.Side} target at {best.Probability:0.#}% probability (alert {threshold}%+){extra}"
-                + " - ChartAnalysis highlighted in the taskbar.");
+                alertText
+                + (hiddenOrMinimized ? " - alert sent to the tray." : " - ChartAnalysis highlighted in the taskbar."));
         }
 
         /// <summary>
@@ -6179,7 +5697,7 @@ namespace ChartAnalysis
             var builder = new StringBuilder();
 
             builder.AppendLine("CHART ANALYSIS REPORT");
-            builder.AppendLine($"Captured: {entry.Timestamp.ToString("yyyy-MM-dd HH:mm:ss", CultureInfo.InvariantCulture)}");
+            builder.AppendLine($"Analyzed: {entry.Timestamp.ToString("yyyy-MM-dd HH:mm:ss", CultureInfo.InvariantCulture)}");
             if (!string.IsNullOrWhiteSpace(entry.Model))
             {
                 builder.AppendLine($"Model: {entry.Model}");
@@ -6393,7 +5911,7 @@ namespace ChartAnalysis
             /// <summary>Full-resolution PNG bytes, kept in RAM for the session only (never written to disk).</summary>
             public byte[]? ChartPng { get; init; }
             public long ChartPngLength { get; init; }
-            /// <summary>Where the capture came from (window title or loaded image label).</summary>
+            /// <summary>Where the analyzed chart came from (loaded image label).</summary>
             public string Source { get; init; } = string.Empty;
             public DateTime Timestamp { get; init; }
             public string Model { get; init; } = string.Empty;

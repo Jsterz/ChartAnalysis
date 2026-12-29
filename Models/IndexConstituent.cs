@@ -13,6 +13,7 @@ namespace ChartAnalysis.Models;
 /// </summary>
 public sealed class IndexConstituent : INotifyPropertyChanged
 {
+    private bool _isIndex;
     private int _rank;
     private string _code = string.Empty;
     private string _name = string.Empty;
@@ -23,11 +24,37 @@ public sealed class IndexConstituent : INotifyPropertyChanged
 
     public event PropertyChangedEventHandler? PropertyChanged;
 
+    /// <summary>
+    /// True for the synthetic index row shown at the top of the heavyweight list.
+    /// Such a row shows a star instead of a rank and omits the weight prefix.
+    /// </summary>
+    public bool IsIndex
+    {
+        get => _isIndex;
+        set
+        {
+            if (SetField(ref _isIndex, value, nameof(IsIndex)))
+            {
+                Raise(nameof(RankText));
+                Raise(nameof(NameWithWeight));
+            }
+        }
+    }
+
     public int Rank
     {
         get => _rank;
-        set => SetField(ref _rank, value, nameof(Rank));
+        set
+        {
+            if (SetField(ref _rank, value, nameof(Rank)))
+            {
+                Raise(nameof(RankText));
+            }
+        }
     }
+
+    /// <summary>Formatted rank, e.g. "1", or a star for the synthetic index row.</summary>
+    public string RankText => IsIndex ? "★" : Rank.ToString(CultureInfo.InvariantCulture);
 
     public string Code
     {
@@ -76,8 +103,11 @@ public sealed class IndexConstituent : INotifyPropertyChanged
         ? Weight.ToString("0.00", CultureInfo.InvariantCulture) + "%"
         : string.Empty;
 
-    /// <summary>Name prefixed with its index weight when known, e.g. "8.91% - HSBC Holdings".</summary>
-    public string NameWithWeight => string.IsNullOrEmpty(WeightText)
+    /// <summary>
+    /// Name prefixed with its index weight when known, e.g. "8.91% - HSBC Holdings".
+    /// The synthetic index row is shown without a weight prefix.
+    /// </summary>
+    public string NameWithWeight => IsIndex || string.IsNullOrEmpty(WeightText)
         ? Name
         : $"{WeightText} - {Name}";
 
@@ -149,6 +179,7 @@ public sealed class IndexConstituent : INotifyPropertyChanged
     /// </summary>
     public void CopyFrom(IndexConstituent source)
     {
+        IsIndex = source.IsIndex;
         Rank = source.Rank;
         Code = source.Code;
         Name = source.Name;

@@ -21,6 +21,12 @@ public sealed class MarketIndex
     /// <summary>Text used to auto-select a browser window or tab showing this index.</summary>
     public string WindowKeyword { get; init; } = string.Empty;
 
+    /// <summary>Yahoo Finance chart symbol, e.g. "^HSI".</summary>
+    public string ChartYahooSymbol { get; init; } = string.Empty;
+
+    /// <summary>Quote-feed symbol used for the index's live quote, e.g. "hkHSI".</summary>
+    public string ChartQuoteSymbol { get; init; } = string.Empty;
+
     public string MarketName { get; init; } = string.Empty;
     public string TimeZoneId { get; init; } = "UTC";
     public string TimeZoneAbbreviation { get; init; } = "UTC";
@@ -48,6 +54,8 @@ public sealed class MarketIndex
             return $"{sessions} {TimeZoneAbbreviation}";
         }
     }
+
+    public override string ToString() => DisplayName;
 
     private static string FormatTime(TimeSpan time) =>
         $"{time.Hours:00}:{time.Minutes:00}";

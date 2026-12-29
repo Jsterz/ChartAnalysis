@@ -28,11 +28,6 @@ public partial class App : Application
     {
         // Must happen before windows are created so screen coordinates match captured pixels.
         NativeMethods.TryEnableDpiAwareness();
-
-        // Safety net: put back any window parked for auto mode if the app is terminated
-        // without its normal close path running.
-        AppDomain.CurrentDomain.ProcessExit += (_, _) =>
-            WindowCaptureService.RestoreStagedWindows();
     }
 
     protected override void OnStartup(StartupEventArgs e)
@@ -89,10 +84,10 @@ public partial class App : Application
 
             Tray = new TrayIcon();
             Tray.OpenRequested += () => Dispatcher.BeginInvoke(new Action(() => Shell?.ShowFromTrayOrActivate()));
-            Tray.CaptureRequested += () => Dispatcher.BeginInvoke(new Action(() =>
+            Tray.AnalyzeRequested += () => Dispatcher.BeginInvoke(new Action(() =>
             {
                 Shell?.ShowFromTrayOrActivate();
-                Shell?.RequestCaptureFromTray();
+                Shell?.RequestAnalyzeFromTray();
             }));
             Tray.ExitRequested += () => Dispatcher.BeginInvoke(new Action(ExitApplication));
 
