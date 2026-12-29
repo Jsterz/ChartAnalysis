@@ -97,17 +97,11 @@
                         </StackPanel>
                     </Button>
                     <Button x:Name="NewsfeedImportantButton" Content="Important only"
-                            Style="{StaticResource BaseButton}" Height="36" Width="112" Margin="0,0,8,0"
+                            Style="{StaticResource BaseButton}" Height="36" Width="112" Margin="0"
                             VerticalAlignment="Center" Visibility="Collapsed"
                             ToolTip="Show only important headlines"
                             Click="NewsfeedImportantButton_Click"
                             AutomationProperties.Name="Show only important headlines" />
-                    <Button x:Name="NewsfeedRefreshButton" Content="Refresh"
-                            Style="{StaticResource BaseButton}" Height="36" MinWidth="76" Margin="0"
-                            VerticalAlignment="Center" Visibility="Collapsed"
-                            ToolTip="Refresh the economic calendar, news feed and heavyweights now"
-                            Click="NewsfeedRefreshButton_Click"
-                            AutomationProperties.Name="Refresh newsfeed" />
                     <Button x:Name="MenuBtn"
                             Content="☰"
                             Style="{StaticResource BaseButton}"
@@ -367,10 +361,12 @@
                         <!-- Section 2: AI verdict. -->
                         <Border x:Name="VerdictPanel" Grid.Column="2"
                                 Style="{StaticResource Card}" Margin="0">
-                            <ScrollViewer VerticalScrollBarVisibility="Hidden"
-                                          HorizontalScrollBarVisibility="Disabled"
-                                          VerticalContentAlignment="Top" Padding="0">
-                                <StackPanel>
+                            <Grid>
+                                <Grid.RowDefinitions>
+                                    <RowDefinition Height="Auto" />
+                                    <RowDefinition Height="*" />
+                                </Grid.RowDefinitions>
+                                <StackPanel Grid.Row="0">
                                     <Grid Margin="0,0,0,8">
                                         <Grid.ColumnDefinitions>
                                             <ColumnDefinition Width="*" />
@@ -468,27 +464,39 @@
                                     <TextBlock x:Name="SignalsLabel" Text="Other possible signals (incl. hidden)"
                                                Style="{StaticResource FieldLabel}" Visibility="Collapsed" Margin="0,0,0,2" />
                                     <WrapPanel x:Name="SignalBadgesPanel" Margin="0,0,0,6" />
-
-                                    <TextBlock Text="AI EXECUTIVE INSIGHT" Style="{StaticResource FieldLabel}"
-                                               Margin="0,4,0,2" FontSize="11" FontWeight="SemiBold" />
-                                    <TextBlock x:Name="SummaryText" Text="Run an analysis to begin."
-                                               TextWrapping="Wrap" LineHeight="22" />
-
-                                    <TextBlock Text="RECOMMENDATION" Style="{StaticResource FieldLabel}"
-                                               Margin="0,10,0,2" FontSize="11" FontWeight="SemiBold" />
-                                    <TextBlock x:Name="VerdictRecommendationText" Text="-"
-                                               TextWrapping="Wrap" LineHeight="20" />
                                 </StackPanel>
-                            </ScrollViewer>
+
+                                <ScrollViewer Grid.Row="1"
+                                              VerticalScrollBarVisibility="Auto"
+                                              HorizontalScrollBarVisibility="Disabled"
+                                              VerticalContentAlignment="Top" Padding="0"
+                                              controls:AutoHideScrollBehavior.KeepScrollBarVisible="True">
+                                    <ScrollViewer.Resources>
+                                        <Style TargetType="ScrollBar" BasedOn="{StaticResource OverlayScrollBarStyle}" />
+                                    </ScrollViewer.Resources>
+                                    <StackPanel>
+                                        <TextBlock Text="AI EXECUTIVE INSIGHT" Style="{StaticResource FieldLabel}"
+                                                   Margin="0,4,0,2" FontSize="11" FontWeight="SemiBold" />
+                                        <TextBlock x:Name="SummaryText" Text="Run an analysis to begin."
+                                                   TextWrapping="Wrap" LineHeight="22" />
+                                        <TextBlock Text="RECOMMENDATION" Style="{StaticResource FieldLabel}"
+                                                   Margin="0,10,0,2" FontSize="11" FontWeight="SemiBold" />
+                                        <TextBlock x:Name="VerdictRecommendationText" Text="-"
+                                                   TextWrapping="Wrap" LineHeight="20" />
+                                    </StackPanel>
+                                </ScrollViewer>
+                            </Grid>
                         </Border>
 
                         <!-- Section 3: remaining analysis details (price ladder, evidence, news context). -->
                         <Border x:Name="AnalysisDetailsCard" Grid.Column="4"
                                 Style="{StaticResource Card}" Margin="0">
-                            <ScrollViewer VerticalScrollBarVisibility="Hidden"
-                                          HorizontalScrollBarVisibility="Disabled"
-                                          VerticalContentAlignment="Top" Padding="0">
-                                <StackPanel>
+                            <Grid>
+                                <Grid.RowDefinitions>
+                                    <RowDefinition Height="Auto" />
+                                    <RowDefinition Height="*" />
+                                </Grid.RowDefinitions>
+                                <StackPanel Grid.Row="0">
                                     <Border x:Name="PriceLadderCard"
                                             Background="Transparent" BorderThickness="0" Padding="0,0,0,8">
                                         <StackPanel>
@@ -558,6 +566,17 @@
                                         </StackPanel>
                                     </Border>
 
+                                </StackPanel>
+
+                                <ScrollViewer Grid.Row="1"
+                                              VerticalScrollBarVisibility="Auto"
+                                              HorizontalScrollBarVisibility="Disabled"
+                                              VerticalContentAlignment="Top" Padding="0"
+                                              controls:AutoHideScrollBehavior.KeepScrollBarVisible="True">
+                                    <ScrollViewer.Resources>
+                                        <Style TargetType="ScrollBar" BasedOn="{StaticResource OverlayScrollBarStyle}" />
+                                    </ScrollViewer.Resources>
+                                    <StackPanel>
                                     <Border x:Name="EvidenceIndicatorsCard"
                                             Background="Transparent" BorderBrush="{DynamicResource BorderBrush}"
                                             BorderThickness="0,1,0,0" Padding="0,12,0,8">
@@ -614,16 +633,11 @@
                                                        Visibility="Collapsed" />
                                             <TextBlock x:Name="NewsContextEmptyText" Text="No news context returned."
                                                        Style="{StaticResource MutedText}" Visibility="Collapsed" />
-                                            <Button x:Name="ViewFullNewsfeedButton" Content="View Full Newsfeed"
-                                                    Height="28" Padding="12,0" Margin="0,10,0,0"
-                                                    HorizontalAlignment="Left"
-                                                    Click="ViewFullNewsfeedButton_Click"
-                                                    AutomationProperties.Name="View full newsfeed"
-                                                    ToolTip="Open the full newsfeed" />
                                         </StackPanel>
                                     </Border>
-                                </StackPanel>
-                            </ScrollViewer>
+                                    </StackPanel>
+                                </ScrollViewer>
+                            </Grid>
                         </Border>
                     </Grid>
                 </Grid>
@@ -1050,7 +1064,7 @@
                                                                                 </ListView>
                                                                                 <TextBlock x:Name="NewsEmptyText" HorizontalAlignment="Center" VerticalAlignment="Center"
                                                                                            TextAlignment="Center" Foreground="{DynamicResource MutedBrush}"
-                                                                                           Text="No headlines in the last 24 hours.&#10;Click Refresh to fetch the latest news." />
+                                                                                           Text="No headlines in the last 24 hours." />
                                                                             </Grid>
                                                                         </Grid>
                                                                     </Border>
@@ -1110,7 +1124,7 @@
                                 <StackPanel Grid.Column="1" Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center">
                                     <!-- Shared indicator controls sit inline beside the price. -->
                                     <ToggleButton x:Name="GlobalMaToggle"
-                                                  Content="MA"
+                                                  Content="EMA"
                                                   Style="{StaticResource IndicatorToggleStyle}"
                                                   Margin="0,0,4,0" VerticalAlignment="Center"
                                                   Checked="SharedIndicatorToggle_Changed"
@@ -1164,77 +1178,90 @@
                                 <RowDefinition Height="Auto" />
                             </Grid.RowDefinitions>
 
-                            <DockPanel Grid.Row="0" Margin="14,12,14,8">
-                                <StackPanel>
+                            <Grid Grid.Row="0" Margin="14,12,14,8">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+                                <StackPanel Grid.Column="0">
                                     <TextBlock x:Name="IndexDrawerTitleText" Text="HSI heavyweights"
                                                Style="{StaticResource SectionTitle}" Margin="0,0,0,2" />
-                                    <TextBlock x:Name="IndexDrawerSubtitle" Text="Constituents · heaviest first"
+                                    <TextBlock x:Name="IndexDrawerSubtitle" Text="Change distribution of constituents"
                                                Style="{StaticResource MutedText}" TextWrapping="Wrap" />
                                 </StackPanel>
-                            </DockPanel>
+                                <StackPanel x:Name="HeavyweightBreadthPanel" Grid.Column="1"
+                                            Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center"
+                                            Margin="10,0,0,0" Visibility="Collapsed">
+                                    <TextBlock x:Name="HeavyweightDownCountText" Text="0" Foreground="{DynamicResource DangerBrush}"
+                                               FontSize="11" FontWeight="Bold" VerticalAlignment="Center" />
+                                    <TextBlock Text=" down" Foreground="{DynamicResource MutedBrush}" FontSize="11"
+                                               VerticalAlignment="Center" Margin="0,0,10,0" />
+                                    <TextBlock x:Name="HeavyweightUpCountText" Text="0" Foreground="{DynamicResource SuccessBrush}"
+                                               FontSize="11" FontWeight="Bold" VerticalAlignment="Center" />
+                                    <TextBlock Text=" up" Foreground="{DynamicResource MutedBrush}" FontSize="11"
+                                               VerticalAlignment="Center" />
+                                </StackPanel>
+                            </Grid>
 
                             <!-- Breadth of the latest changes: four buckets matching the row colours. -->
-                            <Border x:Name="ChangeDistributionPanel" Grid.Row="1"
-                                    Margin="12,0,12,10" Padding="10,9"
-                                    Background="{DynamicResource CardSurfaceBrush}" BorderBrush="{DynamicResource BorderBrush}" BorderThickness="1"
-                                    CornerRadius="4" Visibility="Collapsed">
-                                <StackPanel>
-                                    <TextBlock Text="CHANGE DISTRIBUTION" Foreground="{DynamicResource AccentBrush}"
-                                               FontSize="10" FontWeight="SemiBold" Margin="0,0,0,8" />
+                            <StackPanel x:Name="ChangeDistributionPanel" Grid.Row="1"
+                                        Margin="14,0,14,10" Visibility="Collapsed">
+                                <Grid x:Name="ChangeDistributionBar" Height="10" Margin="0,0,0,8">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition x:Name="ChangeDown2Column" Width="0*" />
+                                        <ColumnDefinition x:Name="ChangeDownColumn" Width="0*" />
+                                        <ColumnDefinition x:Name="ChangeUpColumn" Width="0*" />
+                                        <ColumnDefinition x:Name="ChangeUp2Column" Width="0*" />
+                                    </Grid.ColumnDefinitions>
+                                    <Border x:Name="ChangeDown2Bar" Grid.Column="0" Background="{DynamicResource DangerBrush}"
+                                            CornerRadius="5,0,0,5" Margin="0,0,1,0" />
+                                    <Border x:Name="ChangeDownBar" Grid.Column="1" Background="{DynamicResource DangerLightBrush}"
+                                            Margin="0,0,1,0" />
+                                    <Border x:Name="ChangeUpBar" Grid.Column="2" Background="{DynamicResource SuccessLightBrush}"
+                                            Margin="0,0,1,0" />
+                                    <Border x:Name="ChangeUp2Bar" Grid.Column="3" Background="{DynamicResource SuccessBrush}"
+                                            CornerRadius="0,5,5,0" />
+                                </Grid>
 
-                                    <Grid x:Name="ChangeDistributionBar" Height="8" Margin="0,0,0,8">
-                                        <Grid.ColumnDefinitions>
-                                            <ColumnDefinition x:Name="ChangeDown2Column" Width="0*" />
-                                            <ColumnDefinition x:Name="ChangeDownColumn" Width="0*" />
-                                            <ColumnDefinition x:Name="ChangeUpColumn" Width="0*" />
-                                            <ColumnDefinition x:Name="ChangeUp2Column" Width="0*" />
-                                        </Grid.ColumnDefinitions>
-                                        <Border x:Name="ChangeDown2Bar" Grid.Column="0" Background="{DynamicResource DangerBrush}" Margin="0,0,1,0" />
-                                        <Border x:Name="ChangeDownBar" Grid.Column="1" Background="{DynamicResource DangerLightBrush}" Margin="0,0,1,0" />
-                                        <Border x:Name="ChangeUpBar" Grid.Column="2" Background="{DynamicResource SuccessLightBrush}" Margin="0,0,1,0" />
-                                        <Border x:Name="ChangeUp2Bar" Grid.Column="3" Background="{DynamicResource SuccessBrush}" />
-                                    </Grid>
-
-                                    <UniformGrid Columns="4" Margin="0,0,0,0">
-                                        <StackPanel Orientation="Horizontal" HorizontalAlignment="Center">
-                                            <Border Width="7" Height="7" CornerRadius="2" Background="{DynamicResource DangerBrush}"
-                                                    VerticalAlignment="Center" Margin="0,0,3,0" />
-                                            <TextBlock Text="(&lt;-2%):" Foreground="{DynamicResource MutedBrush}" FontSize="10"
-                                                       VerticalAlignment="Center" />
-                                            <TextBlock x:Name="ChangeDown2CountText" Text="0" Foreground="{DynamicResource DangerBrush}"
-                                                       FontSize="10" FontWeight="SemiBold" Margin="3,0,0,0"
-                                                       VerticalAlignment="Center" />
-                                        </StackPanel>
-                                        <StackPanel Orientation="Horizontal" HorizontalAlignment="Center">
-                                            <Border Width="7" Height="7" CornerRadius="2" Background="{DynamicResource DangerLightBrush}"
-                                                    VerticalAlignment="Center" Margin="0,0,3,0" />
-                                            <TextBlock Text="(-2-0%):" Foreground="{DynamicResource MutedBrush}" FontSize="10"
-                                                       VerticalAlignment="Center" />
-                                            <TextBlock x:Name="ChangeDownCountText" Text="0" Foreground="{DynamicResource DangerLightBrush}"
-                                                       FontSize="10" FontWeight="SemiBold" Margin="3,0,0,0"
-                                                       VerticalAlignment="Center" />
-                                        </StackPanel>
-                                        <StackPanel Orientation="Horizontal" HorizontalAlignment="Center">
-                                            <Border Width="7" Height="7" CornerRadius="2" Background="{DynamicResource SuccessLightBrush}"
-                                                    VerticalAlignment="Center" Margin="0,0,3,0" />
-                                            <TextBlock Text="(0-2%):" Foreground="{DynamicResource MutedBrush}" FontSize="10"
-                                                       VerticalAlignment="Center" />
-                                            <TextBlock x:Name="ChangeUpCountText" Text="0" Foreground="{DynamicResource SuccessLightBrush}"
-                                                       FontSize="10" FontWeight="SemiBold" Margin="3,0,0,0"
-                                                       VerticalAlignment="Center" />
-                                        </StackPanel>
-                                        <StackPanel Orientation="Horizontal" HorizontalAlignment="Center">
-                                            <Border Width="7" Height="7" CornerRadius="2" Background="{DynamicResource SuccessBrush}"
-                                                    VerticalAlignment="Center" Margin="0,0,3,0" />
-                                            <TextBlock Text="(&gt;2%):" Foreground="{DynamicResource MutedBrush}" FontSize="10"
-                                                       VerticalAlignment="Center" />
-                                            <TextBlock x:Name="ChangeUp2CountText" Text="0" Foreground="{DynamicResource SuccessBrush}"
-                                                       FontSize="10" FontWeight="SemiBold" Margin="3,0,0,0"
-                                                       VerticalAlignment="Center" />
-                                        </StackPanel>
-                                    </UniformGrid>
-                                </StackPanel>
-                            </Border>
+                                <UniformGrid Columns="4" Margin="0,0,0,0">
+                                    <StackPanel Orientation="Horizontal" HorizontalAlignment="Center">
+                                        <Border Width="8" Height="8" CornerRadius="2" Background="{DynamicResource DangerBrush}"
+                                                VerticalAlignment="Center" Margin="0,0,4,0" />
+                                        <TextBlock Text="Below −2%" Foreground="{DynamicResource MutedBrush}" FontSize="10"
+                                                   VerticalAlignment="Center" />
+                                        <TextBlock x:Name="ChangeDown2CountText" Text="0" Foreground="{DynamicResource DangerBrush}"
+                                                   FontSize="10" FontWeight="SemiBold" Margin="3,0,0,0"
+                                                   VerticalAlignment="Center" />
+                                    </StackPanel>
+                                    <StackPanel Orientation="Horizontal" HorizontalAlignment="Center">
+                                        <Border Width="8" Height="8" CornerRadius="2" Background="{DynamicResource DangerLightBrush}"
+                                                VerticalAlignment="Center" Margin="0,0,4,0" />
+                                        <TextBlock Text="−2% to 0%" Foreground="{DynamicResource MutedBrush}" FontSize="10"
+                                                   VerticalAlignment="Center" />
+                                        <TextBlock x:Name="ChangeDownCountText" Text="0" Foreground="{DynamicResource DangerLightBrush}"
+                                                   FontSize="10" FontWeight="SemiBold" Margin="3,0,0,0"
+                                                   VerticalAlignment="Center" />
+                                    </StackPanel>
+                                    <StackPanel Orientation="Horizontal" HorizontalAlignment="Center">
+                                        <Border Width="8" Height="8" CornerRadius="2" Background="{DynamicResource SuccessLightBrush}"
+                                                VerticalAlignment="Center" Margin="0,0,4,0" />
+                                        <TextBlock Text="0% to 2%" Foreground="{DynamicResource MutedBrush}" FontSize="10"
+                                                   VerticalAlignment="Center" />
+                                        <TextBlock x:Name="ChangeUpCountText" Text="0" Foreground="{DynamicResource SuccessLightBrush}"
+                                                   FontSize="10" FontWeight="SemiBold" Margin="3,0,0,0"
+                                                   VerticalAlignment="Center" />
+                                    </StackPanel>
+                                    <StackPanel Orientation="Horizontal" HorizontalAlignment="Center">
+                                        <Border Width="8" Height="8" CornerRadius="2" Background="{DynamicResource SuccessBrush}"
+                                                VerticalAlignment="Center" Margin="0,0,4,0" />
+                                        <TextBlock Text="Above 2%" Foreground="{DynamicResource MutedBrush}" FontSize="10"
+                                                   VerticalAlignment="Center" />
+                                        <TextBlock x:Name="ChangeUp2CountText" Text="0" Foreground="{DynamicResource SuccessBrush}"
+                                                   FontSize="10" FontWeight="SemiBold" Margin="3,0,0,0"
+                                                   VerticalAlignment="Center" />
+                                    </StackPanel>
+                                </UniformGrid>
+                            </StackPanel>
 
                             <Grid Grid.Row="2" Margin="12,0,12,6">
                                 <Grid.ColumnDefinitions>

@@ -1316,6 +1316,40 @@ namespace ChartAnalysis
                 return;
             }
 
+            // Plain Tab / Shift+Tab cycle the content sections (Analysis -> Chart -> Newsfeed).
+            // Skip with Ctrl/Alt/Win held, while typing or dragging a slider, in a dropdown,
+            // viewing an expanded chart, or while a menu is open.
+            if (e.Key == System.Windows.Input.Key.Tab
+                && (System.Windows.Input.Keyboard.Modifiers
+                    & (System.Windows.Input.ModifierKeys.Control
+                        | System.Windows.Input.ModifierKeys.Alt
+                        | System.Windows.Input.ModifierKeys.Windows)) == System.Windows.Input.ModifierKeys.None
+                && ImageViewerLayer.Visibility != Visibility.Visible
+                && _activeMenuPage == MenuPage.None
+                && MenuPanel.Visibility != Visibility.Visible
+                && !IsAnyDropdownOpen()
+                && System.Windows.Input.Keyboard.FocusedElement is not (System.Windows.Controls.Primitives.TextBoxBase or PasswordBox or ComboBox or Slider))
+            {
+                var reverse = (System.Windows.Input.Keyboard.Modifiers
+                    & System.Windows.Input.ModifierKeys.Shift) == System.Windows.Input.ModifierKeys.Shift;
+                var nextSection = reverse
+                    ? _activeSection switch
+                    {
+                        ContentSection.Analysis => ContentSection.Newsfeed,
+                        ContentSection.Chart => ContentSection.Analysis,
+                        _ => ContentSection.Chart,
+                    }
+                    : _activeSection switch
+                    {
+                        ContentSection.Analysis => ContentSection.Chart,
+                        ContentSection.Chart => ContentSection.Newsfeed,
+                        _ => ContentSection.Analysis,
+                    };
+                SetActiveSection(nextSection);
+                e.Handled = true;
+                return;
+            }
+
             if (e.Key != System.Windows.Input.Key.Escape) return;
 
             // An open dropdown consumes the first Esc to close itself before any page closes.
@@ -1616,6 +1650,11 @@ namespace ChartAnalysis
             if (AnalysisSectionRadio is null || ChartSectionRadio is null || NewsfeedSectionRadio is null) return;
             if ((sender as FrameworkElement)?.Tag is not string tag) return;
             if (!Enum.TryParse<ContentSection>(tag, ignoreCase: false, out var section)) return;
+            if (MenuPanel.Visibility == Visibility.Visible || _activeMenuPage != MenuPage.None)
+            {
+                CloseMenuAndSettings();
+            }
+
             SetActiveSection(section);
         }
 
@@ -1753,8 +1792,6 @@ namespace ChartAnalysis
                 AutoModeButton.Visibility = section == ContentSection.Analysis
                     ? Visibility.Visible : Visibility.Collapsed;
                 NewsfeedImportantButton.Visibility = section == ContentSection.Newsfeed
-                    ? Visibility.Visible : Visibility.Collapsed;
-                NewsfeedRefreshButton.Visibility = section == ContentSection.Newsfeed
                     ? Visibility.Visible : Visibility.Collapsed;
             }
             finally
@@ -2016,31 +2053,6 @@ namespace ChartAnalysis
         // ---- Newsfeed toolbar / settings ----
 
         /// <summary>
-        /// The newsfeed header Refresh button reloads all three columns: economic
-        /// calendar and news feed (<see cref="RefreshNewsfeedAsync"/>) plus the
-        /// heavyweight quote changes (<see cref="RefreshIndexQuotesAsync"/>).
-        /// It also resets every column's scroll position: news feed to the top and
-        /// the calendar to the next (or most recent past) event inside
-        /// <see cref="RefreshNewsfeedAsync"/>, and heavyweights back to the top here
-        /// once their refresh has been applied.
-        /// </summary>
-        private async void NewsfeedRefreshButton_Click(object sender, RoutedEventArgs e)
-        {
-            var quotesTask = RefreshIndexQuotesAsync();
-            await RefreshNewsfeedAsync(resetScroll: true);
-            await quotesTask;
-
-            // Real exit while the columns were reloading: no scrolling a
-            // closed window's lists.
-            if (_closed) return;
-
-            if (_newsfeedOpen)
-            {
-                GetListScrollViewer(IndexConstituentsList)?.ScrollToTop();
-            }
-        }
-
-        /// <summary>
         /// The newsfeed header Important button toggles a filter over the headlines:
         /// while pressed, only important headlines (<see cref="NewsItem.IsImportant"/>)
         /// are shown. The economic calendar always shows only important G20-country
@@ -2212,6 +2224,11 @@ namespace ChartAnalysis
 
         private void InitializeChartPreferences()
         {
+            // Wire the selected market before any chart view loads a symbol.
+            ChartView.SetMarket(_selectedIndex);
+            ChartViewHourly.SetMarket(_selectedIndex);
+            ChartViewFiveMin.SetMarket(_selectedIndex);
+
             // The chart section always shows the same instrument in three fixed timeframes.
             ChartView.ConfigureFixedTimeframe(ChartTimeframe.ThreeMonths, "Daily");
             ChartViewHourly.ConfigureFixedTimeframe(ChartTimeframe.OneMonth, "Hourly");
@@ -2847,7 +2864,6 @@ namespace ChartAnalysis
             // can still fire this during the close sequence.
             if (_closed || _newsfeedRefreshing) return;
             _newsfeedRefreshing = true;
-            NewsfeedRefreshButton.IsEnabled = false;
             StatusDetailText.Text = "Updating headlines and calendar...";
 
             try
@@ -2956,12 +2972,10 @@ namespace ChartAnalysis
                 // otherwise every later call would early-return forever.
                 _newsfeedRefreshing = false;
 
-                // UI work (re-enabling the button, prewarming the hidden
-                // panel) is skipped once the window has really exited.
+                // UI work (prewarming the hidden panel) is skipped once the
+                // window has really exited.
                 if (!_closed)
                 {
-                    NewsfeedRefreshButton.IsEnabled = true;
-
                     // First completed background load pre-realizes the hidden panel.
                     PrewarmNewsfeedPanel();
                 }
@@ -3094,7 +3108,7 @@ namespace ChartAnalysis
             if (displayedNewsCount == 0)
             {
                 NewsEmptyText.Text = _news.Count == 0
-                    ? "No headlines in the last 24 hours.\nClick Refresh to fetch the latest news."
+                    ? "No headlines in the last 24 hours."
                     : "No important headlines in the last 24 hours.";
             }
 
@@ -3175,7 +3189,7 @@ namespace ChartAnalysis
                     $"Live change data is unavailable for the {index.Name}. Constituents are listed by index weight.";
                 _liveIndexSnapshot = CreateIndexSnapshot(
                     $"{index.ShortName} heavyweights",
-                    $"{index.Heavyweights.Count} constituents · heaviest first",
+                    $"Change distribution of {index.Heavyweights.Count} constituents",
                     index.Heavyweights,
                     statusText,
                     statusIsError: false,
@@ -3222,7 +3236,7 @@ namespace ChartAnalysis
                 if (_closed || !ReferenceEquals(_selectedIndex, index) || !ReferenceEquals(_quoteCts, cts)) return;
 
                 SetLiveIndexStatus(
-                    "Latest changes timed out. Click Refresh to try again.",
+                    "Latest changes timed out. Changes will retry automatically.",
                     statusIsError: true);
             }
             catch (Exception ex)
@@ -3278,7 +3292,7 @@ namespace ChartAnalysis
             // touch it); the snapshot is also recorded with each new analysis.
             _liveIndexSnapshot = CreateIndexSnapshot(
                 $"{index.ShortName} heavyweights",
-                $"{index.Heavyweights.Count} constituents · heaviest first",
+                $"Change distribution of {index.Heavyweights.Count} constituents",
                 items,
                 statusText,
                 statusIsError: false,
@@ -3458,27 +3472,22 @@ namespace ChartAnalysis
 
         private void UpdateChangeDistribution(IReadOnlyList<IndexConstituent> items)
         {
-            var changes = items
-                .Where(item => item.ChangePercent is { } value && double.IsFinite(value))
-                .Select(item => item.ChangePercent!.Value)
-                .ToList();
+            var breadth = HeavyweightBreadth.From(items);
 
-            if (changes.Count == 0)
+            if (breadth.Total == 0)
             {
                 ClearChangeDistribution();
                 return;
             }
 
-            var down2 = changes.Count(value => value <= -2);
-            var down = changes.Count(value => value > -2 && value < 0);
-            var up = changes.Count(value => value >= 0 && value < 2);
-            var up2 = changes.Count(value => value >= 2);
+            SetDistributionSegment(ChangeDown2Column, ChangeDown2Bar, ChangeDown2CountText, breadth.Down2);
+            SetDistributionSegment(ChangeDownColumn, ChangeDownBar, ChangeDownCountText, breadth.Down);
+            SetDistributionSegment(ChangeUpColumn, ChangeUpBar, ChangeUpCountText, breadth.Up);
+            SetDistributionSegment(ChangeUp2Column, ChangeUp2Bar, ChangeUp2CountText, breadth.Up2);
 
-            SetDistributionSegment(ChangeDown2Column, ChangeDown2Bar, ChangeDown2CountText, down2);
-            SetDistributionSegment(ChangeDownColumn, ChangeDownBar, ChangeDownCountText, down);
-            SetDistributionSegment(ChangeUpColumn, ChangeUpBar, ChangeUpCountText, up);
-            SetDistributionSegment(ChangeUp2Column, ChangeUp2Bar, ChangeUp2CountText, up2);
-
+            HeavyweightDownCountText.Text = breadth.DownCount.ToString(CultureInfo.InvariantCulture);
+            HeavyweightUpCountText.Text = breadth.UpCount.ToString(CultureInfo.InvariantCulture);
+            HeavyweightBreadthPanel.Visibility = Visibility.Visible;
             ChangeDistributionPanel.Visibility = Visibility.Visible;
         }
 
@@ -3497,7 +3506,10 @@ namespace ChartAnalysis
 
         private void ClearChangeDistribution()
         {
+            HeavyweightBreadthPanel.Visibility = Visibility.Collapsed;
             ChangeDistributionPanel.Visibility = Visibility.Collapsed;
+            HeavyweightDownCountText.Text = "0";
+            HeavyweightUpCountText.Text = "0";
 
             foreach (var (column, bar, countText) in new[]
             {
@@ -4656,7 +4668,7 @@ namespace ChartAnalysis
             _indexHeavyweights = index.Heavyweights;
 
             var title = $"{index.ShortName} heavyweights";
-            var subtitle = $"{index.Heavyweights.Count} constituents · heaviest first";
+            var subtitle = $"Change distribution of {index.Heavyweights.Count} constituents";
             var statusText = index.HasQuoteData
                 ? loadQuotes
                     ? "Loading latest changes…"
@@ -4664,6 +4676,9 @@ namespace ChartAnalysis
                 : $"Live change data is unavailable for the {index.Name}. Constituents are listed by index weight.";
 
             HeavyweightSync.Sync(_heavyweightItems, IndexCatalog.WithIndexRow(index, _indexHeavyweights));
+            ChartView.SetMarket(index);
+            ChartViewHourly.SetMarket(index);
+            ChartViewFiveMin.SetMarket(index);
             SelectDefaultChartSymbol(index);
             IndexDrawerTitleText.Text = title;
             IndexDrawerSubtitle.Text = subtitle;
@@ -5414,12 +5429,6 @@ namespace ChartAnalysis
                 .Where(part => !string.IsNullOrWhiteSpace(part))
                 .ToArray();
             return parts.Length == 0 ? string.Empty : string.Join(" · ", parts);
-        }
-
-        private void ViewFullNewsfeedButton_Click(object sender, RoutedEventArgs e)
-        {
-            // Only swaps the view: the displayed analysis and history position stay untouched.
-            SetActiveSection(ContentSection.Newsfeed);
         }
 
         /// <summary>

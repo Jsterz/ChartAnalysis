@@ -11,15 +11,15 @@ Live chart analysis with no window screenshotting: the app renders its own candl
 Three sections are switched with the radio tabs in the header:
 
 - **Analysis**: the AI verdict (trend, confidence, bull/bear bar, reversal/timeframe/horizon/price/data-quality badges, signals, executive insight, recommendation and risk note), the price ladder and scenarios, evidence and indicators, news context, and a preview of the analyzed chart with zoom, pan, fullscreen, history arrows and a save report button.
-- **Chart**: the live candlestick chart on the left and the heavyweight list on the right. The market index row (for example HSI, marked `★`) is always first and selected by default.
-- **Newsfeed**: the economic calendar and news headlines only (last 24 hours, with an **Important only** filter and **Refresh**).
+- **Chart**: three live candlestick panes (Daily, Hourly and 5min) on the left and the heavyweight list on the right. The market index row (for example HSI, marked `★`) is always first and selected by default.
+- **Newsfeed**: the economic calendar and news headlines only (last 24 hours, with an **Important only** filter; updates automatically on the refresh interval).
 
 ## Features
 
-- **Timeframes**: 1D, 5D, 1M, 3M, 6M, YTD, 1Y, 5Y and All.
-- **Indicators**: MA, RSI and MACD toggles. MA draws EMA 5/20/50, SMA 200 and volume; RSI is 14-period; MACD is 12, 26, 9.
-- **Live chart**: live price refresh roughly every 10 seconds from the Tencent quote, a full series refresh roughly every 60 seconds, a **LIVE** badge when the quote is current, and a **Refresh** button.
-- **Heavyweight list**: click a stock's code, sparkline or row to load that stock's chart. Rows show rank, stock, a trend sparkline and change %, with a change distribution bar above the list.
+- **Chart panes**: Daily (3 months), Hourly (1 month) and 5min (1 day) fixed panes side by side on the Chart tab.
+- **Indicators**: EMA / RSI / MACD toggles. The EMA overlay draws EMA 5/20/50/200 and volume; RSI is 14-period; MACD is 12, 26, 9.
+- **Live chart**: updates on the single **Automatic refresh** interval from Settings while the selected market is open, with a **LIVE** badge when the quote is current. When the selected market is closed, the first load is cached and reused without automatic refresh; switching back to a previously loaded symbol or timeframe reuses the cached data, and automatic refresh resumes when the market opens.
+- **Heavyweight list**: click a stock's code, sparkline or row to load that stock's chart. Rows show rank, stock, a trend sparkline and change %, with a down/up breadth summary (`N down M up`) and a change distribution bar above the list labelled `Change distribution of N constituents` (legend: `Below −2%`, `−2% to 0%`, `0% to 2%`, `Above 2%`).
 - **Auto mode**: analyzes the rendered chart on schedule while the market is open. The dot on the button is red for off and green for on.
 - **AI card**: one **REMOTE API** card with 18 provider presets (Anthropic through Z.ai) and **Custom** last, model refresh, connection test and automatic settings save. A local LLM (for example LocalAiServer at `http://localhost:8080/v1`) is configured by choosing **Custom**, typing its base URL and leaving the API key empty.
 - **Themes**: Default, OLED, Midnight, Light, Nordic, Monochrome, Contrast, Cobalt, Crimson, Botanical, Solar, Espresso, Sepia, Amethyst, Citrus, Lagoon and Cyberpunk, applied immediately including the window title bar.
@@ -32,19 +32,17 @@ Three sections are switched with the radio tabs in the header:
 
 1. Open `☰` -> **Settings** -> **ANALYSIS** and choose your **Market index** (HSI by default). Optionally pick an **Analysis strategy**, **Entry alert probability** and **Automatic refresh** interval (0 = off, minimum 10 seconds).
 2. Open `☰` -> **AI**. In the **REMOTE API** card choose a provider, paste your API key, click **Refresh** to load models (or type a model name), then use **Test connection** to check it. For a local LLM such as LocalAiServer, choose **Custom**, type `http://localhost:8080/v1` as the base URL and leave the API key empty.
-3. Switch to the **Chart** tab, pick a timeframe and indicators, and click a stock in the heavyweight list to load its chart. Click **Analyze** in the header to render the current chart and send it to the AI. The verdict and analyzed chart appear in the **Analysis** tab.
+3. Switch to the **Chart** tab, pick indicators, and click a stock in the heavyweight list to load its chart. Turn on **Auto: On** or choose **Analyze** from the tray menu to render the current chart and send it to the AI. The verdict and analyzed chart appear in the **Analysis** tab.
 4. Turn on **Auto: On** to repeat the analysis while the market is open. The dot on the button is red when off and green when on.
 
 ## Controls
 
 | Action | How |
 |--------|-----|
-| Switch sections | Click **Analysis**, **Chart** or **Newsfeed** in the header |
-| Run an analysis | Click **Analyze** in the header |
+| Switch sections | Click **Analysis**, **Chart** or **Newsfeed** in the header, or press **Tab** (**Shift+Tab** reverses) |
+| Run an analysis | Choose **Analyze** from the tray menu, or turn on **Auto: On** |
 | Toggle Auto mode | Click **Auto: Off** / **Auto: On** in the header |
-| Change timeframe | Click a 1D 5D 1M 3M 6M YTD 1Y 5Y All pill on the Chart tab |
-| Toggle indicators | Click **MA**, **RSI** or **MACD** on the Chart tab |
-| Refresh the chart | Click **Refresh** on the Chart tab |
+| Toggle indicators | Click **EMA**, **RSI** or **MACD** on the Chart tab |
 | Load a stock's chart | Click its code, sparkline or row in the heavyweight list |
 | Zoom the analyzed chart | Zoom buttons over the preview, or mouse wheel in the fullscreen viewer |
 | Pan a zoomed analyzed chart | Drag the image |
@@ -57,7 +55,7 @@ Three sections are switched with the radio tabs in the header:
 | Restore from the tray | Left-click or double-click the tray icon |
 | Tray menu | Right-click the tray icon for **Open**, **Analyze** or **Exit** |
 
-Clicking a header or content button closes an open menu automatically. Only text boxes and dropdowns take keyboard focus.
+Clicking a header or content button closes an open menu automatically. **Tab** switches sections (**Shift+Tab** reverses) except while typing in a text box, using a dropdown or dragging a slider. Only text boxes and dropdowns take keyboard focus.
 
 ## Settings
 

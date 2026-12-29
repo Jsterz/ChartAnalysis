@@ -132,7 +132,7 @@ public sealed class TechnicalIndicatorsTests
         Assert.AreEqual(0, data.Ema5.Count);
         Assert.AreEqual(0, data.Ema20.Count);
         Assert.AreEqual(0, data.Ema50.Count);
-        Assert.AreEqual(0, data.Sma200.Count);
+        Assert.AreEqual(0, data.Ema200.Count);
         Assert.AreEqual(0, data.Rsi14.Count);
         Assert.AreEqual(0, data.Macd.Count);
         Assert.AreEqual(0, data.MacdSignal.Count);
@@ -149,7 +149,7 @@ public sealed class TechnicalIndicatorsTests
 
         foreach (var list in new[]
         {
-            data.Ema5, data.Ema20, data.Ema50, data.Sma200,
+            data.Ema5, data.Ema20, data.Ema50, data.Ema200,
             data.Rsi14, data.Macd, data.MacdSignal, data.MacdHistogram,
         })
         {
@@ -158,6 +158,26 @@ public sealed class TechnicalIndicatorsTests
 
         Assert.IsNull(data.Ema5[3]);
         Assert.IsNotNull(data.Ema5[4]);
+    }
+
+    [TestMethod]
+    public void BuildRenderData_MovingAveragesEnabled_Ema200MatchesEmaCalculation()
+    {
+        var closes = Rising(220);
+        var series = SeriesWithCloses(closes);
+        var options = new ChartRenderOptions(true, false, false);
+
+        var data = TechnicalIndicators.BuildRenderData(series, options);
+        var expected = TechnicalIndicators.Ema(closes, 200);
+
+        Assert.AreEqual(closes.Length, data.Ema200.Count);
+        Assert.AreEqual(expected.Count, data.Ema200.Count);
+        Assert.IsNull(data.Ema200[198]);
+        Assert.IsNotNull(data.Ema200[199]);
+        for (var i = 0; i < expected.Count; i++)
+        {
+            Assert.AreEqual(expected[i], data.Ema200[i], $"ema200[{i}]");
+        }
     }
 
     [TestMethod]

@@ -94,7 +94,7 @@
                             HorizontalAlignment="Right"
                             VerticalAlignment="Center">
                     <ToggleButton x:Name="MaToggle"
-                                  Content="MA"
+                                  Content="EMA"
                                   Style="{StaticResource IndicatorToggleStyle}"
                                   IsChecked="True"
                                   Margin="0,0,4,0"

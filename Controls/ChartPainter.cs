@@ -39,7 +39,7 @@ public static class ChartPainter
     private static readonly Brush Ema5Brush = CreateBrush("#FDE047");
     private static readonly Brush Ema20Brush = CreateBrush("#FB923C");
     private static readonly Brush Ema50Brush = CreateBrush("#A855F7");
-    private static readonly Brush Sma200Brush = CreateBrush("#60A5FA");
+    private static readonly Brush Ema200Brush = CreateBrush("#60A5FA");
     private static readonly Brush LastPriceBrush = CreateBrush("#8A8A8A");
     private static readonly Brush RsiBrush = CreateBrush("#E879F9");
     private static readonly Brush GuideBrush = CreateBrush("#444444");
@@ -52,7 +52,7 @@ public static class ChartPainter
     private static readonly Pen Ema5Pen = CreatePen(Ema5Brush, 1.2);
     private static readonly Pen Ema20Pen = CreatePen(Ema20Brush, 1.2);
     private static readonly Pen Ema50Pen = CreatePen(Ema50Brush, 1.4);
-    private static readonly Pen Sma200Pen = CreatePen(Sma200Brush, 1.4);
+    private static readonly Pen Ema200Pen = CreatePen(Ema200Brush, 1.4);
     private static readonly Pen LastPricePen = CreatePen(LastPriceBrush, 1, dashed: true);
     private static readonly Pen RsiPen = CreatePen(RsiBrush, 1.2);
     private static readonly Pen RsiGuidePen = CreatePen(GuideBrush, 1, dashed: true);
@@ -284,7 +284,7 @@ public static class ChartPainter
             DrawPolyline(dc, Ema5Pen, data.Ema5, start, visible, plotLeft, slot, PriceToY);
             DrawPolyline(dc, Ema20Pen, data.Ema20, start, visible, plotLeft, slot, PriceToY);
             DrawPolyline(dc, Ema50Pen, data.Ema50, start, visible, plotLeft, slot, PriceToY);
-            DrawPolyline(dc, Sma200Pen, data.Sma200, start, visible, plotLeft, slot, PriceToY);
+            DrawPolyline(dc, Ema200Pen, data.Ema200, start, visible, plotLeft, slot, PriceToY);
         }
 
         // Last-close reference line and right-edge filled label box.

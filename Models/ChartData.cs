@@ -214,7 +214,7 @@ public sealed class ChartRenderData
         IReadOnlyList<double?> ema5,
         IReadOnlyList<double?> ema20,
         IReadOnlyList<double?> ema50,
-        IReadOnlyList<double?> sma200,
+        IReadOnlyList<double?> ema200,
         IReadOnlyList<double?> rsi14,
         IReadOnlyList<double?> macd,
         IReadOnlyList<double?> macdSignal,
@@ -225,7 +225,7 @@ public sealed class ChartRenderData
         Ema5 = ema5;
         Ema20 = ema20;
         Ema50 = ema50;
-        Sma200 = sma200;
+        Ema200 = ema200;
         Rsi14 = rsi14;
         Macd = macd;
         MacdSignal = macdSignal;
@@ -238,7 +238,7 @@ public sealed class ChartRenderData
     public IReadOnlyList<double?> Ema5 { get; }
     public IReadOnlyList<double?> Ema20 { get; }
     public IReadOnlyList<double?> Ema50 { get; }
-    public IReadOnlyList<double?> Sma200 { get; }
+    public IReadOnlyList<double?> Ema200 { get; }
     public IReadOnlyList<double?> Rsi14 { get; }
     public IReadOnlyList<double?> Macd { get; }
     public IReadOnlyList<double?> MacdSignal { get; }

@@ -13,7 +13,7 @@
     <ApplicationManifest>app.manifest.xml</ApplicationManifest>
     <Product>Chart Analysis AI</Product>
     <AssemblyTitle>Chart Analysis AI</AssemblyTitle>
-    <Version>1.1.0</Version>
+    <Version>1.2.0</Version>
     <SatelliteResourceLanguages>en</SatelliteResourceLanguages>
     <NoWarn>$(NoWarn);WFO0003</NoWarn>
     <RuntimeIdentifiers>win-x64</RuntimeIdentifiers>

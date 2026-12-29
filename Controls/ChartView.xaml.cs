@@ -21,9 +21,11 @@ public partial class ChartView : UserControl
     private const int LiveBadgeMinutes = 20;
 
     private readonly ChartDataService _dataService = new();
+    private readonly ChartSeriesCache _seriesCache = new();
     private readonly DispatcherTimer _liveTimer;
     private TimeSpan _refreshInterval = TimeSpan.FromSeconds(60);
 
+    private MarketIndex? _market;
     private ChartSymbol _symbol = new(string.Empty, string.Empty, string.Empty, string.Empty, string.Empty);
     private ChartSeries? _series;
     private ChartRenderData? _renderData;
@@ -77,6 +79,18 @@ public partial class ChartView : UserControl
 
     public ChartRenderOptions CurrentOptions => _options;
 
+    /// <summary>
+    /// True only when a market has been configured and its cash session is closed.
+    /// With no market set the view keeps its original always-refresh behaviour.
+    /// </summary>
+    public bool IsMarketClosed => _market is not null && !MarketTimeService.IsMarketOpen(_market);
+
+    public void SetMarket(MarketIndex index)
+    {
+        ArgumentNullException.ThrowIfNull(index);
+        _market = index;
+    }
+
     public event EventHandler<ChartTimeframe>? TimeframeChanged;
 
     public event EventHandler<ChartRenderOptions>? OptionsChanged;
@@ -102,6 +116,11 @@ public partial class ChartView : UserControl
             ClearPriceHeader();
             LiveBadge.Visibility = Visibility.Collapsed;
             SetStatus("Select a stock to load its chart.");
+            return;
+        }
+
+        if (IsMarketClosed && TryShowCachedSeries(symbol, _timeframe))
+        {
             return;
         }
 
@@ -168,6 +187,11 @@ public partial class ChartView : UserControl
         }
 
         UpdateSubtitle();
+        if (IsMarketClosed && TryShowCachedSeries(_symbol, _timeframe))
+        {
+            return;
+        }
+
         if (!string.IsNullOrWhiteSpace(_symbol.Key))
         {
             _ = RefreshAsync(force: true);
@@ -204,6 +228,11 @@ public partial class ChartView : UserControl
         }
 
         UpdateSubtitle();
+        if (IsMarketClosed && TryShowCachedSeries(_symbol, _timeframe))
+        {
+            return;
+        }
+
         _ = RefreshAsync(force: true);
     }
 
@@ -250,7 +279,11 @@ public partial class ChartView : UserControl
         if (active)
         {
             if (_refreshInterval > TimeSpan.Zero) _liveTimer.Start();
-            if (_series is null) _ = RefreshAsync(force: false);
+            if (_series is null)
+            {
+                if (IsMarketClosed && TryShowCachedSeries(_symbol, _timeframe)) return;
+                _ = RefreshAsync(force: false);
+            }
         }
         else
         {
@@ -307,6 +340,7 @@ public partial class ChartView : UserControl
             }
 
             _series = series.WithDisplayName(symbol.DisplayName);
+            _seriesCache.Store(symbol, timeframe, series);
             _lastSeriesAt = DateTime.UtcNow;
             _renderData = TechnicalIndicators.BuildRenderData(_series, _options);
             Chart.SetData(_renderData);
@@ -368,7 +402,10 @@ public partial class ChartView : UserControl
 
         if (!seriesMatches)
         {
-            await RefreshAsync(force: true).WaitAsync(cancellationToken);
+            if (!IsMarketClosed || !TryShowCachedSeries(_symbol, _timeframe))
+            {
+                await RefreshAsync(force: true).WaitAsync(cancellationToken);
+            }
         }
 
         cancellationToken.ThrowIfCancellationRequested();
@@ -389,6 +426,15 @@ public partial class ChartView : UserControl
 
         var symbol = _symbol;
         if (string.IsNullOrWhiteSpace(symbol.Key)) return;
+
+        if (IsMarketClosed)
+        {
+            // Never poll live quotes while the market is closed: reuse the cached
+            // series, or load it once when nothing is on screen yet.
+            if (TryShowCachedSeries(symbol, _timeframe)) return;
+            if (_series is null) _ = RefreshAsync(force: false);
+            return;
+        }
 
         var timeframe = _timeframe;
         var requestId = _requestId;
@@ -420,6 +466,7 @@ public partial class ChartView : UserControl
             {
                 var liveQuote = quote.Value;
                 _series = ChartDataService.ApplyLiveQuote(_series, liveQuote);
+                _seriesCache.Store(symbol, timeframe, _series);
                 _lastSeriesAt = DateTime.UtcNow;
                 _renderData = TechnicalIndicators.BuildRenderData(_series, _options);
                 Chart.SetData(_renderData);
@@ -436,6 +483,52 @@ public partial class ChartView : UserControl
         {
             _liveTickInFlight = false;
         }
+    }
+
+    /// <summary>
+    /// Shows the cached series for <paramref name="symbol"/> and <paramref name="timeframe"/>
+    /// without touching the network. Any in-flight load is cancelled and invalidated so it can
+    /// never overwrite the cached data. Returns false when the cache has no entry.
+    /// </summary>
+    private bool TryShowCachedSeries(ChartSymbol symbol, ChartTimeframe timeframe)
+    {
+        if (!_seriesCache.TryGet(symbol, timeframe, out var cached)) return false;
+
+        var previousCts = _loadCts;
+        _loadCts = null;
+        if (previousCts is not null)
+        {
+            previousCts.Cancel();
+            previousCts.Dispose();
+        }
+
+        _requestId++;
+        _refreshing = false;
+
+        _series = cached.WithDisplayName(symbol.DisplayName);
+        _lastSeriesAt = cached.FetchedAtUtc;
+        _renderData = TechnicalIndicators.BuildRenderData(_series, _options);
+        Chart.SetData(_renderData);
+
+        if (_series.Bars.Count > 0)
+        {
+            UpdatePriceHeader(_series.Bars[^1].Close, _series.PreviousClose);
+        }
+        else
+        {
+            ClearPriceHeader();
+        }
+
+        var lastBarTime = _series.Bars.Count > 0 ? _series.Bars[^1].Time : (DateTime?)null;
+        var showLive = _series.IsIntraday
+            && lastBarTime is { } time
+            && time >= DateTime.Now.AddMinutes(-LiveBadgeMinutes);
+        LiveBadge.Visibility = showLive ? Visibility.Visible : Visibility.Collapsed;
+
+        UpdateSubtitle();
+        HeaderChanged?.Invoke(this, EventArgs.Empty);
+        SetStatus($"Cached · {_series.Bars.Count} bars · {_series.Source}");
+        return true;
     }
 
     private void RebuildRenderData()
@@ -507,7 +600,11 @@ public partial class ChartView : UserControl
         _renderData = null;
         _lastSeriesAt = null;
         UpdateSubtitle();
-        _ = RefreshAsync(force: true);
+        if (!IsMarketClosed || !TryShowCachedSeries(_symbol, _timeframe))
+        {
+            _ = RefreshAsync(force: true);
+        }
+
         TimeframeChanged?.Invoke(this, timeframe);
     }
 

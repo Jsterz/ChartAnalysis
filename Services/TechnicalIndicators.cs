@@ -156,13 +156,13 @@ public static class TechnicalIndicators
         IReadOnlyList<double?> ema5 = Array.Empty<double?>();
         IReadOnlyList<double?> ema20 = Array.Empty<double?>();
         IReadOnlyList<double?> ema50 = Array.Empty<double?>();
-        IReadOnlyList<double?> sma200 = Array.Empty<double?>();
+        IReadOnlyList<double?> ema200 = Array.Empty<double?>();
         if (options.ShowMovingAverages)
         {
             ema5 = Ema(closes, 5);
             ema20 = Ema(closes, 20);
             ema50 = Ema(closes, 50);
-            sma200 = Sma(closes, 200);
+            ema200 = Ema(closes, 200);
         }
 
         IReadOnlyList<double?> rsi14 = options.ShowRsi ? Rsi(closes, 14) : Array.Empty<double?>();
@@ -184,7 +184,7 @@ public static class TechnicalIndicators
             ema5,
             ema20,
             ema50,
-            sma200,
+            ema200,
             rsi14,
             macd,
             macdSignal,
