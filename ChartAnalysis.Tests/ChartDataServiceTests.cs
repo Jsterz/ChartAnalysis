@@ -27,6 +27,9 @@ public sealed class ChartDataServiceTests
         Assert.AreEqual(
             "https://qt.gtimg.cn/q=hkHSI",
             ChartDataService.BuildTencentQuoteUrl(symbol));
+        Assert.AreEqual(
+            "https://ifzq.gtimg.cn/appstock/app/day/query?code=hkHSI",
+            ChartDataService.BuildTencentMinuteUrl(symbol));
     }
 
     [TestMethod]
@@ -78,6 +81,46 @@ public sealed class ChartDataServiceTests
         Assert.AreEqual(
             "https://qt.gtimg.cn/q=sh600519",
             ChartDataService.BuildTencentQuoteUrl(symbol));
+    }
+
+    [TestMethod]
+    public void BuildEastmoneyUrls_IndexIntradayTimeframes_UseExpectedKltAndLmt()
+    {
+        var symbol = ChartSymbolResolver.Resolve("hkHSI");
+
+        Assert.AreEqual(
+            "https://push2his.eastmoney.com/api/qt/stock/kline/get?secid=100.HSI&klt=5&fqt=0&lmt=100&end=20500101&fields1=f1,f2,f3,f4,f5,f6&fields2=f51,f52,f53,f54,f55,f56,f57,f58",
+            ChartDataService.BuildEastmoneyKlineUrl(symbol, ChartTimeframe.OneDay));
+        Assert.AreEqual(
+            "https://push2his.eastmoney.com/api/qt/stock/kline/get?secid=100.HSI&klt=15&fqt=0&lmt=400&end=20500101&fields1=f1,f2,f3,f4,f5,f6&fields2=f51,f52,f53,f54,f55,f56,f57,f58",
+            ChartDataService.BuildEastmoneyKlineUrl(symbol, ChartTimeframe.FiveDays));
+        Assert.AreEqual(
+            "https://push2his.eastmoney.com/api/qt/stock/kline/get?secid=100.HSI&klt=60&fqt=0&lmt=120&end=20500101&fields1=f1,f2,f3,f4,f5,f6&fields2=f51,f52,f53,f54,f55,f56,f57,f58",
+            ChartDataService.BuildEastmoneyKlineUrl(symbol, ChartTimeframe.OneMonth));
+        Assert.AreEqual(
+            "https://push2.eastmoney.com/api/qt/stock/get?secid=100.HSI&fltt=2&fields=f43,f44,f45,f46,f57,f58,f60,f86,f169,f170",
+            ChartDataService.BuildEastmoneyQuoteUrl(symbol));
+        Assert.AreEqual(
+            "",
+            ChartDataService.BuildEastmoneyKlineUrl(symbol, ChartTimeframe.OneYear));
+    }
+
+    [TestMethod]
+    public void BuildEastmoneyUrls_StockAndUnsupportedSymbols_UseExpectedSecidOrBlank()
+    {
+        var hk = ChartSymbolResolver.Resolve("hk00700");
+        var sh = ChartSymbolResolver.Resolve("sh600519");
+        var us = ChartSymbolResolver.Resolve("usAAPL");
+        var blank = ChartSymbolResolver.Resolve("");
+
+        Assert.IsTrue(ChartDataService.BuildEastmoneyKlineUrl(hk, ChartTimeframe.OneDay)
+            .Contains("secid=116.00700&klt=5"));
+        Assert.IsTrue(ChartDataService.BuildEastmoneyKlineUrl(sh, ChartTimeframe.OneDay)
+            .Contains("secid=1.600519&klt=5"));
+        Assert.AreEqual("", ChartDataService.BuildEastmoneyKlineUrl(us, ChartTimeframe.OneDay));
+        Assert.AreEqual("", ChartDataService.BuildEastmoneyKlineUrl(blank, ChartTimeframe.OneDay));
+        Assert.AreEqual("", ChartDataService.BuildEastmoneyQuoteUrl(us));
+        Assert.AreEqual("", ChartDataService.BuildEastmoneyQuoteUrl(blank));
     }
 
     [TestMethod]
@@ -255,16 +298,146 @@ public sealed class ChartDataServiceTests
         Assert.IsNull(await service.GetLiveQuoteAsync(noTencent));
     }
 
+    [TestMethod]
+    public void BuildSourceOrder_HsiOneDay_UsesEastmoneyTencentOnlyAndStickyOverride()
+    {
+        var hsi = ChartSymbolResolver.Resolve("hkHSI");
+
+        // The 5min pane keeps the full Eastmoney series and never falls back to the
+        // one-session Yahoo 5m response.
+        CollectionAssert.AreEqual(
+            new[] { "Eastmoney", "Tencent" },
+            ChartDataService.BuildSourceOrder(hsi, ChartTimeframe.OneDay, null).ToArray());
+        CollectionAssert.AreEqual(
+            new[] { "Tencent", "Eastmoney" },
+            ChartDataService.BuildSourceOrder(hsi, ChartTimeframe.OneDay, "Tencent").ToArray());
+        CollectionAssert.AreEqual(
+            new[] { "Eastmoney", "Tencent" },
+            ChartDataService.BuildSourceOrder(hsi, ChartTimeframe.OneDay, "Yahoo Finance").ToArray());
+    }
+
+    [TestMethod]
+    public void BuildSourceOrder_HsiOneDay_MatchesProbeDecisionAndHkStockUnchanged()
+    {
+        var hsi = ChartSymbolResolver.Resolve("hkHSI");
+
+        // docs/HSI_SOURCE_PROBE.md Decision: Eastmoney is primary for both 5min and 60min HSI.
+        CollectionAssert.AreEqual(
+            new[] { "Eastmoney", "Tencent" },
+            ChartDataService.BuildSourceOrder(hsi, ChartTimeframe.OneDay, null).ToArray());
+
+        var stock = ChartSymbolResolver.Resolve("hk00700");
+        CollectionAssert.AreEqual(
+            new[] { "Eastmoney", "Tencent" },
+            ChartDataService.BuildSourceOrder(stock, ChartTimeframe.OneDay, null).ToArray());
+    }
+
+    [TestMethod]
+    public void BuildSourceOrder_HsiThreeMonths_DropsStooqWithoutMapping()
+    {
+        var hsi = ChartSymbolResolver.Resolve("hkHSI");
+
+        // HSI is an index with a blank StooqSymbol, so Stooq is dropped by the blank-symbol rule.
+        CollectionAssert.AreEqual(
+            new[] { "Yahoo Finance", "Tencent" },
+            ChartDataService.BuildSourceOrder(hsi, ChartTimeframe.ThreeMonths, null).ToArray());
+    }
+
+    [TestMethod]
+    public void BuildSourceOrder_HkStockThreeMonths_UsesYahooTencentStooq()
+    {
+        var stock = ChartSymbolResolver.Resolve("hk00700");
+
+        CollectionAssert.AreEqual(
+            new[] { "Yahoo Finance", "Tencent", "Stooq" },
+            ChartDataService.BuildSourceOrder(stock, ChartTimeframe.ThreeMonths, null).ToArray());
+    }
+
+    [TestMethod]
+    public void BuildSourceOrder_UsStockOneDay_WithoutEastmoneyMapping_DropsStooq()
+    {
+        var stock = ChartSymbolResolver.Resolve("usAAPL");
+
+        CollectionAssert.AreEqual(
+            new[] { "Yahoo Finance", "Tencent" },
+            ChartDataService.BuildSourceOrder(stock, ChartTimeframe.OneDay, null).ToArray());
+    }
+
+    [TestMethod]
+    public void NextStickySource_OnlyStickyCapableSuccessesWithSwapRule()
+    {
+        Assert.AreEqual("Eastmoney", ChartDataService.NextStickySource(null, 0, "Eastmoney"));
+        Assert.AreEqual("Tencent", ChartDataService.NextStickySource("", 0, "Tencent"));
+        Assert.AreEqual("Eastmoney", ChartDataService.NextStickySource("Eastmoney", 0, "Eastmoney"));
+        Assert.AreEqual("Eastmoney", ChartDataService.NextStickySource("Eastmoney", 1, "Tencent"));
+        Assert.AreEqual("Tencent", ChartDataService.NextStickySource("Eastmoney", 2, "Tencent"));
+        Assert.AreEqual("Eastmoney", ChartDataService.NextStickySource("Eastmoney", 5, "Yahoo Finance"));
+        Assert.IsNull(ChartDataService.NextStickySource(null, 0, "Yahoo Finance"));
+        Assert.AreEqual("Tencent", ChartDataService.NextStickySource("Tencent", 0, "Stooq"));
+    }
+
+    [TestMethod]
+    public void NextFailureCount_OnlyIncrementsWhenAttemptingCurrentStickySource()
+    {
+        Assert.AreEqual(1, ChartDataService.NextFailureCount("Eastmoney", 0, "Eastmoney"));
+        Assert.AreEqual(2, ChartDataService.NextFailureCount("Eastmoney", 1, "Eastmoney"));
+        Assert.AreEqual(1, ChartDataService.NextFailureCount("Eastmoney", 1, "Tencent"));
+        Assert.AreEqual(0, ChartDataService.NextFailureCount(null, 0, "Eastmoney"));
+    }
+
+    [TestMethod]
+    public void ShouldRetryCandidate_OnlyRetriesFirstRankedSource()
+    {
+        Assert.IsTrue(ChartDataService.ShouldRetryCandidate(0));
+        Assert.IsFalse(ChartDataService.ShouldRetryCandidate(1));
+        Assert.IsFalse(ChartDataService.ShouldRetryCandidate(2));
+    }
+
+    [TestMethod]
+    public void ShouldRetryCandidate_NegativeIndex_IsNotRetried()
+    {
+        Assert.IsFalse(ChartDataService.ShouldRetryCandidate(-1));
+    }
+
+    [TestMethod]
+    public void CanApplyLiveQuote_RequiresMatchingSource()
+    {
+        var bars = TwoFiveMinuteBars;
+        var eastmoneySeries = CreateSeries(ChartTimeframe.OneDay, bars, null, "Eastmoney");
+        var tencentSeries = CreateSeries(ChartTimeframe.OneDay, bars, null, "Tencent");
+        var yahooSeries = CreateSeries(ChartTimeframe.OneDay, bars, null, "Yahoo Finance");
+        var yahooDailySeries = CreateSeries(ChartTimeframe.ThreeMonths, bars, null, "Yahoo Finance");
+
+        Assert.IsTrue(ChartDataService.CanApplyLiveQuote(
+            eastmoneySeries, new ChartQuote(19990, 19800, null, "Eastmoney")));
+        Assert.IsTrue(ChartDataService.CanApplyLiveQuote(
+            tencentSeries, new ChartQuote(19990, 19800, null, "Tencent")));
+        Assert.IsFalse(ChartDataService.CanApplyLiveQuote(
+            yahooSeries, new ChartQuote(19990, 19800, null, "Eastmoney")));
+        Assert.IsTrue(ChartDataService.CanApplyLiveQuote(
+            yahooDailySeries, new ChartQuote(19990, 19800, null, "Eastmoney")));
+    }
+
+    [TestMethod]
+    public void CanApplyLiveQuote_DailyYahooSeries_AcceptsEastmoneyQuote()
+    {
+        var dailySeries = CreateSeries(ChartTimeframe.ThreeMonths, TwoFiveMinuteBars, null, "Yahoo Finance");
+
+        Assert.IsTrue(ChartDataService.CanApplyLiveQuote(
+            dailySeries, new ChartQuote(19990, 19800, null, "Eastmoney")));
+    }
+
     private static ChartSeries CreateSeries(
         ChartTimeframe timeframe,
         IReadOnlyList<PriceBar> bars,
-        double? previousClose) =>
+        double? previousClose,
+        string source = "Yahoo Finance") =>
         new(
             "hkHSI",
             "Hang Seng Index",
             timeframe,
             bars,
-            "Yahoo Finance",
+            source,
             new DateTime(2026, 1, 5, 2, 0, 0, DateTimeKind.Utc),
             ChartTimeframes.IsIntraday(timeframe),
             ChartTimeframes.BarMinutes(timeframe),

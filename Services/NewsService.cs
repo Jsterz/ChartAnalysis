@@ -48,6 +48,10 @@ public static class NewsService {
 
   private static readonly HttpClient Http = CreateHttpClient ();
 
+  private static readonly ConditionalHttpCache ConditionalCache = new ();
+
+  internal static void ResetConditionalCacheForTests () => ConditionalCache.Clear ();
+
   private static HttpClient CreateHttpClient () {
     var client = new HttpClient { Timeout = TimeSpan.FromSeconds (20) };
     // Browser UA: some feed hosts reject generic/scripted user agents.
@@ -57,16 +61,25 @@ public static class NewsService {
     return client;
   }
 
-  public static async Task<NewsFetchResult> FetchAsync (
+  public static Task<NewsFetchResult> FetchAsync (
     IEnumerable<NewsItem> existing,
-    CancellationToken cancellationToken = default) {
+    CancellationToken cancellationToken = default,
+    bool forceRefresh = false) =>
+    FetchAsync (existing, Http, cancellationToken, forceRefresh);
+
+  internal static async Task<NewsFetchResult> FetchAsync (
+    IEnumerable<NewsItem> existing,
+    HttpClient httpClient,
+    CancellationToken cancellationToken = default,
+    bool forceRefresh = false) {
     var merged = new Dictionary<string, NewsItem> (StringComparer.OrdinalIgnoreCase);
     foreach (var item in existing) {
       merged.TryAdd (KeyOf (item), item);
     }
 
     var results = await Task.WhenAll (
-      Feeds.Select (feed => FetchFeedAsync (feed.Name, feed.Url, cancellationToken)))
+      Feeds.Select (feed => FetchFeedAsync (
+        httpClient, feed.Name, feed.Url, cancellationToken, forceRefresh)))
       .ConfigureAwait (false);
 
     foreach (var (items, _) in results) {
@@ -109,7 +122,8 @@ public static class NewsService {
       || ((int)statusCode >= 500 && (int)statusCode <= 599);
 
   private static async Task<(IReadOnlyList<NewsItem> Items, string? Error)> FetchFeedAsync (
-    string feedName, string url, CancellationToken cancellationToken) {
+    HttpClient httpClient, string feedName, string url, CancellationToken cancellationToken,
+    bool forceRefresh) {
     Exception? lastError = null;
     for (var attempt = 0; attempt < 2; attempt++) {
       try {
@@ -121,9 +135,24 @@ public static class NewsService {
         using var readCts = CancellationTokenSource.CreateLinkedTokenSource (cancellationToken);
         readCts.CancelAfter (TimeSpan.FromSeconds (30));
 
-        using var response = await Http.GetAsync (
-          url, HttpCompletionOption.ResponseHeadersRead, readCts.Token)
+        ConditionalHttpEntry? cachedEntry = ConditionalCache.TryGet (url, out var entry)
+          ? entry
+          : null;
+        using var request = new HttpRequestMessage (HttpMethod.Get, url);
+        ConditionalHttpCache.ApplyHeaders (request, cachedEntry, forceRefresh);
+
+        using var response = await httpClient.SendAsync (
+          request, HttpCompletionOption.ResponseHeadersRead, readCts.Token)
           .ConfigureAwait (false);
+
+        var now = DateTimeOffset.UtcNow;
+        if (ConditionalHttpCache.IsNotModified (response)) {
+          // 304: unchanged feed - keep validators, refresh the check time.
+          if (cachedEntry is not null) {
+            ConditionalCache.Set (url, ConditionalHttpCache.Touch (cachedEntry, now));
+          }
+          return ([], null);
+        }
 
         if (!response.IsSuccessStatusCode) {
           if (!IsTransientStatus (response.StatusCode)) {
@@ -142,9 +171,17 @@ public static class NewsService {
           // interrupt, and an in-memory MemoryStream needs no token at all.
           var body = await response.Content.ReadAsByteArrayAsync (readCts.Token)
             .ConfigureAwait (false);
+          var hash = ConditionalHttpCache.HashContent (body);
+          if (!forceRefresh && cachedEntry?.ContentHash == hash) {
+            // Same body despite a 200: skip parsing and just refresh the check time.
+            ConditionalCache.Set (url, ConditionalHttpCache.Touch (cachedEntry!, now));
+            return ([], null);
+          }
           using var bodyStream = new MemoryStream (body);
           var document = XDocument.Load (bodyStream, LoadOptions.None);
-          return (Parse (document, feedName), null);
+          var items = Parse (document, feedName);
+          ConditionalCache.Set (url, ConditionalHttpCache.CreateEntry (response, hash, now));
+          return (items, null);
         }
       }
       catch (HttpRequestException ex) {

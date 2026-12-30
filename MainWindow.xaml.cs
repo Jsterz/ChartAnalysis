@@ -93,6 +93,7 @@ namespace ChartAnalysis
         private bool _autoRunNowRequested;
         private bool _forceAutoCapture;
         private bool _hasIndexQuotes;
+        private DateTime? _lastQuotesUpdatedAt;
         private CancellationTokenSource? _quoteCts;
 
         private bool _suppressIndexChange;
@@ -141,9 +142,11 @@ namespace ChartAnalysis
         private readonly ObservableCollection<CalendarItem> _calendar = new();
         private readonly DispatcherTimer _newsfeedRefreshTimer = new();
         private readonly DispatcherTimer _newsfeedCountdownTimer = new();
+        private readonly ArticleSummaryService _articleSummaryService = new();
+        private CancellationTokenSource? _articleReadCts;
+        private int _articleReadVersion;
 
-        // Debounces UpdateNewsfeedLayout during resize drags (see MainWindow_SizeChanged).
-        private readonly DispatcherTimer _newsfeedLayoutTimer = new();
+
         private CalendarItem? _nextCalendarEvent;
         // Render cache for the coming-up labels: the 1 Hz tick would otherwise
         // rebuild the same strings every second; re-render only when the event
@@ -164,7 +167,7 @@ namespace ChartAnalysis
         private bool _newsfeedOpen;
         private bool _newsfeedImportantOnly;
         private bool _newsfeedPrewarmed;
-        private int _newsfeedLayoutLevel = -1;
+
         private string _chartSymbolKey = string.Empty;
 
         // Section layers (Analysis / Chart / Newsfeed) swap with a horizontal slide.
@@ -234,8 +237,7 @@ namespace ChartAnalysis
             _analysisTimeoutTimer.Tick += AnalysisTimeoutTimer_Tick;
             // Interval/start are set by ApplyCommonRefreshInterval (General settings).
             _quoteTimer.Tick += QuoteTimer_Tick;
-            _newsfeedLayoutTimer.Interval = TimeSpan.FromMilliseconds(120);
-            _newsfeedLayoutTimer.Tick += (_, _) => UpdateNewsfeedLayout();
+
             SizeChanged += MainWindow_SizeChanged;
             Loaded += MainWindow_Loaded;
             Closing += MainWindow_Closing;
@@ -266,11 +268,6 @@ namespace ChartAnalysis
         private void MainWindow_SizeChanged(object sender, SizeChangedEventArgs e)
         {
             UpdatePanelWidths();
-
-            // Debounced: a resize drag fires SizeChanged continuously, and re-laying
-            // the newsfeed columns on every step churned containers while dragging.
-            _newsfeedLayoutTimer.Stop();
-            _newsfeedLayoutTimer.Start();
         }
 
         /// <summary>Matches the Windows title bar shade to the active colour theme.</summary>
@@ -341,7 +338,6 @@ namespace ChartAnalysis
 
             _newsfeedRefreshTimer.Stop();
             _newsfeedCountdownTimer.Stop();
-            _newsfeedLayoutTimer.Stop();
             // The next-analysis countdown and the AI-timeout countdown have no
             // run left to count down to either.
             _countdownTimer.Stop();
@@ -360,6 +356,11 @@ namespace ChartAnalysis
 
             // Stop any in-flight analysis so its continuation cannot touch a closing window.
             _analysisCts?.Cancel();
+
+            // Stop any in-flight article read; its continuation must not touch a closing window.
+            _articleReadCts?.Cancel();
+            _articleReadCts?.Dispose();
+            _articleReadCts = null;
 
             // Real exit (not close-to-tray, which returned above and keeps the session):
             // drop the in-RAM history with the session; nothing was written to disk.
@@ -441,6 +442,16 @@ namespace ChartAnalysis
             }
 
             return null;
+        }
+
+        private void ChartHeaderRefreshButton_Click(object sender, RoutedEventArgs e)
+        {
+            if (_activeSection != ContentSection.Chart) return;
+
+            // Shortest timeframe first: the 5min pane takes the scheduler's first slot.
+            _ = ChartViewFiveMin.RefreshAsync(force: true);
+            _ = ChartViewHourly.RefreshAsync(force: true);
+            _ = ChartView.RefreshAsync(force: true);
         }
 
         private void MenuBtn_Click(object sender, RoutedEventArgs e)
@@ -1290,6 +1301,18 @@ namespace ChartAnalysis
             || IndexComboBox.IsDropDownOpen
             || StrategyComboBox.IsDropDownOpen;
 
+        // Editable text entries, dropdowns and sliders keep their own Tab/arrow key
+        // handling. Read-only selectable text (SelectableTextStyle) does not block them.
+        private static bool IsEditableTextInputFocused() =>
+            System.Windows.Input.Keyboard.FocusedElement switch
+            {
+                System.Windows.Controls.Primitives.TextBoxBase textBox => !textBox.IsReadOnly,
+                PasswordBox => true,
+                ComboBox => true,
+                Slider => true,
+                _ => false,
+            };
+
         private void MainWindow_PreviewKeyDown(object sender, System.Windows.Input.KeyEventArgs e)
         {
             // On the Analysis page, Left/Right step through the stored analysis history
@@ -1302,7 +1325,7 @@ namespace ChartAnalysis
                 && _activeMenuPage == MenuPage.None
                 && MenuPanel.Visibility != Visibility.Visible
                 && !IsAnyDropdownOpen()
-                && System.Windows.Input.Keyboard.FocusedElement is not (System.Windows.Controls.Primitives.TextBoxBase or PasswordBox or ComboBox or Slider))
+                && !IsEditableTextInputFocused())
             {
                 if (e.Key == System.Windows.Input.Key.Left)
                 {
@@ -1328,7 +1351,7 @@ namespace ChartAnalysis
                 && _activeMenuPage == MenuPage.None
                 && MenuPanel.Visibility != Visibility.Visible
                 && !IsAnyDropdownOpen()
-                && System.Windows.Input.Keyboard.FocusedElement is not (System.Windows.Controls.Primitives.TextBoxBase or PasswordBox or ComboBox or Slider))
+                && !IsEditableTextInputFocused())
             {
                 var reverse = (System.Windows.Input.Keyboard.Modifiers
                     & System.Windows.Input.ModifierKeys.Shift) == System.Windows.Input.ModifierKeys.Shift;
@@ -1554,6 +1577,11 @@ namespace ChartAnalysis
         private void InitializeNewsfeed()
         {
             _newsfeedSettings = NewsfeedSettingsService.Load();
+            _newsfeedImportantOnly = _newsfeedSettings.ImportantOnly;
+            SetToggleButtonPressed(NewsfeedImportantButton, pressed: _newsfeedImportantOnly);
+            NewsfeedImportantButton.ToolTip = _newsfeedImportantOnly
+                ? "Showing only important headlines - click again to show all"
+                : "Show only important headlines";
             NewsList.ItemsSource = _news;
             CalendarList.ItemsSource = _calendar;
             ApplyNewsfeedImportantFilter();
@@ -1684,9 +1712,26 @@ namespace ChartAnalysis
             UpdateMainStatusBarVisibility();
             AnimateSectionChange(previous, section);
 
-            ChartView.SetActive(section == ContentSection.Chart);
-            ChartViewHourly.SetActive(section == ContentSection.Chart);
+            // Shortest timeframe first: the 5min pane takes the scheduler's first slot.
             ChartViewFiveMin.SetActive(section == ContentSection.Chart);
+            ChartViewHourly.SetActive(section == ContentSection.Chart);
+            ChartView.SetActive(section == ContentSection.Chart);
+            if (section == ContentSection.Chart) RefreshChartTabLiveData();
+        }
+
+        private void RefreshChartTabLiveData()
+        {
+            if (_closed) return;
+            if (!_selectedIndex.HasQuoteData) return;
+            if (!MarketTimeService.IsMarketOpen(_selectedIndex)) return;
+            var interval = CommonRefreshInterval;
+            if (_hasIndexQuotes && interval > TimeSpan.Zero && _lastQuotesUpdatedAt is { } at
+                && DateTime.UtcNow - at < interval)
+            {
+                return;
+            }
+
+            _ = RefreshIndexQuotesAsync();
         }
 
         private FrameworkElement GetSectionLayer(ContentSection section) => section switch
@@ -1791,6 +1836,8 @@ namespace ChartAnalysis
                 // Section-specific actions now live in the shared app header.
                 AutoModeButton.Visibility = section == ContentSection.Analysis
                     ? Visibility.Visible : Visibility.Collapsed;
+                ChartHeaderRefreshButton.Visibility = section == ContentSection.Chart
+                    ? Visibility.Visible : Visibility.Collapsed;
                 NewsfeedImportantButton.Visibility = section == ContentSection.Newsfeed
                     ? Visibility.Visible : Visibility.Collapsed;
             }
@@ -1798,97 +1845,6 @@ namespace ChartAnalysis
             {
                 _syncingSectionRadios = false;
             }
-        }
-
-        /// <summary>
-        /// Rearranges the two newsfeed cards for the available width (by results-host width):
-        /// side by side - Economic calendar | News feed with a 12 px gutter; stacked -
-        /// Calendar over News feed in one column. The grid is the fixed definition set
-        /// declared in XAML: a level only reassigns column/row definitions and each card's
-        /// row/column/span. Nothing is reparented, so ListView containers, scroll positions,
-        /// selection and focus survive threshold crossings (the old clear-and-reparent
-        /// rebuild destroyed all of those on every crossing).
-        /// </summary>
-        private void UpdateNewsfeedLayout()
-        {
-            if (NewsfeedColumnsGrid is null) return;
-
-            var width = ResultsHostGrid.ActualWidth;
-            if (width <= 0) return;
-
-            var isLongView = ActualHeight > ActualWidth || ResultsHostGrid.ActualHeight > width;
-            var level = (!isLongView && width >= 760) ? 0 : 1;
-            if (level == _newsfeedLayoutLevel) return;
-            _newsfeedLayoutLevel = level;
-
-            var grid = NewsfeedColumnsGrid;
-
-            void SetColumn(int index, double widthValue, double min = 0, double max = double.PositiveInfinity, double starWeight = 1)
-            {
-                var column = grid.ColumnDefinitions[index];
-                column.Width = double.IsInfinity(widthValue)
-                    ? new GridLength(starWeight, GridUnitType.Star)
-                    : new GridLength(widthValue);
-                column.MinWidth = min;
-                column.MaxWidth = max;
-            }
-
-            void SetRow(int index, double heightValue, double starWeight = 1)
-            {
-                grid.RowDefinitions[index].Height = double.IsInfinity(heightValue)
-                    ? new GridLength(starWeight, GridUnitType.Star)
-                    : new GridLength(heightValue);
-            }
-
-            void Place(FrameworkElement element, int row, int column, int rowSpan = 1, int columnSpan = 1)
-            {
-                Grid.SetRow(element, row);
-                Grid.SetColumn(element, column);
-                Grid.SetRowSpan(element, rowSpan);
-                Grid.SetColumnSpan(element, columnSpan);
-                element.Visibility = Visibility.Visible;
-            }
-
-            switch (level)
-            {
-                case 0:
-                    // Side-by-side cards separated by a 12 px gutter:
-                    // Economic calendar 1/3, News feed 2/3.
-                    SetColumn(0, double.PositiveInfinity, starWeight: 1);
-                    SetColumn(1, 12);
-                    SetColumn(2, double.PositiveInfinity, starWeight: 2);
-                    SetRow(0, double.PositiveInfinity);
-                    SetRow(1, 0);
-                    SetRow(2, 0);
-                    ConfigureSplitter(NewsfeedSplitter1, horizontal: false);
-                    Place(CalendarBorder, 0, 0);
-                    Place(NewsfeedSplitter1, 0, 1);
-                    Place(NewsBorder, 0, 2);
-                    break;
-
-                default:
-                    // Stacked cards separated by a 12 px row gutter:
-                    // Economic calendar 1/3, News feed 2/3.
-                    SetColumn(0, double.PositiveInfinity);
-                    SetColumn(1, 0);
-                    SetColumn(2, 0);
-                    SetRow(0, double.PositiveInfinity, starWeight: 1);
-                    SetRow(1, 12);
-                    SetRow(2, double.PositiveInfinity, starWeight: 2);
-                    ConfigureSplitter(NewsfeedSplitter1, horizontal: true);
-                    Place(CalendarBorder, 0, 0);
-                    Place(NewsfeedSplitter1, 1, 0);
-                    Place(NewsBorder, 2, 0);
-                    break;
-            }
-        }
-
-        private static void ConfigureSplitter(GridSplitter splitter, bool horizontal)
-        {
-            splitter.HorizontalAlignment = HorizontalAlignment.Stretch;
-            splitter.VerticalAlignment = VerticalAlignment.Stretch;
-            // ResizeDirection stays Auto, which follows the splitter's row/column placement.
-            splitter.Cursor = horizontal ? System.Windows.Input.Cursors.SizeNS : System.Windows.Input.Cursors.SizeWE;
         }
 
         /// <summary>
@@ -2067,6 +2023,16 @@ namespace ChartAnalysis
                 ? "Showing only important headlines - click again to show all"
                 : "Show only important headlines";
 
+            _newsfeedSettings.ImportantOnly = _newsfeedImportantOnly;
+            try
+            {
+                NewsfeedSettingsService.Save(_newsfeedSettings);
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                SetStatus($"Couldn't save newsfeed filter: {ex.Message}");
+            }
+
             ApplyNewsfeedImportantFilter();
 
             if (_newsfeedOpen)
@@ -2244,6 +2210,8 @@ namespace ChartAnalysis
             SetSharedChartOptions(options, persist: false);
 
             ChartView.HeaderChanged += (_, _) => UpdateCommonChartHeader();
+            ChartViewHourly.HeaderChanged += (_, _) => UpdateCommonChartHeader();
+            ChartViewFiveMin.HeaderChanged += (_, _) => UpdateCommonChartHeader();
             ChartView.StatusChanged += ChartView_StatusChanged;
             ChartViewHourly.StatusChanged += ChartView_StatusChanged;
             ChartViewFiveMin.StatusChanged += ChartView_StatusChanged;
@@ -2254,7 +2222,7 @@ namespace ChartAnalysis
         {
             if (ChartSymbolTitleText is null) return;
             ChartSymbolTitleText.Text = ChartView.DisplayName;
-            ChartSymbolSubtitleText.Text = ChartView.DataSourceLabel;
+            ChartSymbolSubtitleText.Text = $"Daily {ChartView.DataSourceLabel} · Hourly {ChartViewHourly.DataSourceLabel} · 5min {ChartViewFiveMin.DataSourceLabel}";
             ChartPriceText.Text = ChartView.LastPriceDisplay;
             ChartLiveBadge.Visibility = ChartView.IsLive ? Visibility.Visible : Visibility.Collapsed;
         }
@@ -2529,16 +2497,22 @@ namespace ChartAnalysis
         private void NewsList_MouseLeftButtonUp(object sender, System.Windows.Input.MouseButtonEventArgs e)
         {
             if (sender is not System.Windows.Controls.ListView) return;
+            // Finishing a drag-selection inside a headline must not open its article.
+            if (FindTextBoxBase(e.OriginalSource) is TextBox { SelectionLength: > 0 }) return;
             if (FindListViewItem(e.OriginalSource) is { } container &&
-                container.Content is NewsItem item && !ClickedOnButton(e.OriginalSource))
+                container.Content is NewsItem item &&
+                !ClickedOnButton(e.OriginalSource) &&
+                !IsInsideScrollBar(e.OriginalSource))
             {
-                ToggleNewsExpanded(item);
+                OpenNewsArticle(item);
             }
         }
 
         private void CalendarList_MouseLeftButtonUp(object sender, System.Windows.Input.MouseButtonEventArgs e)
         {
             if (sender is not System.Windows.Controls.ListView) return;
+            // Finishing a drag-selection inside a row value must not toggle its details.
+            if (FindTextBoxBase(e.OriginalSource) is TextBox { SelectionLength: > 0 }) return;
             if (FindListViewItem(e.OriginalSource) is { } container &&
                 container.Content is CalendarItem item)
             {
@@ -2550,7 +2524,7 @@ namespace ChartAnalysis
         {
             if (e.Key == System.Windows.Input.Key.Enter && NewsList.SelectedItem is NewsItem item)
             {
-                ToggleNewsExpanded(item);
+                OpenNewsArticle(item);
             }
         }
 
@@ -2562,18 +2536,82 @@ namespace ChartAnalysis
             }
         }
 
-        private void ToggleNewsExpanded(NewsItem item)
+        /// <summary>
+        /// Opens <paramref name="item"/> in the article summary card: validates the link,
+        /// shows a loading state and swaps in the summary/article/RSS-fallback result.
+        /// A newer selection cancels and supersedes any in-flight read.
+        /// </summary>
+        private async void OpenNewsArticle(NewsItem item)
         {
-            var expand = !item.IsExpanded;
+            _articleReadCts?.Cancel();
+            _articleReadCts?.Dispose();
+            _articleReadCts = null;
+
+            var version = ++_articleReadVersion;
+            var cts = new CancellationTokenSource();
+            _articleReadCts = cts;
+
+            NewsList.SelectedItem = item;
             foreach (var other in _news)
             {
                 other.IsExpanded = false;
             }
-            item.IsExpanded = expand;
-            if (expand)
+
+            ArticleReaderTitleText.Visibility = Visibility.Visible;
+            ArticleReaderMetaText.Visibility = Visibility.Visible;
+            ArticleReaderModeBadge.Visibility = Visibility.Visible;
+            ArticleReaderStatusText.Visibility = Visibility.Visible;
+            ArticleReaderBodyText.Visibility = Visibility.Visible;
+            ArticleReaderTitleText.Text = item.Title;
+            ArticleReaderTitleText.ToolTip = item.Title;
+            var meta = string.IsNullOrWhiteSpace(item.Source)
+                ? item.FullTimeText
+                : $"{item.Source} · {item.FullTimeText}";
+            ArticleReaderMetaText.Text = meta;
+            ArticleReaderMetaText.ToolTip = meta;
+
+            if (!ArticleLinkPolicy.TryNormalize(item.Link, out var uri, out var error))
             {
-                NewsList.UpdateLayout();
-                NewsList.ScrollIntoView(item);
+                OpenArticleExternallyButton.Visibility = Visibility.Collapsed;
+                OpenArticleExternallyButton.Tag = null;
+                ArticleReaderModeText.Text = "UNAVAILABLE";
+                ArticleReaderStatusText.Text = error;
+                ArticleReaderBodyText.Text = string.Empty;
+                return;
+            }
+
+            OpenArticleExternallyButton.Tag = uri!.AbsoluteUri;
+            OpenArticleExternallyButton.Visibility = Visibility.Visible;
+            ArticleReaderModeText.Text = "LOADING";
+            ArticleReaderStatusText.Text = "Loading article…";
+            ArticleReaderBodyText.Text = "Fetching the article and preparing a summary…";
+
+            try
+            {
+                var result = await _articleSummaryService.ReadAsync(item, _settings, cts.Token);
+                if (cts.IsCancellationRequested || version != _articleReadVersion) return;
+
+                ArticleReaderModeText.Text = result.Mode switch
+                {
+                    ArticleReadMode.Summary => "AI SUMMARY",
+                    ArticleReadMode.Article => "ARTICLE",
+                    ArticleReadMode.RssSummary => "RSS SUMMARY",
+                    ArticleReadMode.Blocked => "BLOCKED",
+                    _ => "UNAVAILABLE"
+                };
+                ArticleReaderStatusText.Text = result.Status;
+                ArticleReaderBodyText.Text = result.Body;
+            }
+            catch (OperationCanceledException)
+            {
+                // Superseded by a newer selection or the window closing: stay silent.
+            }
+            catch (Exception ex)
+            {
+                if (version != _articleReadVersion) return;
+                ArticleReaderModeText.Text = "UNAVAILABLE";
+                ArticleReaderStatusText.Text = $"Couldn't load this article: {ex.Message}";
+                ArticleReaderBodyText.Text = string.Empty;
             }
         }
 
@@ -2641,6 +2679,32 @@ namespace ChartAnalysis
             return found;
         }
 
+        /// <summary>Nearest selectable text box on the visual path from a click.</summary>
+        private static System.Windows.Controls.Primitives.TextBoxBase? FindTextBoxBase(object? source)
+        {
+            var dependency = source as DependencyObject;
+            while (dependency is not null)
+            {
+                if (dependency is System.Windows.Controls.Primitives.TextBoxBase textBox) return textBox;
+                dependency = VisualTreeHelper.GetParent(dependency);
+            }
+            return null;
+        }
+
+        /// <summary>
+        /// A recycled row reuses its text boxes for another item: drop any selection
+        /// left on the old text so it cannot appear on (or stay attached to) the new row.
+        /// </summary>
+        private void SelectableText_TextChanged(object sender, TextChangedEventArgs e)
+        {
+            if (sender is TextBox textBox
+                && !textBox.IsKeyboardFocusWithin
+                && textBox.SelectionLength > 0)
+            {
+                textBox.Select(0, 0);
+            }
+        }
+
         private static bool ClickedOnButton(object? source)
         {
             var dependency = source as DependencyObject;
@@ -2693,6 +2757,8 @@ namespace ChartAnalysis
             _dragScrollViewer = null;
 
             if (sender is not UIElement list) return;
+            // Presses inside selectable text drag out a text selection, not a list scroll.
+            if (FindTextBoxBase(e.OriginalSource) is not null) return;
             if (ClickedOnButton(e.OriginalSource) || IsInsideScrollBar(e.OriginalSource)) return;
             if (list is not ItemsControl itemsControl) return;
 
@@ -2764,16 +2830,26 @@ namespace ChartAnalysis
 
         private void OpenArticleButton_Click(object sender, RoutedEventArgs e)
         {
-            if (sender is Button { Tag: string url } && !string.IsNullOrWhiteSpace(url))
+            if (sender is not Button button) return;
+
+            // The article-card fallback button: only validated http(s) links reach the browser.
+            if (!ArticleLinkPolicy.TryNormalize(button.Tag as string, out var uri, out var error))
             {
-                try
-                {
-                    Process.Start(new ProcessStartInfo(url) { UseShellExecute = true });
-                }
-                catch (Exception ex)
-                {
-                    StatusDetailText.Text = $"Couldn't open article: {ex.Message}";
-                }
+                ArticleReaderModeBadge.Visibility = Visibility.Visible;
+                ArticleReaderStatusText.Visibility = Visibility.Visible;
+                ArticleReaderModeText.Text = "UNAVAILABLE";
+                ArticleReaderStatusText.Text = error;
+                ArticleReaderBodyText.Text = string.Empty;
+                return;
+            }
+
+            try
+            {
+                Process.Start(new ProcessStartInfo(uri!.AbsoluteUri) { UseShellExecute = true });
+            }
+            catch (Exception ex)
+            {
+                StatusDetailText.Text = $"Couldn't open article: {ex.Message}";
             }
         }
 
@@ -2846,9 +2922,10 @@ namespace ChartAnalysis
             }
 
             // Chart auto-update (live quotes + periodic series refresh) follows the same value.
-            ChartView.SetRefreshInterval(common);
-            ChartViewHourly.SetRefreshInterval(common);
+            // Shortest timeframe first: the 5min pane takes the scheduler's first slot.
             ChartViewFiveMin.SetRefreshInterval(common);
+            ChartViewHourly.SetRefreshInterval(common);
+            ChartView.SetRefreshInterval(common);
 
             if (IndexDrawerQuoteStatusText is not null
                 && (IndexDrawerQuoteStatusText.Text.StartsWith("Updates automatically", StringComparison.Ordinal)
@@ -3103,22 +3180,6 @@ namespace ChartAnalysis
                 ? $"{displayedNewsCount} of {_news.Count} headlines"
                 : $"{_news.Count} headlines";
             CalendarCountPillText.Text = $"{displayedCalendarCount} events";
-
-            NewsEmptyText.Visibility = displayedNewsCount == 0 ? Visibility.Visible : Visibility.Collapsed;
-            if (displayedNewsCount == 0)
-            {
-                NewsEmptyText.Text = _news.Count == 0
-                    ? "No headlines in the last 24 hours."
-                    : "No important headlines in the last 24 hours.";
-            }
-
-            CalendarEmptyText.Visibility = displayedCalendarCount == 0 ? Visibility.Visible : Visibility.Collapsed;
-            if (displayedCalendarCount == 0)
-            {
-                CalendarEmptyText.Text = _calendar.Count == 0
-                    ? "No events scheduled from yesterday through Sunday."
-                    : "No important G20 events scheduled from yesterday through Sunday.";
-            }
         }
 
         private void StockCodeButton_Click(object sender, RoutedEventArgs e)
@@ -3135,9 +3196,10 @@ namespace ChartAnalysis
             if (_chartSymbolKey == row.QuoteSymbol) return;
             _chartSymbolKey = row.QuoteSymbol;
             var symbol = ChartSymbolResolver.Resolve(row.QuoteSymbol) with { DisplayName = row.Name };
-            ChartView.SetSymbol(symbol);
-            ChartViewHourly.SetSymbol(symbol);
+            // Shortest timeframe first: the 5min pane takes the scheduler's first slot.
             ChartViewFiveMin.SetSymbol(symbol);
+            ChartViewHourly.SetSymbol(symbol);
+            ChartView.SetSymbol(symbol);
         }
 
         private void SelectDefaultChartSymbol(MarketIndex index)
@@ -3183,6 +3245,7 @@ namespace ChartAnalysis
             if (quoteSymbols.Count == 0)
             {
                 _hasIndexQuotes = false;
+                _lastQuotesUpdatedAt = null;
                 _marketContext = string.Empty;
 
                 var statusText =
@@ -3279,6 +3342,7 @@ namespace ChartAnalysis
 
             var updatedAt = DateTime.Now;
             _hasIndexQuotes = true;
+            _lastQuotesUpdatedAt = DateTime.UtcNow;
             _marketContext = BuildMarketContext(items, updatedAt, index);
 
             var timeText = FormatLocalTime(updatedAt);
@@ -3307,9 +3371,12 @@ namespace ChartAnalysis
         }
 
         /// <summary>
-        /// Lazily fills a realized heavyweight row's intraday mini-chart. Rows with a
-        /// populated trend are left alone so layout passes do not refetch; failures
-        /// and empty payloads leave the sparkline blank without any modal error.
+        /// Lazily fills a realized heavyweight row's intraday mini-chart, including the
+        /// ★ index row. While the selected market is open, rows with a populated trend
+        /// are also refreshed on load (keeping the existing line on failure); when the
+        /// market is closed, rows with a populated trend are left alone so layout passes
+        /// do not refetch. Failures and empty payloads leave the sparkline blank without
+        /// any modal error.
         /// </summary>
         private async void HeavyweightRow_Loaded(object sender, RoutedEventArgs e)
         {
@@ -3319,12 +3386,11 @@ namespace ChartAnalysis
                 return;
             }
 
-            if (row.IsIndex) return;
-            if (row.HasTrend) return;
-
             var quoteSymbol = (row.QuoteSymbol ?? string.Empty).Trim();
             if (quoteSymbol.Length == 0) return;
-            await LoadHeavyweightTrendAsync(row, quoteSymbol, IntradaySlotsFor(_selectedIndex), keepExistingOnFailure: false);
+            if (row.HasTrend && !MarketTimeService.IsMarketOpen(_selectedIndex)) return;
+            var keepExistingOnFailure = row.HasTrend;
+            await LoadHeavyweightTrendAsync(row, quoteSymbol, IntradaySlotsFor(_selectedIndex), keepExistingOnFailure: keepExistingOnFailure);
         }
 
         /// <summary>5-minute slots in one full trading day for the selected market.</summary>
@@ -3392,7 +3458,6 @@ namespace ChartAnalysis
             for (var i = 0; i < _heavyweightItems.Count; i++)
             {
                 var row = _heavyweightItems[i];
-                if (row.IsIndex) continue;
                 var quoteSymbol = (row.QuoteSymbol ?? string.Empty).Trim();
                 if (quoteSymbol.Length == 0) continue;
                 if (IndexConstituentsList.ItemContainerGenerator.ContainerFromIndex(i) is null) continue;
@@ -4684,6 +4749,7 @@ namespace ChartAnalysis
             IndexDrawerSubtitle.Text = subtitle;
 
             _hasIndexQuotes = false;
+            _lastQuotesUpdatedAt = null;
             _marketContext = string.Empty;
             ClearChangeDistribution();
             _quoteCts?.Cancel();

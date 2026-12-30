@@ -2,6 +2,7 @@ using System.Globalization;
 using System.IO;
 using System.Net;
 using System.Net.Http;
+using System.Text;
 using System.Text.Json;
 using System.Text.RegularExpressions;
 using ChartAnalysis.Models;
@@ -40,9 +41,50 @@ public static class CalendarService {
     return client;
   }
 
-  public static async Task<CalendarFetchResult> FetchAsync (
+  // Conditional validators/content hashes per source URL (see ConditionalHttpCache).
+  private static readonly ConditionalHttpCache ConditionalCache = new ();
+  // Last successfully parsed raw items per source URL, so 304 / unchanged / failed
+  // fetches can reuse them without re-parsing. Guarded by SourceCacheLock.
+  private static readonly object SourceCacheLock = new ();
+  private static readonly Dictionary<string, List<CalendarItem>> RawSourceCache = new (StringComparer.Ordinal);
+
+  internal static void ResetCacheForTests () {
+    lock (SourceCacheLock) {
+      RawSourceCache.Clear ();
+    }
+    ConditionalCache.Clear ();
+  }
+
+  private static bool TryGetCachedItems (string url, out List<CalendarItem> items) {
+    lock (SourceCacheLock) {
+      if (RawSourceCache.TryGetValue (url, out var cached)) {
+        // Clone: InWindow mutates flags on the returned items.
+        items = cached.Select (CloneItem).ToList ();
+        return true;
+      }
+    }
+    items = [];
+    return false;
+  }
+
+  private static void StoreCachedItems (string url, List<CalendarItem> items) {
+    var copy = items.Select (CloneItem).ToList ();
+    lock (SourceCacheLock) {
+      RawSourceCache[url] = copy;
+    }
+  }
+
+  public static Task<CalendarFetchResult> FetchAsync (
     IEnumerable<CalendarItem> existing,
-    CancellationToken cancellationToken = default) {
+    CancellationToken cancellationToken = default,
+    bool forceRefresh = false) =>
+    FetchAsync (Http, existing, cancellationToken, forceRefresh);
+
+  internal static async Task<CalendarFetchResult> FetchAsync (
+    HttpClient http,
+    IEnumerable<CalendarItem> existing,
+    CancellationToken cancellationToken = default,
+    bool forceRefresh = false) {
     var now = DateTimeOffset.Now;
 
     // The caller passes its bound rows (ObservableCollection contents).
@@ -55,18 +97,23 @@ public static class CalendarService {
     // is unchanged.
     var existingItems = existing.Select (CloneItem).ToList ();
 
-    var fxTask = FetchSourceAsync (FxEmpireUrl, ParseFxEmpire, "FXEmpire", cancellationToken);
-    var mql5Task = FetchSourceAsync (Mql5Url, ParseMql5, "MQL5", cancellationToken);
+    var fxTask = FetchSourceAsync (http, FxEmpireUrl, ParseFxEmpire, "FXEmpire", cancellationToken, forceRefresh);
+    var mql5Task = FetchSourceAsync (http, Mql5Url, ParseMql5, "MQL5", cancellationToken, forceRefresh);
     await Task.WhenAll (fxTask, mql5Task).ConfigureAwait (false);
     var (fxItems, fxError) = await fxTask.ConfigureAwait (false);
     var (mql5Items, mql5Error) = await mql5Task.ConfigureAwait (false);
 
+    var errors = string.Join ("; ", new[] { fxError, mql5Error }.OfType<string> ());
+
     if (fxItems.Count == 0 && mql5Items.Count == 0) {
       // Both sources failed: keep what we already have, re-filtered to the window.
-      return new CalendarFetchResult (
-        InWindow (existingItems, now),
-        string.Join ("; ", new[] { fxError, mql5Error }.OfType<string> ()));
+      return new CalendarFetchResult (InWindow (existingItems, now), errors);
     }
+
+    // Cached raw items reused after a failure still count as a failed source:
+    // when both failed, report the errors alongside the cached/merged result.
+    // When at least one source actually succeeded, no error is reported.
+    var resultError = fxError is not null && mql5Error is not null ? errors : null;
 
     var merged = MergeSources (mql5Items, fxItems);
     var windowed = InWindow (merged, now);
@@ -89,10 +136,10 @@ public static class CalendarService {
       foreach (var item in windowed) {
         byKey[(item.Scheduled, NormalizeTitle (item.Title))] = item;
       }
-      return new CalendarFetchResult (InWindow (byKey.Values.ToList (), now), null);
+      return new CalendarFetchResult (InWindow (byKey.Values.ToList (), now), resultError);
     }
 
-    return new CalendarFetchResult (windowed, null);
+    return new CalendarFetchResult (windowed, resultError);
   }
 
   // Only failures that can heal on their own are retried: request timeouts,
@@ -103,17 +150,44 @@ public static class CalendarService {
       || ((int)statusCode >= 500 && (int)statusCode <= 599);
 
   private static async Task<(List<CalendarItem> Items, string? Error)> FetchSourceAsync (
+    HttpClient http,
     string url,
     Func<string, List<CalendarItem>> parse,
     string sourceName,
-    CancellationToken cancellationToken) {
+    CancellationToken cancellationToken,
+    bool forceRefresh) {
+    // A transport failure reuses the last parsed raw items when available and
+    // still reports the error; without cached items it returns empty.
+    bool TryReuseCached (string error, out (List<CalendarItem> Items, string? Error) result) {
+      if (TryGetCachedItems (url, out var cached)) {
+        result = (cached, error);
+        return true;
+      }
+      result = default;
+      return false;
+    }
+
     Exception? lastError = null;
     for (var attempt = 0; attempt < 2; attempt++) {
       try {
+        ConditionalCache.TryGet (url, out var entry);
+        using var request = new HttpRequestMessage (HttpMethod.Get, url);
+        ConditionalHttpCache.ApplyHeaders (request, entry, forceRefresh);
         // Default completion option: the whole body is buffered inside this
         // call, so the HttpClient's 45s timeout keeps covering the read.
-        using var response = await Http.GetAsync (url, cancellationToken)
+        using var response = await http.SendAsync (request, cancellationToken)
           .ConfigureAwait (false);
+
+        if (ConditionalHttpCache.IsNotModified (response)) {
+          if (TryGetCachedItems (url, out var cached)) {
+            if (entry is not null) {
+              ConditionalCache.Set (url,
+                ConditionalHttpCache.Touch (entry, DateTimeOffset.UtcNow));
+            }
+            return (cached, null);
+          }
+          return ([], $"{sourceName}: HTTP 304 with no cached content");
+        }
 
         if (!response.IsSuccessStatusCode) {
           if (!IsTransientStatus (response.StatusCode)) {
@@ -129,23 +203,44 @@ public static class CalendarService {
         else {
           var html = await response.Content.ReadAsStringAsync (cancellationToken)
             .ConfigureAwait (false);
+          var hash = ConditionalHttpCache.HashContent (Encoding.UTF8.GetBytes (html));
+
+          if (entry is not null &&
+              string.Equals (entry.ContentHash, hash, StringComparison.Ordinal)) {
+            // Same body as last time: reuse the cached raw items, no parsing.
+            if (TryGetCachedItems (url, out var unchanged)) {
+              ConditionalCache.Set (url,
+                ConditionalHttpCache.CreateEntry (response, hash, DateTimeOffset.UtcNow));
+              return (unchanged, null);
+            }
+            return ([], $"{sourceName}: unchanged content with no cached items");
+          }
+
           var items = parse (html);
-          return items.Count > 0
-            ? (items, null)
-            : ([], $"{sourceName}: no events parsed");
+          if (items.Count == 0) {
+            // Empty parse is an error and must not overwrite the cached raw items.
+            return ([], $"{sourceName}: no events parsed");
+          }
+          StoreCachedItems (url, items);
+          ConditionalCache.Set (url,
+            ConditionalHttpCache.CreateEntry (response, hash, DateTimeOffset.UtcNow));
+          return (items, null);
         }
       }
       catch (HttpRequestException ex) {
         // Connection, DNS and HTTP-level transport failures are transient.
+        if (TryReuseCached ($"{sourceName}: {ex.Message}", out var cached)) return cached;
         lastError = ex;
       }
       catch (IOException ex) {
         // Stream-level transport failures (connection reset mid-read) are transient.
+        if (TryReuseCached ($"{sourceName}: {ex.Message}", out var cached)) return cached;
         lastError = ex;
       }
       catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested) {
         // The HttpClient timeout fired (not the caller): a slow source is
         // transient, so it gets the one retry.
+        if (TryReuseCached ($"{sourceName}: request timed out", out var cached)) return cached;
         lastError = new TimeoutException ($"{sourceName}: request timed out");
       }
       catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) {
@@ -160,7 +255,8 @@ public static class CalendarService {
         await Task.Delay (1500, cancellationToken).ConfigureAwait (false);
       }
     }
-    return ([], $"{sourceName}: {lastError?.Message}");
+    var error = $"{sourceName}: {lastError?.Message}";
+    return TryReuseCached (error, out var fallback) ? fallback : ([], error);
   }
 
   // MQL5 provides coverage (surrounding week, no impact levels); FXEmpire

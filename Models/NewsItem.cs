@@ -4,7 +4,7 @@ using System.Text.RegularExpressions;
 
 namespace ChartAnalysis.Models;
 
-/// <summary>One short-form headline shown in the news list. Clicking expands it (mailbox-style).</summary>
+/// <summary>One short-form headline shown in the news list. Clicking opens it in the article summary card.</summary>
 public sealed class NewsItem : INotifyPropertyChanged {
   private string _title = "";
   private string _link = "";
@@ -66,7 +66,7 @@ public sealed class NewsItem : INotifyPropertyChanged {
   /// <summary>True for market-moving headlines (see <see cref="ImportantTitlePattern"/>); the row is highlighted.</summary>
   public bool IsImportant => _isImportant ??= ImportantTitlePattern.IsMatch (Title);
 
-  /// <summary>Whether the full-info detail area under this headline is shown.</summary>
+  /// <summary>Legacy inline-expansion state kept for compatibility; headlines now open in the article summary card instead of expanding inline.</summary>
   public bool IsExpanded {
     get => _isExpanded;
     set => SetField (ref _isExpanded, value, nameof (IsExpanded));
@@ -99,7 +99,7 @@ public sealed class NewsItem : INotifyPropertyChanged {
     }
   }
 
-  /// <summary>Full timestamp for the expanded detail view.</summary>
+  /// <summary>Full timestamp for the article summary card header.</summary>
   public string FullTimeText =>
     Published.ToLocalTime ().ToString ("dddd, d MMMM yyyy HH:mm (zzz)", CultureInfo.InvariantCulture);
 

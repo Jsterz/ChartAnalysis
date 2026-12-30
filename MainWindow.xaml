@@ -102,6 +102,13 @@
                             ToolTip="Show only important headlines"
                             Click="NewsfeedImportantButton_Click"
                             AutomationProperties.Name="Show only important headlines" />
+                    <Button x:Name="ChartHeaderRefreshButton" Content="Refresh"
+                            Style="{StaticResource BaseButton}" Height="36" MinWidth="76"
+                            Margin="0"
+                            VerticalAlignment="Center" Visibility="Collapsed"
+                            ToolTip="Reload all chart panes"
+                            Click="ChartHeaderRefreshButton_Click"
+                            AutomationProperties.Name="Refresh chart" />
                     <Button x:Name="MenuBtn"
                             Content="☰"
                             Style="{StaticResource BaseButton}"
@@ -236,11 +243,11 @@
                     </Grid.RenderTransform>
                     <Grid x:Name="AnalysisContentGrid">
                         <Grid.ColumnDefinitions>
-                            <ColumnDefinition Width="2*" MinWidth="360" />
+                            <ColumnDefinition Width="*" />
                             <ColumnDefinition Width="12" />
-                            <ColumnDefinition Width="1.15*" MinWidth="300" />
+                            <ColumnDefinition Width="*" />
                             <ColumnDefinition Width="12" />
-                            <ColumnDefinition Width="1.15*" MinWidth="300" />
+                            <ColumnDefinition Width="*" />
                         </Grid.ColumnDefinitions>
 
                         <!-- Section 1: analyzed chart. -->
@@ -653,23 +660,18 @@
                         Background="Transparent" BorderThickness="0">
 
                     <Grid>
-                        <!-- Economic calendar | News feed, always side by side.
+                        <!-- Economic calendar | News feed | Article summary, always side by side.
                              Status info now lives in the main status bar (top). -->
                         <Grid Margin="0">
-                            <!-- Newsfeed layout: two cards (Economic calendar | News feed)
-                                 with a 12 px gutter at full width; rearranged by
-                                 UpdateNewsfeedLayout as the window narrows (see
-                                 MainWindow.xaml.cs). The grid has a fixed 3x3 definition set;
-                                 levels only reassign row/column definitions and each card's
-                                 row/column/span, so nothing is reparented and list containers,
-                                 scroll positions and splitter sizes survive narrowing. -->
+                            <!-- Newsfeed layout: three cards (Economic calendar | News feed | Article
+                                 summary) with 12 px gutters at full width. -->
                             <Grid x:Name="NewsfeedColumnsGrid">
                                 <Grid.RowDefinitions>
                                     <RowDefinition Height="*" />
-                                    <RowDefinition Height="0" />
-                                    <RowDefinition Height="0" />
                                 </Grid.RowDefinitions>
                                 <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="12" />
                                     <ColumnDefinition Width="*" />
                                     <ColumnDefinition Width="12" />
                                     <ColumnDefinition Width="2*" />
@@ -722,13 +724,13 @@
                                                                             </Border>
 
                                                                             <!-- Column headers -->
-                                                                            <Grid Grid.Row="2" Margin="28,12,14,6">
+                                                                            <Grid Grid.Row="2" Margin="17,12,14,6">
                                                                                 <Grid.ColumnDefinitions>
-                                                                                    <ColumnDefinition Width="54" />
+                                                                                    <ColumnDefinition Width="40" />
                                                                                     <ColumnDefinition Width="*" />
-                                                                                    <ColumnDefinition Width="54" />
-                                                                                    <ColumnDefinition Width="60" />
-                                                                                    <ColumnDefinition Width="50" />
+                                                                                    <ColumnDefinition Width="40" />
+                                                                                    <ColumnDefinition Width="46" />
+                                                                                    <ColumnDefinition Width="38" />
                                                                                 </Grid.ColumnDefinitions>
                                                                                 <TextBlock Grid.Column="0" Text="TIME" Style="{StaticResource NewsfeedSectionLabelStyle}" />
                                                                                 <TextBlock Grid.Column="1" Text="EVENT" Style="{StaticResource NewsfeedSectionLabelStyle}" />
@@ -787,15 +789,17 @@
                                                                                                     <!-- Main row -->
                                                                                                     <Grid Grid.Row="1">
                                                                                                         <Grid.ColumnDefinitions>
-                                                                                                            <ColumnDefinition Width="54" />
+                                                                                                            <ColumnDefinition Width="40" />
                                                                                                             <ColumnDefinition Width="*" />
-                                                                                                            <ColumnDefinition Width="54" />
-                                                                                                            <ColumnDefinition Width="60" />
-                                                                                                            <ColumnDefinition Width="50" />
+                                                                                                            <ColumnDefinition Width="40" />
+                                                                                                            <ColumnDefinition Width="46" />
+                                                                                                            <ColumnDefinition Width="38" />
                                                                                                         </Grid.ColumnDefinitions>
-                                                                                                        <TextBlock Grid.Column="0" Text="{Binding TimeText}"
-                                                                                                                   FontFamily="Consolas" FontSize="11.5"
-                                                                                                                   Foreground="{DynamicResource MutedBrush}" Margin="0,1,0,0" />
+                                                                                                        <TextBox Grid.Column="0" Text="{Binding TimeText, Mode=OneWay}"
+                                                                                                                 Style="{StaticResource SelectableTextStyle}"
+                                                                                                                 TextWrapping="NoWrap" TextChanged="SelectableText_TextChanged"
+                                                                                                                 FontFamily="Consolas" FontSize="11.5"
+                                                                                                                 Foreground="{DynamicResource MutedBrush}" Margin="0,1,0,0" />
                                                                                                         <Grid Grid.Column="1" Margin="6,0,6,0">
                                                                                                             <Grid.ColumnDefinitions>
                                                                                                                 <ColumnDefinition Width="Auto" />
@@ -824,17 +828,19 @@
                                                                                                                 </Ellipse.Style>
                                                                                                             </Ellipse>
                                                                                                             <StackPanel Grid.Column="1" Margin="8,0,0,0">
-                                                                                                                <TextBlock Text="{Binding Title}" FontSize="12.5"
-                                                                                                                           FontWeight="SemiBold" Foreground="{DynamicResource TextBrush}"
-                                                                                                                           TextWrapping="Wrap" />
-                                                                                                                <TextBlock Text="{Binding CountryDisplay}" FontSize="10"
-                                                                                                                           Foreground="{DynamicResource LabelBrush}" Margin="0,1,0,0" />
+                                                                                                                <TextBox Text="{Binding Title, Mode=OneWay}" Style="{StaticResource SelectableTextStyle}"
+                                                                                                                         TextWrapping="NoWrap" TextChanged="SelectableText_TextChanged"
+                                                                                                                         FontSize="12.5" FontWeight="SemiBold" Foreground="{DynamicResource TextBrush}" ToolTip="{Binding Title}" />
+                                                                                                                <TextBox Text="{Binding CountryDisplay, Mode=OneWay}" Style="{StaticResource SelectableTextStyle}"
+                                                                                                                         TextWrapping="NoWrap" TextChanged="SelectableText_TextChanged"
+                                                                                                                         FontSize="10" Foreground="{DynamicResource LabelBrush}" Margin="0,1,0,0" />
                                                                                                             </StackPanel>
                                                                                                         </Grid>
-                                                                                                        <TextBlock Grid.Column="2" Text="{Binding ActualDisplay}"
-                                                                                                                   FontSize="11.5" HorizontalAlignment="Right">
-                                                                                                            <TextBlock.Style>
-                                                                                                                <Style TargetType="TextBlock">
+                                                                                                        <TextBox Grid.Column="2" Text="{Binding ActualDisplay, Mode=OneWay}"
+                                                                                                                 TextWrapping="NoWrap" TextChanged="SelectableText_TextChanged"
+                                                                                                                 FontSize="11.5" HorizontalAlignment="Right">
+                                                                                                            <TextBox.Style>
+                                                                                                                <Style TargetType="TextBox" BasedOn="{StaticResource SelectableTextStyle}">
                                                                                                                     <Setter Property="Foreground" Value="{DynamicResource LabelBrush}" />
                                                                                                                     <Style.Triggers>
                                                                                                                         <DataTrigger Binding="{Binding IsPast}" Value="True">
@@ -848,14 +854,18 @@
                                                                                                                         </DataTrigger>
                                                                                                                     </Style.Triggers>
                                                                                                                 </Style>
-                                                                                                            </TextBlock.Style>
-                                                                                                        </TextBlock>
-                                                                                                        <TextBlock Grid.Column="3" Text="{Binding ExpectedDisplay}"
-                                                                                                                   FontSize="11.5" Foreground="{DynamicResource MutedBrush}"
-                                                                                                                   HorizontalAlignment="Right" />
-                                                                                                        <TextBlock Grid.Column="4" Text="{Binding PriorDisplay}"
-                                                                                                                   FontSize="11.5" Foreground="{DynamicResource LabelBrush}"
-                                                                                                                   HorizontalAlignment="Right" />
+                                                                                                            </TextBox.Style>
+                                                                                                        </TextBox>
+                                                                                                        <TextBox Grid.Column="3" Text="{Binding ExpectedDisplay, Mode=OneWay}"
+                                                                                                                 Style="{StaticResource SelectableTextStyle}"
+                                                                                                                 TextWrapping="NoWrap" TextChanged="SelectableText_TextChanged"
+                                                                                                                 FontSize="11.5" Foreground="{DynamicResource MutedBrush}"
+                                                                                                                 HorizontalAlignment="Right" />
+                                                                                                        <TextBox Grid.Column="4" Text="{Binding PriorDisplay, Mode=OneWay}"
+                                                                                                                 Style="{StaticResource SelectableTextStyle}"
+                                                                                                                 TextWrapping="NoWrap" TextChanged="SelectableText_TextChanged"
+                                                                                                                 FontSize="11.5" Foreground="{DynamicResource LabelBrush}"
+                                                                                                                 HorizontalAlignment="Right" />
                                                                                                     </Grid>
 
                                                                                                     <!-- Expanded detail -->
@@ -930,14 +940,9 @@
                                                                                         </DataTemplate>
                                                                                     </ListView.ItemTemplate>
                                                                                 </ListView>
-                                                                                <TextBlock x:Name="CalendarEmptyText" HorizontalAlignment="Center" VerticalAlignment="Center"
-                                                                                           TextAlignment="Center" Foreground="{DynamicResource MutedBrush}" TextWrapping="Wrap" Margin="30,0"
-                                                                                           Text="No events scheduled from yesterday through Sunday." />
                                                                             </Grid>
                                                                         </Grid>
                                                                     </Border>
-                                <GridSplitter x:Name="NewsfeedSplitter1" Grid.Column="1" HorizontalAlignment="Stretch"
-                                              Background="Transparent" Cursor="SizeWE" />
 <Border x:Name="NewsBorder" Grid.Column="2" Style="{StaticResource NewsfeedPanelStyle}">
                                                                         <Grid>
                                                                             <Grid.RowDefinitions>
@@ -987,9 +992,6 @@
                                                                                                                 <Setter Property="BorderBrush" Value="{DynamicResource TextBrush}" />
                                                                                                                 <Setter Property="Background" Value="{DynamicResource BorderBrush}" />
                                                                                                             </DataTrigger>
-                                                                                                            <DataTrigger Binding="{Binding IsExpanded}" Value="True">
-                                                                                                                <Setter Property="BorderBrush" Value="{DynamicResource TextBrush}" />
-                                                                                                            </DataTrigger>
                                                                                                         </Style.Triggers>
                                                                                                     </Style>
                                                                                                 </Border.Style>
@@ -999,9 +1001,12 @@
                                                                                                             <ColumnDefinition Width="*" />
                                                                                                             <ColumnDefinition Width="Auto" />
                                                                                                         </Grid.ColumnDefinitions>
-                                                                                                        <TextBlock Grid.Column="0" Text="{Binding Title}" FontSize="13.5"
-                                                                                                                   FontWeight="SemiBold" Foreground="{DynamicResource TextBrush}"
-                                                                                                                   TextWrapping="Wrap" LineHeight="18" />
+                                                                                                        <TextBox Grid.Column="0" Text="{Binding Title, Mode=OneWay}"
+                                                                                                                 Style="{StaticResource SelectableTextStyle}"
+                                                                                                                 TextChanged="SelectableText_TextChanged"
+                                                                                                                 FontSize="13.5" FontWeight="SemiBold"
+                                                                                                                 Foreground="{DynamicResource TextBrush}"
+                                                                                                                 TextBlock.LineHeight="18" />
                                                                                                         <TextBlock Grid.Column="1" Text="↗" FontSize="13" Foreground="{DynamicResource LabelBrush}"
                                                                                                                    Margin="10,1,0,0"
                                                                                                                    Visibility="{Binding HasLink, Converter={StaticResource BoolToVis}}" />
@@ -1029,45 +1034,83 @@
                                                                                                                    Foreground="{DynamicResource LabelBrush}" FontFamily="Consolas"
                                                                                                                    VerticalAlignment="Center" />
                                                                                                     </StackPanel>
-
-                                                                                                    <!-- Expanded detail (mailbox-style) -->
-                                                                                                    <StackPanel Visibility="{Binding IsExpanded, Converter={StaticResource BoolToVis}}">
-                                                                                                        <TextBlock Text="{Binding Summary}" FontSize="12.5"
-                                                                                                                   Foreground="{DynamicResource TextBrush}" TextWrapping="Wrap" LineHeight="18"
-                                                                                                                   Margin="0,9,0,0" />
-                                                                                                        <Grid Margin="0,10,0,0">
-                                                                                                            <Grid.ColumnDefinitions>
-                                                                                                                <ColumnDefinition Width="Auto" />
-                                                                                                                <ColumnDefinition Width="*" />
-                                                                                                            </Grid.ColumnDefinitions>
-                                                                                                            <Grid.RowDefinitions>
-                                                                                                                <RowDefinition Height="Auto" />
-                                                                                                                <RowDefinition Height="Auto" />
-                                                                                                            </Grid.RowDefinitions>
-                                                                                                            <TextBlock Grid.Row="0" Grid.Column="0" Text="SOURCE"
-                                                                                                                       Style="{StaticResource NewsfeedSectionLabelStyle}" Margin="0,0,14,0" />
-                                                                                                            <TextBlock Grid.Row="0" Grid.Column="1" Text="{Binding Source}"
-                                                                                                                       FontSize="12" Foreground="{DynamicResource TextBrush}" />
-                                                                                                            <TextBlock Grid.Row="1" Grid.Column="0" Text="PUBLISHED"
-                                                                                                                       Style="{StaticResource NewsfeedSectionLabelStyle}" Margin="0,4,14,0" />
-                                                                                                            <TextBlock Grid.Row="1" Grid.Column="1" Text="{Binding FullTimeText}"
-                                                                                                                       FontSize="12" Foreground="{DynamicResource TextBrush}" Margin="0,4,0,0" />
-                                                                                                        </Grid>
-                                                                                                        <Button Content="Open article ↗" HorizontalAlignment="Left"
-                                                                                                                Margin="0,12,0,0" Padding="10,4" Tag="{Binding Link}"
-                                                                                                                Click="OpenArticleButton_Click" />
-                                                                                                    </StackPanel>
                                                                                                 </StackPanel>
                                                                                             </Border>
                                                                                         </DataTemplate>
                                                                                     </ListView.ItemTemplate>
                                                                                 </ListView>
-                                                                                <TextBlock x:Name="NewsEmptyText" HorizontalAlignment="Center" VerticalAlignment="Center"
-                                                                                           TextAlignment="Center" Foreground="{DynamicResource MutedBrush}"
-                                                                                           Text="No headlines in the last 24 hours." />
                                                                             </Grid>
                                                                         </Grid>
                                                                     </Border>
+                            <Border x:Name="ArticleReaderBorder" Grid.Column="4" Style="{StaticResource NewsfeedPanelStyle}">
+                                <Grid>
+                                    <Grid.RowDefinitions>
+                                        <RowDefinition Height="Auto" />
+                                        <RowDefinition Height="*" />
+                                    </Grid.RowDefinitions>
+
+                                    <Grid Grid.Row="0" Margin="14,12,14,8">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="*" />
+                                            <ColumnDefinition Width="Auto" />
+                                        </Grid.ColumnDefinitions>
+                                        <StackPanel Grid.Column="0">
+                                            <TextBlock Text="Article summary" FontSize="15" FontWeight="SemiBold"
+                                                       Foreground="{DynamicResource TextBrush}" />
+                                            <TextBox x:Name="ArticleReaderTitleText" Text="" Visibility="Collapsed"
+                                                     Style="{StaticResource SelectableTextStyle}"
+                                                     FontSize="12.5" FontWeight="SemiBold"
+                                                     Foreground="{DynamicResource TextBrush}"
+                                                     Margin="0,4,0,0" TextWrapping="NoWrap"
+                                                     ToolTip="{Binding Text, RelativeSource={RelativeSource Self}}" />
+                                            <TextBox x:Name="ArticleReaderMetaText" Text="" Visibility="Collapsed"
+                                                     Style="{StaticResource SelectableTextStyle}"
+                                                     FontSize="11" Foreground="{DynamicResource LabelBrush}"
+                                                     Margin="0,2,0,0" TextWrapping="NoWrap" />
+                                        </StackPanel>
+                                        <Button x:Name="OpenArticleExternallyButton"
+                                                Grid.Column="1"
+                                                Content="Open in browser ↗"
+                                                Style="{StaticResource BaseButton}"
+                                                VerticalAlignment="Center" Margin="10,0,0,0"
+                                                Visibility="Collapsed"
+                                                Click="OpenArticleButton_Click"
+                                                AutomationProperties.Name="Open article in browser" />
+                                    </Grid>
+
+                                    <!-- Article card body: mode badge, status line and summary or article text. -->
+                                    <ScrollViewer Grid.Row="1"
+                                                  Margin="14,0,14,12"
+                                                  VerticalScrollBarVisibility="Auto"
+                                                  HorizontalScrollBarVisibility="Disabled"
+                                                  VerticalContentAlignment="Top" Padding="0"
+                                                  controls:AutoHideScrollBehavior.KeepScrollBarVisible="True">
+                                        <ScrollViewer.Resources>
+                                            <Style TargetType="ScrollBar" BasedOn="{StaticResource OverlayScrollBarStyle}" />
+                                        </ScrollViewer.Resources>
+                                        <StackPanel>
+                                            <Border x:Name="ArticleReaderModeBadge" Style="{StaticResource Badge}"
+                                                    Visibility="Collapsed"
+                                                    HorizontalAlignment="Left" Padding="8,2" Margin="0,0,0,8"
+                                                    Background="{DynamicResource BorderBrush}">
+                                                <TextBlock x:Name="ArticleReaderModeText" Text="ARTICLE"
+                                                           FontSize="10" FontWeight="SemiBold"
+                                                           Foreground="{DynamicResource MutedBrush}" />
+                                            </Border>
+                                            <TextBox x:Name="ArticleReaderStatusText"
+                                                     Text="" Visibility="Collapsed"
+                                                     Style="{StaticResource SelectableTextStyle}"
+                                                     FontSize="11.5" Foreground="{DynamicResource MutedBrush}"
+                                                     Margin="0,0,0,6" />
+                                            <TextBox x:Name="ArticleReaderBodyText"
+                                                     Text="" Visibility="Collapsed"
+                                                     Style="{StaticResource SelectableTextStyle}"
+                                                     FontSize="12.5" Foreground="{DynamicResource TextBrush}"
+                                                     TextBlock.LineHeight="20" />
+                                        </StackPanel>
+                                    </ScrollViewer>
+                                </Grid>
+                            </Border>
                             </Grid>
                         </Grid>
                     </Grid>
@@ -1082,9 +1125,9 @@
                         <RowDefinition Height="*" />
                     </Grid.RowDefinitions>
                     <Grid.ColumnDefinitions>
-                        <ColumnDefinition Width="2*" MinWidth="380" />
+                        <ColumnDefinition Width="3*" />
                         <ColumnDefinition Width="12" />
-                        <ColumnDefinition Width="1*" MinWidth="260" MaxWidth="420" />
+                        <ColumnDefinition Width="1*" />
                     </Grid.ColumnDefinitions>
 
                     <!-- One common card: shared symbol header, controls and three chart panes. -->
@@ -1166,7 +1209,6 @@
                             <controls:ChartView x:Name="ChartViewFiveMin" Grid.Row="1" Grid.Column="4" />
                         </Grid>
                     </Border>
-                    <GridSplitter x:Name="ChartSplitter" Grid.Row="0" Grid.Column="1" Margin="0" HorizontalAlignment="Stretch" Background="Transparent" Cursor="SizeWE" />
                     <Border x:Name="HeavyweightsBorder" Grid.Row="0" Grid.Column="2" Margin="0" Style="{StaticResource NewsfeedPanelStyle}">
                         <!-- Constituents of the selected index, highest weight first. -->
                         <Grid x:Name="HeavyweightExpandPanel" Margin="0">

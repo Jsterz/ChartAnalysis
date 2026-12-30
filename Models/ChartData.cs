@@ -34,6 +34,50 @@ public static class ChartTimeframes
         ChartTimeframe.All,
     };
 
+    /// <summary>
+    /// Returns the load priority for <paramref name="timeframe"/>; lower numbers indicate
+    /// shorter timeframes and are fetched first.
+    /// </summary>
+    public static int LoadPriority(ChartTimeframe timeframe) => timeframe switch
+    {
+        ChartTimeframe.OneDay => 0,
+        ChartTimeframe.FiveDays => 1,
+        ChartTimeframe.OneMonth => 2,
+        ChartTimeframe.ThreeMonths => 3,
+        ChartTimeframe.SixMonths => 4,
+        ChartTimeframe.YearToDate => 5,
+        ChartTimeframe.OneYear => 6,
+        ChartTimeframe.FiveYears => 7,
+        ChartTimeframe.All => 8,
+        _ => 9,
+    };
+
+    /// <summary>
+    /// Decides whether a live-refresh tick should reload the full series for
+    /// <paramref name="timeframe"/>. Returns true when no series is loaded or its last full
+    /// load time is unknown. Intraday panes (<see cref="ChartTimeframe.OneDay"/> and
+    /// <see cref="ChartTimeframe.FiveDays"/>) reload every tick; the hourly pane
+    /// (<see cref="ChartTimeframe.OneMonth"/>) reloads at most once per clock hour; daily and
+    /// coarser timeframes reload at most once per local calendar day. In between, the live
+    /// quote keeps the current bar fresh.
+    /// </summary>
+    public static bool ShouldReloadSeriesOnTick(
+        ChartTimeframe timeframe,
+        bool hasSeries,
+        DateTime? lastFullLoadAtLocal,
+        DateTime nowLocal)
+    {
+        if (!hasSeries || lastFullLoadAtLocal is null) return true;
+
+        var last = lastFullLoadAtLocal.Value;
+        return timeframe switch
+        {
+            ChartTimeframe.OneDay or ChartTimeframe.FiveDays => true,
+            ChartTimeframe.OneMonth => last.Date != nowLocal.Date || last.Hour != nowLocal.Hour,
+            _ => last.Date != nowLocal.Date,
+        };
+    }
+
     public static string Label(ChartTimeframe timeframe) => timeframe switch
     {
         ChartTimeframe.OneDay => "1D",
@@ -149,13 +193,18 @@ public readonly record struct ChartQuote(
     DateTime? Time,
     string Source);
 
-/// <summary>Provider symbols for one instrument shown in the chart view.</summary>
+/// <summary>
+/// Provider symbols for one instrument shown in the chart view. <see cref="EastmoneySymbol"/>
+/// is the Eastmoney secid (for example <c>100.HSI</c> or <c>116.00700</c>), or blank when the
+/// instrument has no Eastmoney mapping.
+/// </summary>
 public sealed record ChartSymbol(
     string Key,
     string DisplayName,
     string YahooSymbol,
     string TencentSymbol,
-    string StooqSymbol);
+    string StooqSymbol,
+    string EastmoneySymbol = "");
 
 /// <summary>Which indicator overlays and panels are enabled for a chart render.</summary>
 public readonly record struct ChartRenderOptions(

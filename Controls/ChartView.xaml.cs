@@ -19,10 +19,15 @@ public partial class ChartView : UserControl
 {
     private const int RequestTimeoutSeconds = 20;
     private const int LiveBadgeMinutes = 20;
+    private const int MaxAutoRetryCount = 2;
+
+    /// <summary>Delay before automatically retrying a failed chart load.</summary>
+    internal static TimeSpan AutoRetryDelay => TimeSpan.FromSeconds(3);
 
     private readonly ChartDataService _dataService = new();
     private readonly ChartSeriesCache _seriesCache = new();
     private readonly DispatcherTimer _liveTimer;
+    private readonly DispatcherTimer _retryTimer;
     private TimeSpan _refreshInterval = TimeSpan.FromSeconds(60);
 
     private MarketIndex? _market;
@@ -37,10 +42,12 @@ public partial class ChartView : UserControl
     private bool _syncingToggles;
     private bool _refreshing;
     private bool _liveTickInFlight;
-    private bool _isActive;
+    private bool _lastLoadFailed;
     private int _requestId;
+    private int _autoRetries;
     private CancellationTokenSource? _loadCts;
     private DateTime? _lastSeriesAt;
+    private DateTime? _lastFullLoadAt;
 
     public ChartView()
     {
@@ -48,6 +55,9 @@ public partial class ChartView : UserControl
 
         _liveTimer = new DispatcherTimer { Interval = _refreshInterval };
         _liveTimer.Tick += LiveTimer_Tick;
+
+        _retryTimer = new DispatcherTimer();
+        _retryTimer.Tick += RetryTimer_Tick;
 
         var timeframeStyle = FindResource("ChartTimeframeButtonStyle") as Style;
         _syncingTimeframes = true;
@@ -101,10 +111,14 @@ public partial class ChartView : UserControl
     {
         ArgumentNullException.ThrowIfNull(symbol);
 
+        _autoRetries = 0;
+        _retryTimer.Stop();
         _symbol = symbol;
         _series = null;
         _renderData = null;
         _lastSeriesAt = null;
+        _lastFullLoadAt = null;
+        _lastLoadFailed = false;
         SymbolTitleText.Text = symbol.DisplayName;
         UpdateSubtitle();
         HeaderChanged?.Invoke(this, EventArgs.Empty);
@@ -144,7 +158,26 @@ public partial class ChartView : UserControl
 
     public string DisplayName => string.IsNullOrWhiteSpace(_symbol.DisplayName) ? "Chart" : _symbol.DisplayName;
 
-    public string DataSourceLabel => string.IsNullOrWhiteSpace(_series?.Source) ? "Data source pending" : _series.Source;
+    public string DataSourceLabel => _series is null && _lastLoadFailed
+        ? "Data source unavailable"
+        : FormatSourceLabel(_series?.Source, _series?.IsIntraday ?? false);
+
+    internal static string FormatSourceLabel(string? source, bool isIntraday)
+    {
+        if (string.IsNullOrWhiteSpace(source)) return "Data source pending";
+        if (isIntraday && string.Equals(source, "Yahoo Finance", StringComparison.Ordinal))
+        {
+            return "Yahoo Finance (delayed)";
+        }
+
+        return source;
+    }
+
+    internal static bool IsDelayedSource(string? source, bool isIntraday)
+    {
+        return isIntraday
+            && string.Equals(source, "Yahoo Finance", StringComparison.OrdinalIgnoreCase);
+    }
 
     public string LastPriceDisplay => LastPriceText.Text;
 
@@ -158,6 +191,8 @@ public partial class ChartView : UserControl
 
     public void ConfigureFixedTimeframe(ChartTimeframe timeframe, string label)
     {
+        _autoRetries = 0;
+        _retryTimer.Stop();
         _fixedTimeframeLabel = label;
         TimeframePanel.Visibility = Visibility.Collapsed;
 
@@ -184,6 +219,8 @@ public partial class ChartView : UserControl
             _series = null;
             _renderData = null;
             _lastSeriesAt = null;
+            _lastFullLoadAt = null;
+            _lastLoadFailed = false;
         }
 
         UpdateSubtitle();
@@ -200,6 +237,8 @@ public partial class ChartView : UserControl
 
     public void SetTimeframe(ChartTimeframe timeframe)
     {
+        _autoRetries = 0;
+        _retryTimer.Stop();
         _syncingTimeframes = true;
         try
         {
@@ -225,6 +264,8 @@ public partial class ChartView : UserControl
             _series = null;
             _renderData = null;
             _lastSeriesAt = null;
+            _lastFullLoadAt = null;
+            _lastLoadFailed = false;
         }
 
         UpdateSubtitle();
@@ -262,36 +303,65 @@ public partial class ChartView : UserControl
     public void SetRefreshInterval(TimeSpan interval)
     {
         if (interval < TimeSpan.Zero) interval = TimeSpan.Zero;
-        if (_refreshInterval == interval) return;
 
         _refreshInterval = interval;
         _liveTimer.Stop();
         if (_refreshInterval > TimeSpan.Zero)
         {
             _liveTimer.Interval = _refreshInterval;
-            if (_isActive) _liveTimer.Start();
+            _liveTimer.Start();
         }
     }
 
+    /// <summary>
+    /// Marks the view as active or inactive. When <paramref name="active"/> is true any
+    /// missing or stale data is loaded on demand; the live timer runs whenever an interval
+    /// is configured, independent of the visible section.
+    /// </summary>
     public void SetActive(bool active)
     {
-        _isActive = active;
-        if (active)
+        if (active) _ = RefreshIfStaleAsync();
+    }
+
+    public async Task RefreshIfStaleAsync()
+    {
+        if (string.IsNullOrWhiteSpace(_symbol.Key)) return;
+
+        if (IsMarketClosed)
         {
-            if (_refreshInterval > TimeSpan.Zero) _liveTimer.Start();
-            if (_series is null)
+            if (_series is null && !TryShowCachedSeries(_symbol, _timeframe))
             {
-                if (IsMarketClosed && TryShowCachedSeries(_symbol, _timeframe)) return;
-                _ = RefreshAsync(force: false);
+                await RefreshAsync(force: false);
             }
+
+            return;
         }
-        else
+
+        if (_series is null || IsSeriesStale(_lastSeriesAt, _refreshInterval, DateTime.UtcNow))
         {
-            _liveTimer.Stop();
+            await RefreshAsync(force: false);
         }
     }
 
-    public async Task RefreshAsync(bool force = false)
+    internal static bool IsSeriesStale(DateTime? lastSeriesAtUtc, TimeSpan refreshInterval, DateTime utcNow)
+    {
+        return lastSeriesAtUtc is null
+            || (refreshInterval > TimeSpan.Zero && utcNow - lastSeriesAtUtc.Value >= refreshInterval);
+    }
+
+    /// <summary>
+    /// Returns <paramref name="current"/> only when it belongs to the requested symbol key
+    /// and timeframe, so an incremental update can safely merge into it.
+    /// </summary>
+    internal static ChartSeries? KnownSeriesFor(ChartSeries? current, ChartSymbol symbol, ChartTimeframe timeframe)
+    {
+        if (current is null) return null;
+        if (current.Timeframe != timeframe) return null;
+        if (!string.Equals(current.Symbol, symbol.Key, StringComparison.Ordinal)) return null;
+        return current;
+    }
+
+    public async Task RefreshAsync(bool force = false, bool forceFullRefresh = false)
     {
         if (string.IsNullOrWhiteSpace(_symbol.Key)) return;
         if (_refreshing && !force) return;
@@ -299,10 +369,13 @@ public partial class ChartView : UserControl
         var requestId = ++_requestId;
         var symbol = _symbol;
         var timeframe = _timeframe;
+        var known = KnownSeriesFor(_series, symbol, timeframe);
 
-        var cts = new CancellationTokenSource(TimeSpan.FromSeconds(RequestTimeoutSeconds));
+        _retryTimer.Stop();
+
+        var queueCts = new CancellationTokenSource();
         var previousCts = _loadCts;
-        _loadCts = cts;
+        _loadCts = queueCts;
         if (previousCts is not null)
         {
             previousCts.Cancel();
@@ -314,10 +387,27 @@ public partial class ChartView : UserControl
 
         try
         {
-            var series = await _dataService.GetSeriesAsync(symbol, timeframe, cts.Token);
+            // The scheduler serializes loads across panes; the request timeout only starts
+            // once the scheduler grants the slot so queue wait time never counts against it.
+            var series = await ChartLoadScheduler.Shared.RunAsync(
+                ChartTimeframes.LoadPriority(timeframe),
+                async token =>
+                {
+                    using var requestCts = CancellationTokenSource.CreateLinkedTokenSource(token);
+                    requestCts.CancelAfter(TimeSpan.FromSeconds(RequestTimeoutSeconds));
+                    try
+                    {
+                        return await _dataService.GetSeriesUpdateAsync(symbol, timeframe, known, forceFullRefresh, requestCts.Token);
+                    }
+                    catch (OperationCanceledException) when (requestCts.IsCancellationRequested && !token.IsCancellationRequested)
+                    {
+                        return null;
+                    }
+                },
+                queueCts.Token);
 
             if (requestId != _requestId
-                || cts.IsCancellationRequested
+                || queueCts.IsCancellationRequested
                 || !string.Equals(_symbol.Key, symbol.Key, StringComparison.Ordinal)
                 || _timeframe != timeframe)
             {
@@ -326,22 +416,24 @@ public partial class ChartView : UserControl
 
             if (series is null)
             {
-                _series = null;
-                _renderData = null;
-                _lastSeriesAt = null;
-                Chart.SetData(null);
-                ClearPriceHeader();
-                LiveBadge.Visibility = Visibility.Collapsed;
+                // Keep the chart currently on screen; retry shortly instead of blanking it.
+                _lastLoadFailed = true;
                 UpdateSubtitle();
+                HeaderChanged?.Invoke(this, EventArgs.Empty);
                 SetStatus(
-                    $"No chart data returned by Yahoo Finance, Tencent or Stooq for {symbol.DisplayName}. Check the connection and press Refresh.",
+                    $"Chart data unavailable for {symbol.DisplayName} {ChartTimeframes.Label(timeframe)} - retrying…",
                     danger: true);
+                ScheduleAutoRetry(requestId);
                 return;
             }
 
+            _autoRetries = 0;
+            _retryTimer.Stop();
+            _lastLoadFailed = false;
             _series = series.WithDisplayName(symbol.DisplayName);
             _seriesCache.Store(symbol, timeframe, series);
             _lastSeriesAt = DateTime.UtcNow;
+            _lastFullLoadAt = DateTime.UtcNow;
             _renderData = TechnicalIndicators.BuildRenderData(_series, _options);
             Chart.SetData(_renderData);
 
@@ -364,24 +456,65 @@ public partial class ChartView : UserControl
             HeaderChanged?.Invoke(this, EventArgs.Empty);
             SetStatus($"Updated {DateTime.Now:HH:mm:ss} · {_series.Bars.Count} bars · {_series.Source}");
         }
-        catch (OperationCanceledException) when (requestId != _requestId || cts.IsCancellationRequested)
+        catch (OperationCanceledException) when (requestId != _requestId || queueCts.IsCancellationRequested)
         {
-            // Superseded by a newer request, or cancelled/timed out.
+            // Superseded by a newer request or a symbol/timeframe change.
         }
         catch (Exception ex)
         {
-            if (requestId != _requestId || cts.IsCancellationRequested) return;
+            if (requestId != _requestId || queueCts.IsCancellationRequested) return;
+            _lastLoadFailed = true;
+            UpdateSubtitle();
+            HeaderChanged?.Invoke(this, EventArgs.Empty);
             SetStatus($"Chart data unavailable: {ex.Message}", danger: true);
+            ScheduleAutoRetry(requestId);
         }
         finally
         {
-            cts.Dispose();
+            queueCts.Dispose();
             if (requestId == _requestId)
             {
                 _refreshing = false;
-                if (ReferenceEquals(_loadCts, cts)) _loadCts = null;
+                if (ReferenceEquals(_loadCts, queueCts)) _loadCts = null;
             }
         }
+    }
+
+    /// <summary>
+    /// Decides whether a failed load should be retried automatically. Retries happen only
+    /// while the market is open, for the still-current request, and below the retry limit.
+    /// </summary>
+    internal static bool ShouldAutoRetry(bool marketOpen, bool superseded, int attempts)
+    {
+        return marketOpen && !superseded && attempts < MaxAutoRetryCount;
+    }
+
+    /// <summary>
+    /// Decides whether a failed load with an empty pane (no series on screen yet) should
+    /// schedule another auto-retry. Unlike <see cref="ShouldAutoRetry"/>, the attempt limit
+    /// does not apply: the pane keeps retrying while the market is open until data arrives.
+    /// </summary>
+    internal static bool ShouldAutoRetryEmptyChart(bool marketOpen) => marketOpen;
+
+    private void ScheduleAutoRetry(int requestId)
+    {
+        if (requestId != _requestId) return;
+        var retry = _series is null
+            ? ShouldAutoRetryEmptyChart(!IsMarketClosed)
+            : ShouldAutoRetry(!IsMarketClosed, superseded: false, _autoRetries);
+        if (!retry) return;
+
+        _autoRetries++;
+        _retryTimer.Stop();
+        _retryTimer.Interval = AutoRetryDelay;
+        _retryTimer.Start();
+    }
+
+    private void RetryTimer_Tick(object? sender, EventArgs e)
+    {
+        _retryTimer.Stop();
+        if (_refreshing) return;
+        _ = RefreshAsync(force: false);
     }
 
     public async Task<ChartRenderData?> GetRenderDataAsync(CancellationToken cancellationToken)
@@ -422,7 +555,7 @@ public partial class ChartView : UserControl
 
     private async void LiveTimer_Tick(object? sender, EventArgs e)
     {
-        if (!_isActive || _refreshing || _liveTickInFlight) return;
+        if (_refreshing || _liveTickInFlight) return;
 
         var symbol = _symbol;
         if (string.IsNullOrWhiteSpace(symbol.Key)) return;
@@ -431,8 +564,7 @@ public partial class ChartView : UserControl
         {
             // Never poll live quotes while the market is closed: reuse the cached
             // series, or load it once when nothing is on screen yet.
-            if (TryShowCachedSeries(symbol, _timeframe)) return;
-            if (_series is null) _ = RefreshAsync(force: false);
+            if (_series is null && !TryShowCachedSeries(symbol, _timeframe)) _ = RefreshAsync(force: false);
             return;
         }
 
@@ -445,24 +577,23 @@ public partial class ChartView : UserControl
             ChartQuote? quote = null;
             try
             {
-                quote = await _dataService.GetLiveQuoteAsync(symbol, CancellationToken.None);
+                quote = await _dataService.GetLiveQuoteAsync(symbol, _series?.Source ?? "", CancellationToken.None);
             }
             catch
             {
                 // Live quotes are best-effort; the periodic full refresh recovers.
             }
 
-            // Discard the quote if the view was deactivated, switched timeframe/symbol,
-            // or a full refresh superseded it while the quote request was in flight.
-            if (!_isActive
-                || _timeframe != timeframe
+            // Discard the quote if the view switched timeframe/symbol, or a full refresh
+            // superseded it while the quote request was in flight.
+            if (_timeframe != timeframe
                 || requestId != _requestId
                 || !string.Equals(_symbol.Key, symbol.Key, StringComparison.Ordinal))
             {
                 return;
             }
 
-            if (quote.HasValue && _series is not null)
+            if (quote.HasValue && _series is not null && ChartDataService.CanApplyLiveQuote(_series, quote.Value))
             {
                 var liveQuote = quote.Value;
                 _series = ChartDataService.ApplyLiveQuote(_series, liveQuote);
@@ -475,9 +606,12 @@ public partial class ChartView : UserControl
                     $"Live · {liveQuote.Price.ToString("0.##", CultureInfo.InvariantCulture)} · {DateTime.Now:HH:mm:ss} · {liveQuote.Source}");
             }
 
-            // Reload the series on every configured refresh tick so the chart stays in step
-            // with the shared Automatic refresh interval.
-            await RefreshAsync(force: false);
+            // Reload the series only when its bar period has advanced; the live quote above
+            // keeps the current bar fresh in between.
+            if (ChartTimeframes.ShouldReloadSeriesOnTick(timeframe, _series is not null, _lastFullLoadAt?.ToLocalTime(), DateTime.Now))
+            {
+                await RefreshAsync(force: false);
+            }
         }
         finally
         {
@@ -494,6 +628,10 @@ public partial class ChartView : UserControl
     {
         if (!_seriesCache.TryGet(symbol, timeframe, out var cached)) return false;
 
+        _autoRetries = 0;
+        _retryTimer.Stop();
+        _lastLoadFailed = false;
+
         var previousCts = _loadCts;
         _loadCts = null;
         if (previousCts is not null)
@@ -507,6 +645,7 @@ public partial class ChartView : UserControl
 
         _series = cached.WithDisplayName(symbol.DisplayName);
         _lastSeriesAt = cached.FetchedAtUtc;
+        _lastFullLoadAt = cached.FetchedAtUtc;
         _renderData = TechnicalIndicators.BuildRenderData(_series, _options);
         Chart.SetData(_renderData);
 
@@ -572,7 +711,11 @@ public partial class ChartView : UserControl
 
     private void UpdateSubtitle()
     {
-        ChartSubtitleText.Text = $"{_fixedTimeframeLabel ?? ChartTimeframes.Label(_timeframe)} · {_series?.Source ?? "—"}";
+        var source = _series?.Source;
+        var isIntraday = _series?.IsIntraday ?? false;
+        ChartSubtitleText.Text = $"{_fixedTimeframeLabel ?? ChartTimeframes.Label(_timeframe)} · {FormatSourceLabel(source, isIntraday)}";
+        DelayBadge.Visibility = IsDelayedSource(source, isIntraday) ? Visibility.Visible : Visibility.Collapsed;
+        DelayBadge.ToolTip ??= "Yahoo Finance intraday data is delayed by about 15 minutes.";
     }
 
     private void SetStatus(string text, bool danger = false)
@@ -586,7 +729,7 @@ public partial class ChartView : UserControl
 
     private void ChartRefreshButton_Click(object sender, RoutedEventArgs e)
     {
-        _ = RefreshAsync(force: true);
+        _ = RefreshAsync(force: true, forceFullRefresh: true);
     }
 
     private void TimeframeButton_Checked(object sender, RoutedEventArgs e)
@@ -595,10 +738,14 @@ public partial class ChartView : UserControl
         if (sender is not FrameworkElement { Tag: ChartTimeframe timeframe }) return;
         if (timeframe == _timeframe) return;
 
+        _autoRetries = 0;
+        _retryTimer.Stop();
         _timeframe = timeframe;
         _series = null;
         _renderData = null;
         _lastSeriesAt = null;
+        _lastFullLoadAt = null;
+        _lastLoadFailed = false;
         UpdateSubtitle();
         if (!IsMarketClosed || !TryShowCachedSeries(_symbol, _timeframe))
         {

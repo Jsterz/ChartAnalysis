@@ -32,6 +32,12 @@ public sealed class NewsfeedSettings {
   /// <summary>Automatic news refresh interval in seconds. 0 means no automatic updates.</summary>
   public int RefreshIntervalSeconds { get; set; } = 60;
 
+  /// <summary>
+  /// The newsfeed "Important only" filter, selected by default, persisted in ChartAnalysis.json;
+  /// files without the property deserialize as true.
+  /// </summary>
+  public bool ImportantOnly { get; set; } = true;
+
   public NewsfeedSettings Clone () => (NewsfeedSettings)MemberwiseClone ();
 
   /// <summary>0 (off) or between 10 seconds and 24 hours is valid.</summary>

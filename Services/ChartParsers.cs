@@ -31,6 +31,15 @@ public static class ChartParsers
         "yyyy/MM/dd HH:mm:ss",
     };
 
+    private static readonly string[] EastmoneyTimeFormats =
+    {
+        "yyyy-MM-dd HH:mm",
+        "yyyy-MM-dd HH:mm:ss",
+        "yyyy-MM-dd",
+    };
+
+    private static readonly TimeSpan ChinaStandardTimeOffset = TimeSpan.FromHours(8);
+
     /// <summary>
     /// Parses a Yahoo Finance v8 chart response into a <see cref="ChartSeries"/>.
     /// Returns null when the JSON is invalid, has no chart result, or yields no bars.
@@ -233,6 +242,133 @@ public static class ChartParsers
     }
 
     /// <summary>
+    /// Parses a Tencent multi-day minute response (<c>data[symbol].data[]</c> with a
+    /// <c>date</c> and <c>HHmm price cumVolume cumAmount</c> rows) into real-time
+    /// <paramref name="barMinutes"/> OHLCV bars in exchange local time. Each bucket opens at
+    /// its first price, tracks the high/low across the bucket and closes at the last price;
+    /// volume is the sum of the per-minute cumulative-volume deltas (reset per day).
+    /// Malformed JSON yields an empty list.
+    /// </summary>
+    public static IReadOnlyList<PriceBar> ParseTencentMinuteBars(
+        string json,
+        string tencentSymbol,
+        int barMinutes = 5)
+    {
+        if (string.IsNullOrWhiteSpace(json)
+            || string.IsNullOrWhiteSpace(tencentSymbol)
+            || barMinutes < 1)
+        {
+            return Array.Empty<PriceBar>();
+        }
+
+        try
+        {
+            using var document = JsonDocument.Parse(json);
+            var root = document.RootElement;
+            if (!TryGetPropertyIgnoreCase(root, "data", out var data)
+                || data.ValueKind != JsonValueKind.Object
+                || !TryGetPropertyIgnoreCase(data, tencentSymbol.Trim(), out var stock)
+                || stock.ValueKind != JsonValueKind.Object
+                || !TryGetPropertyIgnoreCase(stock, "data", out var days)
+                || days.ValueKind != JsonValueKind.Array)
+            {
+                return Array.Empty<PriceBar>();
+            }
+
+            var bars = new List<PriceBar>();
+            foreach (var day in days.EnumerateArray())
+            {
+                if (day.ValueKind != JsonValueKind.Object
+                    || !TryGetPropertyIgnoreCase(day, "date", out var dateElement)
+                    || dateElement.ValueKind != JsonValueKind.String
+                    || !TryGetPropertyIgnoreCase(day, "data", out var rows)
+                    || rows.ValueKind != JsonValueKind.Array)
+                {
+                    continue;
+                }
+
+                var dateText = (dateElement.GetString() ?? string.Empty).Trim();
+                if (!DateTime.TryParseExact(
+                        dateText,
+                        "yyyyMMdd",
+                        CultureInfo.InvariantCulture,
+                        DateTimeStyles.None,
+                        out var date))
+                {
+                    continue;
+                }
+
+                var bucketStart = DateTime.MinValue;
+                double open = 0, high = 0, low = 0, close = 0, volume = 0;
+                var hasBucket = false;
+                double? previousCumulativeVolume = null;
+
+                foreach (var row in rows.EnumerateArray())
+                {
+                    if (row.ValueKind != JsonValueKind.String) continue;
+
+                    var fields = (row.GetString() ?? string.Empty)
+                        .Split(' ', StringSplitOptions.RemoveEmptyEntries);
+                    if (fields.Length < 3) continue;
+
+                    if (!DateTime.TryParseExact(
+                            dateText + fields[0].Trim(),
+                            "yyyyMMddHHmm",
+                            CultureInfo.InvariantCulture,
+                            DateTimeStyles.None,
+                            out var minute))
+                    {
+                        continue;
+                    }
+
+                    // Row layout: time, price, cumulative volume, cumulative amount.
+                    if (!TryParsePositive(fields[1], out var price)) continue;
+                    if (!TryParseFinite(fields[2], out var cumulativeVolume)) continue;
+
+                    var minuteVolume = previousCumulativeVolume is { } previous
+                        ? Math.Max(0, cumulativeVolume - previous)
+                        : Math.Max(0, cumulativeVolume);
+                    previousCumulativeVolume = cumulativeVolume;
+
+                    var minuteOfDay = (minute.Hour * 60) + minute.Minute;
+                    var bucket = date.AddMinutes((minuteOfDay / barMinutes) * barMinutes);
+
+                    if (!hasBucket || bucket != bucketStart)
+                    {
+                        if (hasBucket)
+                        {
+                            bars.Add(new PriceBar(bucketStart, open, high, low, close, volume));
+                        }
+
+                        bucketStart = bucket;
+                        open = high = low = close = price;
+                        volume = minuteVolume;
+                        hasBucket = true;
+                    }
+                    else
+                    {
+                        high = Math.Max(high, price);
+                        low = Math.Min(low, price);
+                        close = price;
+                        volume += minuteVolume;
+                    }
+                }
+
+                if (hasBucket)
+                {
+                    bars.Add(new PriceBar(bucketStart, open, high, low, close, volume));
+                }
+            }
+
+            return bars.OrderBy(bar => bar.Time).ToList();
+        }
+        catch
+        {
+            return Array.Empty<PriceBar>();
+        }
+    }
+
+    /// <summary>
     /// Parses one Tencent quote line (<c>v_symbol="field0~field1~..."</c>) into a
     /// <see cref="ChartQuote"/>. Returns null when no valid price is present.
     /// </summary>
@@ -276,6 +412,172 @@ public static class ChartParsers
         }
 
         return null;
+    }
+
+    /// <summary>
+    /// Parses an Eastmoney kline response (<c>data.klines</c> strings of
+    /// <c>date,open,close,high,low,volume,amount,amplitude</c>) into ascending bars.
+    /// Returns null when the JSON is invalid, has no valid bars, or the symbol is null.
+    /// </summary>
+    public static ChartSeries? ParseEastmoneyKline(
+        string json,
+        ChartSymbol symbol,
+        ChartTimeframe timeframe,
+        DateTime fetchedAtUtc)
+    {
+        if (string.IsNullOrWhiteSpace(json) || symbol is null) return null;
+
+        try
+        {
+            using var document = JsonDocument.Parse(json);
+            var root = document.RootElement;
+            if (!TryGetPropertyIgnoreCase(root, "data", out var data)
+                || data.ValueKind != JsonValueKind.Object
+                || !TryGetPropertyIgnoreCase(data, "klines", out var klines)
+                || klines.ValueKind != JsonValueKind.Array)
+            {
+                return null;
+            }
+
+            double? previousClose = null;
+            if (TryGetPropertyIgnoreCase(data, "preKPrice", out var preKPrice)
+                && TryReadDouble(preKPrice, out var parsedPrevious)
+                && double.IsFinite(parsedPrevious)
+                && parsedPrevious > 0)
+            {
+                previousClose = parsedPrevious;
+            }
+
+            var bars = new List<PriceBar>(klines.GetArrayLength());
+            foreach (var row in klines.EnumerateArray())
+            {
+                if (row.ValueKind != JsonValueKind.String) continue;
+
+                var fields = (row.GetString() ?? string.Empty).Split(',');
+                if (fields.Length < 6) continue;
+
+                if (!DateTime.TryParseExact(
+                        fields[0].Trim(),
+                        EastmoneyTimeFormats,
+                        CultureInfo.InvariantCulture,
+                        DateTimeStyles.None,
+                        out var time))
+                {
+                    continue;
+                }
+
+                // Fields: date, open, close, high, low, volume, amount, amplitude.
+                if (!TryParsePositive(fields[1], out var open)
+                    || !TryParsePositive(fields[2], out var close)
+                    || !TryParsePositive(fields[3], out var high)
+                    || !TryParsePositive(fields[4], out var low))
+                {
+                    continue;
+                }
+
+                if (!TryParseFinite(fields[5], out var volume)) continue;
+
+                bars.Add(new PriceBar(
+                    DateTime.SpecifyKind(time, DateTimeKind.Unspecified),
+                    open,
+                    high,
+                    low,
+                    close,
+                    volume));
+            }
+
+            if (bars.Count == 0) return null;
+
+            var ordered = bars.OrderBy(bar => bar.Time).ToList();
+            return new ChartSeries(
+                symbol.Key,
+                symbol.DisplayName,
+                timeframe,
+                ordered,
+                "Eastmoney",
+                fetchedAtUtc,
+                ChartTimeframes.IsIntraday(timeframe),
+                ChartTimeframes.BarMinutes(timeframe),
+                previousClose);
+        }
+        catch
+        {
+            return null;
+        }
+    }
+
+    /// <summary>
+    /// Parses an Eastmoney quote response (<c>data.f43</c> price, optional <c>f60</c>
+    /// previous close and <c>f86</c> Unix-seconds time) into a <see cref="ChartQuote"/>.
+    /// Returns null when the data object or a valid price is missing.
+    /// </summary>
+    public static ChartQuote? ParseEastmoneyQuote(string json)
+    {
+        if (string.IsNullOrWhiteSpace(json)) return null;
+
+        try
+        {
+            using var document = JsonDocument.Parse(json);
+            var root = document.RootElement;
+            if (!TryGetPropertyIgnoreCase(root, "data", out var data)
+                || data.ValueKind != JsonValueKind.Object
+                || !TryGetPropertyIgnoreCase(data, "f43", out var priceElement)
+                || !TryReadDouble(priceElement, out var price)
+                || !double.IsFinite(price)
+                || price <= 0)
+            {
+                return null;
+            }
+
+            double? previousClose = null;
+            if (TryGetPropertyIgnoreCase(data, "f60", out var previousElement)
+                && TryReadDouble(previousElement, out var previous)
+                && double.IsFinite(previous)
+                && previous > 0)
+            {
+                previousClose = previous;
+            }
+
+            DateTime? time = null;
+            if (TryGetPropertyIgnoreCase(data, "f86", out var timeElement)
+                && TryReadDouble(timeElement, out var unixValue)
+                && double.IsFinite(unixValue)
+                && unixValue > 0
+                && unixValue >= MinUnixSeconds
+                && unixValue <= MaxUnixSeconds - (long)ChinaStandardTimeOffset.TotalSeconds)
+            {
+                try
+                {
+                    var unix = (long)unixValue;
+                    time = DateTimeOffset.FromUnixTimeSeconds(unix)
+                        .ToOffset(ChinaStandardTimeOffset)
+                        .DateTime;
+                }
+                catch (ArgumentOutOfRangeException)
+                {
+                    time = null;
+                }
+            }
+
+            return new ChartQuote(price, previousClose, time, "Eastmoney");
+        }
+        catch
+        {
+            return null;
+        }
+    }
+
+    private static bool TryParseFinite(string? text, out double value)
+    {
+        value = 0;
+        if (string.IsNullOrWhiteSpace(text)) return false;
+
+        return double.TryParse(
+                   text.Trim(),
+                   NumberStyles.Float,
+                   CultureInfo.InvariantCulture,
+                   out value)
+               && double.IsFinite(value);
     }
 
     private static bool TryParseTencentTime(string? token, out DateTime time)

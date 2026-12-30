@@ -28,7 +28,8 @@ public static class ChartSymbolResolver
                     index.Name,
                     index.ChartYahooSymbol,
                     index.ChartQuoteSymbol,
-                    "");
+                    "",
+                    ToEastmoneySymbol(index.ChartQuoteSymbol));
             }
         }
 
@@ -37,6 +38,51 @@ public static class ChartSymbolResolver
             symbol,
             StockQuoteService.ToYahooSymbol(symbol) ?? "",
             symbol,
-            StockQuoteService.ToStooqSymbol(symbol) ?? "");
+            StockQuoteService.ToStooqSymbol(symbol) ?? "",
+            ToEastmoneySymbol(symbol));
+    }
+
+    /// <summary>
+    /// Maps a quote-feed symbol to its Eastmoney secid (for example <c>hkHSI</c> to
+    /// <c>100.HSI</c>, <c>hk00700</c> to <c>116.00700</c>, <c>sh600519</c> to <c>1.600519</c>
+    /// and <c>sz000001</c> to <c>0.000001</c>). Returns an empty string when unsupported.
+    /// </summary>
+    internal static string ToEastmoneySymbol(string? quoteSymbol)
+    {
+        var symbol = (quoteSymbol ?? string.Empty).Trim();
+        if (symbol.Length == 0) return "";
+
+        if (string.Equals(symbol, "hkHSI", StringComparison.OrdinalIgnoreCase)) return "100.HSI";
+        if (string.Equals(symbol, "sh000001", StringComparison.OrdinalIgnoreCase)) return "1.000001";
+
+        if (symbol.StartsWith("hk", StringComparison.OrdinalIgnoreCase))
+        {
+            var digits = symbol.Substring(2);
+            if (digits.Length == 5 && AllDigits(digits)) return "116." + digits;
+        }
+
+        if (symbol.StartsWith("sh", StringComparison.OrdinalIgnoreCase))
+        {
+            var digits = symbol.Substring(2);
+            if (digits.Length == 6 && AllDigits(digits)) return "1." + digits;
+        }
+
+        if (symbol.StartsWith("sz", StringComparison.OrdinalIgnoreCase))
+        {
+            var digits = symbol.Substring(2);
+            if (digits.Length == 6 && AllDigits(digits)) return "0." + digits;
+        }
+
+        return "";
+    }
+
+    private static bool AllDigits(string value)
+    {
+        foreach (var c in value)
+        {
+            if (c < '0' || c > '9') return false;
+        }
+
+        return true;
     }
 }

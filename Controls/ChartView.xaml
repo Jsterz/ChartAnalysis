@@ -55,6 +55,17 @@
                                    FontSize="9.5"
                                    Foreground="{DynamicResource SuccessBrush}" />
                     </Border>
+                    <Border x:Name="DelayBadge"
+                            Background="{DynamicResource WarningPillBrush}"
+                            CornerRadius="6"
+                            Padding="6,1"
+                            Margin="6,0,0,0"
+                            VerticalAlignment="Center"
+                            Visibility="Collapsed">
+                        <TextBlock Text="DELAYED"
+                                   FontSize="9.5"
+                                   Foreground="{DynamicResource WarningBrush}" />
+                    </Border>
                     <TextBlock x:Name="LastPriceText"
                                FontSize="18"
                                FontWeight="SemiBold"

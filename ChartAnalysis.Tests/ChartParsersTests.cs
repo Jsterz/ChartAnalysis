@@ -17,6 +17,7 @@ public sealed class ChartParsersTests
         Assert.AreEqual("^HSI", symbol.YahooSymbol);
         Assert.AreEqual("hkHSI", symbol.TencentSymbol);
         Assert.AreEqual("", symbol.StooqSymbol);
+        Assert.AreEqual("100.HSI", symbol.EastmoneySymbol);
     }
 
     [TestMethod]
@@ -29,6 +30,7 @@ public sealed class ChartParsersTests
         Assert.AreEqual("^HSI", symbol.YahooSymbol);
         Assert.AreEqual("hkHSI", symbol.TencentSymbol);
         Assert.AreEqual("", symbol.StooqSymbol);
+        Assert.AreEqual("100.HSI", symbol.EastmoneySymbol);
     }
 
     [TestMethod]
@@ -40,6 +42,7 @@ public sealed class ChartParsersTests
         Assert.AreEqual("0700.HK", hk.YahooSymbol);
         Assert.AreEqual("hk00700", hk.TencentSymbol);
         Assert.AreEqual("00700.hk", hk.StooqSymbol);
+        Assert.AreEqual("116.00700", hk.EastmoneySymbol);
 
         var us = ChartSymbolResolver.Resolve("usAAPL");
         Assert.AreEqual("usAAPL", us.Key);
@@ -47,6 +50,7 @@ public sealed class ChartParsersTests
         Assert.AreEqual("AAPL", us.YahooSymbol);
         Assert.AreEqual("usAAPL", us.TencentSymbol);
         Assert.AreEqual("aapl.us", us.StooqSymbol);
+        Assert.AreEqual("", us.EastmoneySymbol);
 
         var sh = ChartSymbolResolver.Resolve("sh600519");
         Assert.AreEqual("sh600519", sh.Key);
@@ -54,6 +58,10 @@ public sealed class ChartParsersTests
         Assert.AreEqual("600519.SS", sh.YahooSymbol);
         Assert.AreEqual("sh600519", sh.TencentSymbol);
         Assert.AreEqual("", sh.StooqSymbol);
+        Assert.AreEqual("1.600519", sh.EastmoneySymbol);
+
+        var sz = ChartSymbolResolver.Resolve("sz000001");
+        Assert.AreEqual("0.000001", sz.EastmoneySymbol);
     }
 
     [TestMethod]
@@ -62,6 +70,24 @@ public sealed class ChartParsersTests
         var symbol = ChartSymbolResolver.Resolve("   ");
 
         Assert.AreEqual(new ChartSymbol("", "", "", "", ""), symbol);
+        Assert.AreEqual("", symbol.EastmoneySymbol);
+        Assert.AreEqual("", ChartSymbolResolver.ToEastmoneySymbol(""));
+        Assert.AreEqual("", ChartSymbolResolver.ToEastmoneySymbol(null));
+    }
+
+    [TestMethod]
+    public void ToEastmoneySymbol_MapsRules()
+    {
+        Assert.AreEqual("100.HSI", ChartSymbolResolver.ToEastmoneySymbol("  HKHSI "));
+        Assert.AreEqual("1.000001", ChartSymbolResolver.ToEastmoneySymbol("sh000001"));
+        Assert.AreEqual("116.00700", ChartSymbolResolver.ToEastmoneySymbol("hk00700"));
+        Assert.AreEqual("1.600519", ChartSymbolResolver.ToEastmoneySymbol("SH600519"));
+        Assert.AreEqual("0.000001", ChartSymbolResolver.ToEastmoneySymbol("sz000001"));
+        Assert.AreEqual("", ChartSymbolResolver.ToEastmoneySymbol("usAAPL"));
+        Assert.AreEqual("", ChartSymbolResolver.ToEastmoneySymbol("hk1234"));
+        Assert.AreEqual("", ChartSymbolResolver.ToEastmoneySymbol("sh12345a"));
+        Assert.AreEqual("", ChartSymbolResolver.ToEastmoneySymbol(" "));
+        Assert.AreEqual("", ChartSymbolResolver.ToEastmoneySymbol(null));
     }
 
     private const string YahooChartJson = """
@@ -462,5 +488,229 @@ public sealed class ChartParsersTests
         Assert.AreEqual(1, bars.Count);
         Assert.AreEqual(new DateTime(2026, 1, 5), bars[0].Time);
         Assert.AreEqual(20010d, bars[0].Close);
+    }
+
+    [TestMethod]
+    public void ParseTencentMinuteBars_AggregatesIntoFiveMinuteOhlcv()
+    {
+        const string json = """
+            {
+              "code": 0,
+              "data": {
+                "hkHSI": {
+                  "data": [
+                    {
+                      "date": "20261230",
+                      "data": [
+                        "0930 100 10 1000",
+                        "0931 102 15 2000",
+                        "0932 99 20 3000",
+                        "0934 105 30 4000",
+                        "0935 110 36 5000",
+                        "0936 108 40 6000"
+                      ]
+                    }
+                  ]
+                }
+              }
+            }
+            """;
+
+        var bars = ChartParsers.ParseTencentMinuteBars(json, "hkHSI", 5);
+
+        Assert.AreEqual(2, bars.Count);
+        Assert.AreEqual(new DateTime(2026, 12, 30, 9, 30, 0), bars[0].Time);
+        Assert.AreEqual(DateTimeKind.Unspecified, bars[0].Time.Kind);
+        Assert.AreEqual(100d, bars[0].Open);
+        Assert.AreEqual(105d, bars[0].High);
+        Assert.AreEqual(99d, bars[0].Low);
+        Assert.AreEqual(105d, bars[0].Close);
+        Assert.AreEqual(30d, bars[0].Volume);
+        Assert.AreEqual(new DateTime(2026, 12, 30, 9, 35, 0), bars[1].Time);
+        Assert.AreEqual(110d, bars[1].Open);
+        Assert.AreEqual(110d, bars[1].High);
+        Assert.AreEqual(108d, bars[1].Low);
+        Assert.AreEqual(108d, bars[1].Close);
+        Assert.AreEqual(10d, bars[1].Volume);
+    }
+
+    [TestMethod]
+    public void ParseTencentMinuteBars_MultipleDays_ResetVolumeAndSortAscending()
+    {
+        const string json = """
+            {
+              "data": {
+                "hkHSI": {
+                  "data": [
+                    {
+                      "date": "20261230",
+                      "data": ["0930 200 50 1", "0931 201 70 2"]
+                    },
+                    {
+                      "date": "20261229",
+                      "data": ["0930 190 20 1", "0931 188 45 2"]
+                    }
+                  ]
+                }
+              }
+            }
+            """;
+
+        var bars = ChartParsers.ParseTencentMinuteBars(json, "hkHSI", 5);
+
+        Assert.AreEqual(2, bars.Count);
+        Assert.AreEqual(new DateTime(2026, 12, 29, 9, 30, 0), bars[0].Time);
+        Assert.AreEqual(190d, bars[0].Open);
+        Assert.AreEqual(188d, bars[0].Close);
+        Assert.AreEqual(45d, bars[0].Volume);
+        Assert.AreEqual(new DateTime(2026, 12, 30, 9, 30, 0), bars[1].Time);
+        Assert.AreEqual(200d, bars[1].Open);
+        Assert.AreEqual(201d, bars[1].Close);
+        Assert.AreEqual(70d, bars[1].Volume);
+    }
+
+    [TestMethod]
+    public void ParseTencentMinuteBars_MalformedJson_ReturnsEmpty()
+    {
+        Assert.AreEqual(0, ChartParsers.ParseTencentMinuteBars("{not json", "hkHSI").Count);
+        Assert.AreEqual(0, ChartParsers.ParseTencentMinuteBars("", "hkHSI").Count);
+        Assert.AreEqual(0, ChartParsers.ParseTencentMinuteBars("{\"data\":{}}", "hkHSI").Count);
+        Assert.AreEqual(0, ChartParsers.ParseTencentMinuteBars("{}", "hkHSI", 0).Count);
+    }
+
+    private const string EastmoneyHsiKlineJson = """
+        {
+          "rc": 0,
+          "data": {
+            "code": "100.HSI",
+            "preKPrice": 22496.09,
+            "klines": [
+              "2026-12-30 10:10,22600.50,22620.75,22630.00,22590.25,1200,27100000.00,0.18",
+              "2026-12-30 09:45,22550.00,22577.87,22585.10,22540.00,800,18000000.00,0.12",
+              "2026-12-30 09:50,22560.00,22555.00",
+              "2026-12-30 09:55,0,22555.00,22560.00,22550.00,100,1000.00,0.01"
+            ]
+          }
+        }
+        """;
+
+    [TestMethod]
+    public void ParseEastmoneyKline_ParsesHsiBarsSkipsInvalidAndSortsAscending()
+    {
+        var fetchedAt = new DateTime(2026, 12, 30, 2, 15, 0, DateTimeKind.Utc);
+        var symbol = ChartSymbolResolver.Resolve("hkHSI");
+
+        var series = ChartParsers.ParseEastmoneyKline(
+            EastmoneyHsiKlineJson,
+            symbol,
+            ChartTimeframe.OneDay,
+            fetchedAt);
+
+        Assert.IsNotNull(series);
+        Assert.AreEqual("hkHSI", series.Symbol);
+        Assert.AreEqual("Hang Seng Index", series.DisplayName);
+        Assert.AreEqual(ChartTimeframe.OneDay, series.Timeframe);
+        Assert.AreEqual("Eastmoney", series.Source);
+        Assert.AreEqual(fetchedAt, series.FetchedAtUtc);
+        Assert.IsTrue(series.IsIntraday);
+        Assert.AreEqual(5, series.BarMinutes);
+        Assert.AreEqual(22496.09, series.PreviousClose);
+
+        Assert.AreEqual(2, series.Bars.Count);
+
+        var first = series.Bars[0];
+        Assert.AreEqual(new DateTime(2026, 12, 30, 9, 45, 0), first.Time);
+        Assert.AreEqual(DateTimeKind.Unspecified, first.Time.Kind);
+        Assert.AreEqual(22550.00, first.Open);
+        Assert.AreEqual(22585.10, first.High);
+        Assert.AreEqual(22540.00, first.Low);
+        Assert.AreEqual(22577.87, first.Close);
+        Assert.AreEqual(800d, first.Volume);
+
+        var second = series.Bars[1];
+        Assert.AreEqual(new DateTime(2026, 12, 30, 10, 10, 0), second.Time);
+        Assert.AreEqual(DateTimeKind.Unspecified, second.Time.Kind);
+        Assert.AreEqual(22600.50, second.Open);
+        Assert.AreEqual(22630.00, second.High);
+        Assert.AreEqual(22590.25, second.Low);
+        Assert.AreEqual(22620.75, second.Close);
+        Assert.AreEqual(1200d, second.Volume);
+
+        Assert.IsTrue(first.Time < second.Time);
+    }
+
+    [TestMethod]
+    public void ParseEastmoneyKline_InvalidJsonNullOrNoBars_ReturnsNull()
+    {
+        var symbol = ChartSymbolResolver.Resolve("hkHSI");
+        var fetchedAt = new DateTime(2026, 12, 30, 2, 15, 0, DateTimeKind.Utc);
+
+        Assert.IsNull(ChartParsers.ParseEastmoneyKline("{not json", symbol, ChartTimeframe.OneDay, fetchedAt));
+        Assert.IsNull(ChartParsers.ParseEastmoneyKline("", symbol, ChartTimeframe.OneDay, fetchedAt));
+        Assert.IsNull(ChartParsers.ParseEastmoneyKline(EastmoneyHsiKlineJson, null!, ChartTimeframe.OneDay, fetchedAt));
+        Assert.IsNull(ChartParsers.ParseEastmoneyKline("{\"data\":{\"klines\":[]}}", symbol, ChartTimeframe.OneDay, fetchedAt));
+        Assert.IsNull(ChartParsers.ParseEastmoneyKline("{\"data\":{\"klines\":[\"bad\"]}}", symbol, ChartTimeframe.OneDay, fetchedAt));
+    }
+
+    private const string EastmoneyHsiQuoteJson = """
+        {
+          "rc": 0,
+          "data": {
+            "f43": 22577.87,
+            "f60": 22496.09,
+            "f86": 1798596518
+          }
+        }
+        """;
+
+    [TestMethod]
+    public void ParseEastmoneyQuote_ParsesPricePreviousCloseAndChinaTime()
+    {
+        var quote = ChartParsers.ParseEastmoneyQuote(EastmoneyHsiQuoteJson);
+
+        Assert.IsNotNull(quote);
+        Assert.AreEqual(22577.87, quote.Value.Price);
+        Assert.AreEqual(22496.09, quote.Value.PreviousClose);
+        Assert.AreEqual(new DateTime(2026, 12, 30, 10, 8, 38), quote.Value.Time);
+        Assert.AreEqual(DateTimeKind.Unspecified, quote.Value.Time!.Value.Kind);
+        Assert.AreEqual("Eastmoney", quote.Value.Source);
+    }
+
+    [TestMethod]
+    public void ParseEastmoneyQuote_NumericStringsAndMissingOptionalFields()
+    {
+        var quote = ChartParsers.ParseEastmoneyQuote(
+            "{\"data\":{\"f43\":\"22577.87\",\"f60\":\"-\",\"f86\":\"-\"}}");
+
+        Assert.IsNotNull(quote);
+        Assert.AreEqual(22577.87, quote.Value.Price);
+        Assert.IsNull(quote.Value.PreviousClose);
+        Assert.IsNull(quote.Value.Time);
+        Assert.AreEqual("Eastmoney", quote.Value.Source);
+    }
+
+    [TestMethod]
+    public void ParseEastmoneyQuote_MalformedOrMissingPrice_ReturnsNull()
+    {
+        Assert.IsNull(ChartParsers.ParseEastmoneyQuote("{not json"));
+        Assert.IsNull(ChartParsers.ParseEastmoneyQuote(""));
+        Assert.IsNull(ChartParsers.ParseEastmoneyQuote("{}"));
+        Assert.IsNull(ChartParsers.ParseEastmoneyQuote("{\"data\":{}}"));
+        Assert.IsNull(ChartParsers.ParseEastmoneyQuote("{\"data\":{\"f43\":\"-\"}}"));
+        Assert.IsNull(ChartParsers.ParseEastmoneyQuote("{\"data\":{\"f43\":0}}"));
+        Assert.IsNull(ChartParsers.ParseEastmoneyQuote("{\"data\":{\"f43\":null}}"));
+    }
+
+    [TestMethod]
+    public void ParseEastmoneyQuote_OutOfRangeF86_KeepsQuoteWithNullTime()
+    {
+        var quote = ChartParsers.ParseEastmoneyQuote(
+            "{\"data\":{\"f43\":22577.87,\"f60\":22496.09,\"f86\":253402300799}}");
+
+        Assert.IsNotNull(quote);
+        Assert.AreEqual(22577.87, quote.Value.Price);
+        Assert.AreEqual(22496.09, quote.Value.PreviousClose);
+        Assert.IsNull(quote.Value.Time);
+        Assert.AreEqual("Eastmoney", quote.Value.Source);
     }
 }

@@ -15,11 +15,13 @@ public sealed class ConstituentIntradayTrendCache
     private static readonly TimeSpan CacheDuration = TimeSpan.FromSeconds(5);
     private const int MaxConcurrentFetches = 4;
 
-    private readonly Func<string, CancellationToken, Task<ChartSeries?>> _seriesLoader;
+    private readonly Func<string, ChartSeries?, CancellationToken, Task<ChartSeries?>> _seriesLoader;
     private readonly Func<DateTimeOffset> _clock;
     private readonly SemaphoreSlim _fetchLimiter = new(MaxConcurrentFetches, MaxConcurrentFetches);
     private readonly object _gate = new();
     private readonly Dictionary<string, TrendCacheEntry> _cache =
+        new(StringComparer.OrdinalIgnoreCase);
+    private readonly Dictionary<string, ChartSeries> _series =
         new(StringComparer.OrdinalIgnoreCase);
     private readonly Dictionary<string, Task<IReadOnlyList<double>>> _inFlight =
         new(StringComparer.OrdinalIgnoreCase);
@@ -29,23 +31,43 @@ public sealed class ConstituentIntradayTrendCache
     public ConstituentIntradayTrendCache(
         Func<string, CancellationToken, Task<ChartSeries?>> seriesLoader,
         Func<DateTimeOffset>? clock = null)
+        : this(AdaptLoader(seriesLoader), clock)
+    {
+    }
+
+    public ConstituentIntradayTrendCache(
+        Func<string, ChartSeries?, CancellationToken, Task<ChartSeries?>> seriesLoader,
+        Func<DateTimeOffset>? clock = null)
     {
         _seriesLoader = seriesLoader ?? throw new ArgumentNullException(nameof(seriesLoader));
         _clock = clock ?? DefaultClock;
     }
 
+    private static Func<string, ChartSeries?, CancellationToken, Task<ChartSeries?>> AdaptLoader(
+        Func<string, CancellationToken, Task<ChartSeries?>> seriesLoader)
+    {
+        if (seriesLoader is null) throw new ArgumentNullException(nameof(seriesLoader));
+        return (symbol, _, cancellationToken) => seriesLoader(symbol, cancellationToken);
+    }
+
     private static DateTimeOffset DefaultClock() => DateTimeOffset.UtcNow;
 
-    /// <summary>Production loader using the chart data service's 1-day intraday series.</summary>
-    public static Func<string, CancellationToken, Task<ChartSeries?>> CreateLoader(ChartDataService? service = null)
+    /// <summary>Production loader using the chart data service's incremental 1-day intraday series.</summary>
+    public static Func<string, ChartSeries?, CancellationToken, Task<ChartSeries?>> CreateLoader(
+        ChartDataService? service = null)
     {
         var dataService = service ?? new ChartDataService();
-        return (quoteSymbol, cancellationToken) =>
+        return (quoteSymbol, known, cancellationToken) =>
         {
             var symbol = (quoteSymbol ?? string.Empty).Trim();
             if (symbol.Length == 0) return Task.FromResult<ChartSeries?>(null);
             var chartSymbol = ChartSymbolResolver.Resolve(symbol);
-            return dataService.GetSeriesAsync(chartSymbol, ChartTimeframe.OneDay, cancellationToken);
+            return dataService.GetSeriesUpdateAsync(
+                chartSymbol,
+                ChartTimeframe.OneDay,
+                known,
+                forceFullRefresh: false,
+                cancellationToken);
         };
     }
 
@@ -96,6 +118,7 @@ public sealed class ConstituentIntradayTrendCache
             Interlocked.Increment(ref _generation);
             _inFlight.Clear();
             _cache.Clear();
+            _series.Clear();
             previous = _cancelAllSource;
             _cancelAllSource = new CancellationTokenSource();
         }
@@ -125,19 +148,26 @@ public sealed class ConstituentIntradayTrendCache
             await _fetchLimiter.WaitAsync(fetchToken).ConfigureAwait(false);
             try
             {
-                var series = await _seriesLoader(symbol, fetchToken).ConfigureAwait(false);
+                ChartSeries? known;
+                lock (_gate)
+                {
+                    _series.TryGetValue(symbol, out known);
+                }
+
+                var series = await _seriesLoader(symbol, known, fetchToken).ConfigureAwait(false);
                 closes = ExtractLatestDayCloses(series?.Bars);
 
                 if (Volatile.Read(ref _generation) != generation)
                 {
                     cancelled = true;
                 }
-                else if (closes.Count > 0)
+                else if (series is not null && closes.Count > 0)
                 {
                     lock (_gate)
                     {
                         if (Volatile.Read(ref _generation) == generation)
                         {
+                            _series[symbol] = series;
                             _cache[symbol] = new TrendCacheEntry(closes, _clock().Add(CacheDuration));
                         }
                     }

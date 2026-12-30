@@ -14,8 +14,13 @@ internal static class Program
     private static int _checks;
     private static int _failures;
 
-    public static int Main()
+    public static int Main(string[] args)
     {
+        if (args.Length > 0 && args[0] == "probe-hsi")
+        {
+            return HsiSourceProbe.RunAsync().GetAwaiter().GetResult();
+        }
+
         Run("NewsItem", TestNewsItem);
         Run("CalendarItem", TestCalendarItem);
         Run("NewsfeedMerge", TestNewsfeedMerge);
