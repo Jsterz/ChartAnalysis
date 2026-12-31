@@ -8,6 +8,6 @@ public sealed class AppInfoTests
     [TestMethod]
     public void DisplayVersion_MatchesProjectVersion()
     {
-        Assert.AreEqual("v1.2", AppInfo.DisplayVersion);
+        Assert.AreEqual("v1.3", AppInfo.DisplayVersion);
     }
 }

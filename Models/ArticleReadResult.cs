@@ -2,10 +2,7 @@ namespace ChartAnalysis.Models;
 
 public enum ArticleReadMode
 {
-    Summary,
     Article,
-    RssSummary,
-    Blocked,
     Unavailable
 }
 

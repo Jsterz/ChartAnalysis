@@ -480,4 +480,116 @@ public sealed class ArticleTextExtractorTests
 
         Assert.AreEqual("Twitter description fallback that is long enough to be returned.", result);
     }
+
+    [TestMethod]
+    public void Extract_IgnoresHeadingsAndFigureCaptions()
+    {
+        var html = $"""
+            <html><body>
+              <article>
+                <h1>Headline text that must be stripped from the extracted body</h1>
+                <h2>Subheading text that must also be stripped from the extracted body</h2>
+                <figure>
+                  <img src="chart.png" alt="chart">
+                  <figcaption>Figure caption text that must never appear in the output.</figcaption>
+                </figure>
+                <p>{LongParagraph}</p>
+                <h3>Third level heading that must be stripped from the output</h3>
+                <p>{LongParagraph}</p>
+                <h6>Sixth level heading that must be stripped from the output</h6>
+              </article>
+            </body></html>
+            """;
+
+        var result = ArticleTextExtractor.Extract(html);
+
+        Assert.IsTrue(result.Contains("central bank"));
+        Assert.IsFalse(result.Contains("Headline text"));
+        Assert.IsFalse(result.Contains("Subheading text"));
+        Assert.IsFalse(result.Contains("Figure caption"));
+        Assert.IsFalse(result.Contains("Third level heading"));
+        Assert.IsFalse(result.Contains("Sixth level heading"));
+    }
+
+    [TestMethod]
+    public void Extract_IgnoresAdRelatedAndSidebarContainers()
+    {
+        var html = $"""
+            <html><body>
+              <div class="ad-container"><p>Advertisement text that must not appear in the extracted body at all.</p></div>
+              <section id="related-articles"><p>Related article teaser text that must not appear in the extracted body.</p></section>
+              <div class="sidebar"><p>Sidebar widget text that must not appear in the extracted article body.</p></div>
+              <ul class="share-buttons"><li>Share this article on social media platforms right now.</li></ul>
+              <div class="article-content">
+                <p>{LongParagraph}</p>
+                <p>{LongParagraph}</p>
+              </div>
+              <ol class="recommended-list"><li>Recommended story text that must not appear in the extracted body.</li></ol>
+            </body></html>
+            """;
+
+        var result = ArticleTextExtractor.Extract(html);
+
+        Assert.IsTrue(result.Contains("central bank"));
+        Assert.IsFalse(result.Contains("Advertisement text"));
+        Assert.IsFalse(result.Contains("Related article teaser"));
+        Assert.IsFalse(result.Contains("Sidebar widget"));
+        Assert.IsFalse(result.Contains("Share this article"));
+        Assert.IsFalse(result.Contains("Recommended story"));
+    }
+
+    [TestMethod]
+    public void Extract_KeepsContentDivWithNonNoiseClass()
+    {
+        var html = $"""
+            <html><body>
+              <div class="content">
+                <p>{LongParagraph}</p>
+                <p>{LongParagraph}</p>
+              </div>
+              <div class="loading"><p>Loading note paragraph that is long enough to be kept when present in the page.</p></div>
+            </body></html>
+            """;
+
+        var result = ArticleTextExtractor.Extract(html);
+
+        Assert.IsTrue(result.Contains("central bank"));
+        Assert.IsTrue(result.Contains("Loading note paragraph"));
+    }
+
+    [TestMethod]
+    public void Extract_RemovesNestedNoiseContainer()
+    {
+        var html = $"""
+            <html><body>
+              <div class="ad">
+                <div>inner ad wrapper text that must be removed with the outer noise container</div>
+                <p>ad copy that must not appear in the extracted article body at all.</p>
+              </div>
+              <p>{LongParagraph}</p>
+            </body></html>
+            """;
+
+        var result = ArticleTextExtractor.Extract(html);
+
+        Assert.IsTrue(result.Contains("central bank"));
+        Assert.IsFalse(result.Contains("ad copy"));
+        Assert.IsFalse(result.Contains("inner ad wrapper"));
+    }
+
+    [TestMethod]
+    public void Extract_OnlyHeadingsFiguresAndNoise_ReturnsEmpty()
+    {
+        var html = """
+            <html><body>
+              <article>
+                <h1>Only a heading remains in this article body and it is too short.</h1>
+                <figure><figcaption>Only a figure caption remains in this article body here.</figcaption></figure>
+              </article>
+              <div class="ad-slot"><p>Only advertisement text remains in the page and must be removed completely.</p></div>
+            </body></html>
+            """;
+
+        Assert.AreEqual(string.Empty, ArticleTextExtractor.Extract(html));
+    }
 }

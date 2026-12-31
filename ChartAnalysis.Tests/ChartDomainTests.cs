@@ -7,17 +7,18 @@ namespace ChartAnalysis.Tests;
 [TestClass]
 public sealed class ChartDomainTests
 {
-    private static readonly (ChartTimeframe Timeframe, string Label, string Range, string Interval, int BarMinutes, string TencentPeriod, int TencentBars)[] Expected =
+    private static readonly (ChartTimeframe Timeframe, string Label, int BarMinutes, string TencentPeriod, int TencentBars)[] Expected =
     {
-        (ChartTimeframe.OneDay, "1D", "1d", "5m", 5, "m5", 100),
-        (ChartTimeframe.FiveDays, "5D", "5d", "15m", 15, "m15", 400),
-        (ChartTimeframe.OneMonth, "1M", "1mo", "60m", 0, "day", 120),
-        (ChartTimeframe.ThreeMonths, "3M", "3mo", "1d", 0, "day", 120),
-        (ChartTimeframe.SixMonths, "6M", "6mo", "1d", 0, "day", 160),
-        (ChartTimeframe.YearToDate, "YTD", "ytd", "1d", 0, "day", 260),
-        (ChartTimeframe.OneYear, "1Y", "1y", "1d", 0, "day", 320),
-        (ChartTimeframe.FiveYears, "5Y", "5y", "1wk", 0, "week", 640),
-        (ChartTimeframe.All, "All", "max", "1mo", 0, "month", 320),
+        (ChartTimeframe.OneDay, "1D", 5, "m5", 200),
+        (ChartTimeframe.FiveDays, "5D", 15, "m15", 400),
+        (ChartTimeframe.OneMonth, "1M", 60, "m60", 120),
+        (ChartTimeframe.ThreeMonths, "3M", 0, "day", 120),
+        (ChartTimeframe.SixMonths, "6M", 0, "day", 160),
+        (ChartTimeframe.YearToDate, "YTD", 0, "day", 260),
+        (ChartTimeframe.OneYear, "1Y", 0, "day", 320),
+        (ChartTimeframe.FiveYears, "5Y", 0, "week", 640),
+        (ChartTimeframe.All, "All", 0, "month", 320),
+        (ChartTimeframe.OneMinute, "1min", 1, "m1", 1000),
     };
 
     [TestMethod]
@@ -33,8 +34,6 @@ public sealed class ChartDomainTests
         foreach (var row in Expected)
         {
             Assert.AreEqual(row.Label, ChartTimeframes.Label(row.Timeframe), $"Label {row.Timeframe}");
-            Assert.AreEqual(row.Range, ChartTimeframes.YahooRange(row.Timeframe), $"YahooRange {row.Timeframe}");
-            Assert.AreEqual(row.Interval, ChartTimeframes.YahooInterval(row.Timeframe), $"YahooInterval {row.Timeframe}");
             Assert.AreEqual(row.BarMinutes, ChartTimeframes.BarMinutes(row.Timeframe), $"BarMinutes {row.Timeframe}");
             Assert.AreEqual(row.BarMinutes > 0, ChartTimeframes.IsIntraday(row.Timeframe), $"IsIntraday {row.Timeframe}");
             Assert.AreEqual(row.TencentPeriod, ChartTimeframes.TencentPeriod(row.Timeframe), $"TencentPeriod {row.Timeframe}");
@@ -52,12 +51,56 @@ public sealed class ChartDomainTests
         Assert.AreEqual(ChartTimeframe.OneDay, ChartTimeframes.Parse(""));
         Assert.AreEqual(ChartTimeframe.FiveYears, ChartTimeframes.Parse("FiveYears"));
         Assert.AreEqual(ChartTimeframe.All, ChartTimeframes.Parse("all"));
+        Assert.AreEqual(ChartTimeframe.OneMinute, ChartTimeframes.Parse("1min"));
+        Assert.AreEqual(ChartTimeframe.OneMonth, ChartTimeframes.Parse("1M"));
 
         foreach (var row in Expected)
         {
             Assert.AreEqual(row.Timeframe, ChartTimeframes.Parse(row.Label), $"Parse label {row.Label}");
             Assert.AreEqual(row.Timeframe, ChartTimeframes.Parse(row.Timeframe.ToString()), $"Parse name {row.Timeframe}");
         }
+    }
+
+    [TestMethod]
+    public void OneMinute_IsOneMinuteIntraday_WithM1TencentPeriod()
+    {
+        Assert.AreEqual(ChartTimeframe.OneMinute, (ChartTimeframe)9);
+        Assert.AreEqual(1, ChartTimeframes.BarMinutes(ChartTimeframe.OneMinute));
+        Assert.IsTrue(ChartTimeframes.IsIntraday(ChartTimeframe.OneMinute));
+        Assert.AreEqual("m1", ChartTimeframes.TencentPeriod(ChartTimeframe.OneMinute));
+        Assert.AreEqual(1000, ChartTimeframes.TencentBarCount(ChartTimeframe.OneMinute));
+        Assert.AreEqual("1min", ChartTimeframes.Label(ChartTimeframe.OneMinute));
+        Assert.AreEqual(0, ChartTimeframes.LoadPriority(ChartTimeframe.OneMinute));
+        Assert.IsTrue(ChartTimeframes.ShouldReloadSeriesOnTick(
+            ChartTimeframe.OneMinute, true, new DateTime(2026, 12, 30, 11, 59, 0), new DateTime(2026, 12, 30, 12, 0, 0)));
+    }
+
+    [TestMethod]
+    public void OneMonth_IsHourlyIntraday_WithM60TencentPeriod()
+    {
+        Assert.AreEqual(60, ChartTimeframes.BarMinutes(ChartTimeframe.OneMonth));
+        Assert.IsTrue(ChartTimeframes.IsIntraday(ChartTimeframe.OneMonth));
+        Assert.AreEqual("m60", ChartTimeframes.TencentPeriod(ChartTimeframe.OneMonth));
+        Assert.AreEqual(120, ChartTimeframes.TencentBarCount(ChartTimeframe.OneMonth));
+        Assert.AreEqual("1M", ChartTimeframes.Label(ChartTimeframe.OneMonth));
+    }
+
+    [TestMethod]
+    public void FiveDays_IsFifteenMinuteIntraday_WithM15TencentPeriod()
+    {
+        Assert.AreEqual(15, ChartTimeframes.BarMinutes(ChartTimeframe.FiveDays));
+        Assert.IsTrue(ChartTimeframes.IsIntraday(ChartTimeframe.FiveDays));
+        Assert.AreEqual("m15", ChartTimeframes.TencentPeriod(ChartTimeframe.FiveDays));
+        Assert.AreEqual(400, ChartTimeframes.TencentBarCount(ChartTimeframe.FiveDays));
+    }
+
+    [TestMethod]
+    public void ThreeMonths_IsDaily_WithDayTencentPeriod()
+    {
+        Assert.AreEqual(0, ChartTimeframes.BarMinutes(ChartTimeframe.ThreeMonths));
+        Assert.IsFalse(ChartTimeframes.IsIntraday(ChartTimeframe.ThreeMonths));
+        Assert.AreEqual("day", ChartTimeframes.TencentPeriod(ChartTimeframe.ThreeMonths));
+        Assert.AreEqual(120, ChartTimeframes.TencentBarCount(ChartTimeframe.ThreeMonths));
     }
 
     [TestMethod]

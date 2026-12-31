@@ -28,10 +28,10 @@ namespace ChartAnalysis
         private readonly AiAnalysisService _aiService = new();
         private readonly AiProviderService _providerService = new();
         private readonly StockQuoteService _quoteService = new();
-        // One shared intraday-trend cache for the window's lifetime: coalesces
+        // One shared daily-close cache for the window's lifetime: coalesces
         // concurrent symbol requests, caps in-flight fetches and replays fresh
         // results; cancelled on the real close path (see MainWindow_Closing).
-        private readonly ConstituentIntradayTrendCache _trendCache;
+        private readonly ConstituentTrendCache _trendCache;
         private readonly DispatcherTimer _autoTimer = new();
         private readonly DispatcherTimer _countdownTimer = new();
         private readonly DispatcherTimer _analysisTimeoutTimer = new();
@@ -121,6 +121,10 @@ namespace ChartAnalysis
 
         // In-RAM history of AI prompt/response exchanges; the arrow buttons step through it.
         private const int MaxAnalysisHistory = 100;
+        // Live market data (heavyweight quotes and chart series) polls at this
+        // cadence while the selected market is open, regardless of the slower
+        // common interval used by news and auto mode.
+        private static readonly TimeSpan LiveMarketRefreshInterval = TimeSpan.FromSeconds(10);
 
         // History (screenshots + prompt/response payloads) is kept in RAM only for the
         // session - never written to disk - so this byte budget bounds memory use.
@@ -202,7 +206,7 @@ namespace ChartAnalysis
             if (Width > workArea.Width) Width = workArea.Width;
             if (Height > workArea.Height) Height = workArea.Height;
 
-            _trendCache = new ConstituentIntradayTrendCache(ConstituentIntradayTrendCache.CreateLoader());
+            _trendCache = new ConstituentTrendCache(ConstituentTrendCache.CreateLoader(_quoteService));
 
             // The About page always shows the running build's metadata.
             AboutVersionText.Text = AppInfo.VersionText;
@@ -331,8 +335,9 @@ namespace ChartAnalysis
             // in-flight async pipelines bail out at their next await instead of
             // touching a closing window or the history being cleared below.
             _closed = true;
+            DisposeEmbeddedArticleBrowser();
 
-            // Sparkline history fetches are shared across rows; stop them and drop
+            // Daily-close history fetches are shared across rows; stop them and drop
             // the cache so late completions cannot touch the closing window.
             _trendCache.CancelAll();
 
@@ -442,16 +447,6 @@ namespace ChartAnalysis
             }
 
             return null;
-        }
-
-        private void ChartHeaderRefreshButton_Click(object sender, RoutedEventArgs e)
-        {
-            if (_activeSection != ContentSection.Chart) return;
-
-            // Shortest timeframe first: the 5min pane takes the scheduler's first slot.
-            _ = ChartViewFiveMin.RefreshAsync(force: true);
-            _ = ChartViewHourly.RefreshAsync(force: true);
-            _ = ChartView.RefreshAsync(force: true);
         }
 
         private void MenuBtn_Click(object sender, RoutedEventArgs e)
@@ -1724,7 +1719,7 @@ namespace ChartAnalysis
             if (_closed) return;
             if (!_selectedIndex.HasQuoteData) return;
             if (!MarketTimeService.IsMarketOpen(_selectedIndex)) return;
-            var interval = CommonRefreshInterval;
+            var interval = LiveRefreshInterval;
             if (_hasIndexQuotes && interval > TimeSpan.Zero && _lastQuotesUpdatedAt is { } at
                 && DateTime.UtcNow - at < interval)
             {
@@ -1835,8 +1830,6 @@ namespace ChartAnalysis
 
                 // Section-specific actions now live in the shared app header.
                 AutoModeButton.Visibility = section == ContentSection.Analysis
-                    ? Visibility.Visible : Visibility.Collapsed;
-                ChartHeaderRefreshButton.Visibility = section == ContentSection.Chart
                     ? Visibility.Visible : Visibility.Collapsed;
                 NewsfeedImportantButton.Visibility = section == ContentSection.Newsfeed
                     ? Visibility.Visible : Visibility.Collapsed;
@@ -2082,6 +2075,7 @@ namespace ChartAnalysis
             {
                 var settings = _settings;
                 AutoStartCheckBox.IsChecked = settings.RunAtStartup;
+                StartMinimizedCheckBox.IsChecked = settings.StartMinimizedToTray;
                 MinimizeToTrayCheckBox.IsChecked = settings.MinimizeToTrayOnMinimize;
                 CloseToTrayCheckBox.IsChecked = settings.MinimizeToTrayOnClose;
                 AlwaysOnTopCheck.IsChecked = settings.AlwaysOnTop;
@@ -2111,6 +2105,7 @@ namespace ChartAnalysis
             try
             {
                 AutoStartCheckBox.IsChecked = _settings.RunAtStartup;
+                StartMinimizedCheckBox.IsChecked = _settings.StartMinimizedToTray;
                 MinimizeToTrayCheckBox.IsChecked = _settings.MinimizeToTrayOnMinimize;
                 CloseToTrayCheckBox.IsChecked = _settings.MinimizeToTrayOnClose;
                 AlwaysOnTopCheck.IsChecked = _settings.AlwaysOnTop;
@@ -2127,6 +2122,7 @@ namespace ChartAnalysis
             if (_loadingSettings) return;
 
             _settings.RunAtStartup = AutoStartCheckBox.IsChecked == true;
+            _settings.StartMinimizedToTray = StartMinimizedCheckBox.IsChecked == true;
             _settings.MinimizeToTrayOnMinimize = MinimizeToTrayCheckBox.IsChecked == true;
             _settings.MinimizeToTrayOnClose = CloseToTrayCheckBox.IsChecked == true;
             _settings.AlwaysOnTop = AlwaysOnTopCheck.IsChecked == true;
@@ -2159,6 +2155,7 @@ namespace ChartAnalysis
             }
 
             _settings.RunAtStartup = false;
+            _settings.StartMinimizedToTray = false;
             _settings.MinimizeToTrayOnMinimize = false;
             _settings.MinimizeToTrayOnClose = false;
             _settings.AlwaysOnTop = false;
@@ -2187,6 +2184,7 @@ namespace ChartAnalysis
         }
 
         private bool _syncingChartOptions;
+        private bool _syncingCommonPrice;
 
         private void InitializeChartPreferences()
         {
@@ -2215,7 +2213,24 @@ namespace ChartAnalysis
             ChartView.StatusChanged += ChartView_StatusChanged;
             ChartViewHourly.StatusChanged += ChartView_StatusChanged;
             ChartViewFiveMin.StatusChanged += ChartView_StatusChanged;
+            ChartView.ViewportChanged += (_, _) => UpdateResetViewState();
+            ChartViewHourly.ViewportChanged += (_, _) => UpdateResetViewState();
+            ChartViewFiveMin.ViewportChanged += (_, _) => UpdateResetViewState();
             UpdateCommonChartHeader();
+            UpdateResetViewState();
+        }
+
+        private void UpdateResetViewState()
+        {
+            ChartResetViewButton.IsEnabled = ChartView.IsViewModified || ChartViewHourly.IsViewModified || ChartViewFiveMin.IsViewModified;
+        }
+
+        private void ChartResetViewButton_Click(object sender, RoutedEventArgs e)
+        {
+            ChartView.ResetChartView();
+            ChartViewHourly.ResetChartView();
+            ChartViewFiveMin.ResetChartView();
+            UpdateResetViewState();
         }
 
         private void UpdateCommonChartHeader()
@@ -2223,8 +2238,28 @@ namespace ChartAnalysis
             if (ChartSymbolTitleText is null) return;
             ChartSymbolTitleText.Text = ChartView.DisplayName;
             ChartSymbolSubtitleText.Text = $"Daily {ChartView.DataSourceLabel} · Hourly {ChartViewHourly.DataSourceLabel} · 5min {ChartViewFiveMin.DataSourceLabel}";
-            ChartPriceText.Text = ChartView.LastPriceDisplay;
             ChartLiveBadge.Visibility = ChartView.IsLive ? Visibility.Visible : Visibility.Collapsed;
+
+            if (_syncingCommonPrice) return;
+            _syncingCommonPrice = true;
+            try
+            {
+                var shared = ChartSharedPriceResolver.Resolve(
+                    new ChartPricePoint?[] { ChartView.PricePoint, ChartViewHourly.PricePoint, ChartViewFiveMin.PricePoint },
+                    ChartView.CurrentSymbol.Key);
+                var references = new List<ChartReferenceSeries>();
+                if (ChartViewFiveMin.ReferenceSeries is { } fiveMinSeries) references.Add(fiveMinSeries);
+                if (ChartViewHourly.ReferenceSeries is { } hourlySeries) references.Add(hourlySeries);
+                if (ChartView.ReferenceSeries is { } dailySeries) references.Add(dailySeries);
+                ChartView.ApplySharedPrice(shared, references);
+                ChartViewHourly.ApplySharedPrice(shared, references);
+                ChartViewFiveMin.ApplySharedPrice(shared, references);
+                ChartPriceText.Text = ChartView.LastPriceDisplay;
+            }
+            finally
+            {
+                _syncingCommonPrice = false;
+            }
         }
 
         private void MarkChartUpdated()
@@ -2232,6 +2267,14 @@ namespace ChartAnalysis
             if (ChartUpdatedStatusText is not null)
             {
                 ChartUpdatedStatusText.Text = $"Updated {DateTime.Now:HH:mm:ss} local";
+            }
+        }
+
+        private void MarkChartUpdating()
+        {
+            if (ChartUpdatedStatusText is not null)
+            {
+                ChartUpdatedStatusText.Text = "Updating…";
             }
         }
 
@@ -2276,7 +2319,11 @@ namespace ChartAnalysis
 
         private void ChartView_StatusChanged(object? sender, string text)
         {
-            if (text.StartsWith("Updated", StringComparison.Ordinal)
+            if (text.StartsWith("Updating", StringComparison.Ordinal))
+            {
+                MarkChartUpdating();
+            }
+            else if (text.StartsWith("Updated", StringComparison.Ordinal)
                 || text.StartsWith("Live", StringComparison.Ordinal))
             {
                 MarkChartUpdated();
@@ -2546,6 +2593,7 @@ namespace ChartAnalysis
             _articleReadCts?.Cancel();
             _articleReadCts?.Dispose();
             _articleReadCts = null;
+            ShowArticleSummaryView();
 
             var version = ++_articleReadVersion;
             var cts = new CancellationTokenSource();
@@ -2570,35 +2618,34 @@ namespace ChartAnalysis
             ArticleReaderMetaText.Text = meta;
             ArticleReaderMetaText.ToolTip = meta;
 
+            OpenArticleExternallyButton.Visibility = Visibility.Visible;
+
             if (!ArticleLinkPolicy.TryNormalize(item.Link, out var uri, out var error))
             {
-                OpenArticleExternallyButton.Visibility = Visibility.Collapsed;
+                OpenArticleExternallyButton.IsEnabled = false;
                 OpenArticleExternallyButton.Tag = null;
+                ArticleBrowserButton.Visibility = Visibility.Collapsed;
+                ArticleBrowserButton.Tag = null;
                 ArticleReaderModeText.Text = "UNAVAILABLE";
                 ArticleReaderStatusText.Text = error;
                 ArticleReaderBodyText.Text = string.Empty;
                 return;
             }
 
+            OpenArticleExternallyButton.IsEnabled = true;
             OpenArticleExternallyButton.Tag = uri!.AbsoluteUri;
-            OpenArticleExternallyButton.Visibility = Visibility.Visible;
+            ArticleBrowserButton.Tag = uri.AbsoluteUri;
+            ArticleBrowserButton.Visibility = Visibility.Visible;
             ArticleReaderModeText.Text = "LOADING";
             ArticleReaderStatusText.Text = "Loading article…";
-            ArticleReaderBodyText.Text = "Fetching the article and preparing a summary…";
+            ArticleReaderBodyText.Text = "Fetching the article content…";
 
             try
             {
-                var result = await _articleSummaryService.ReadAsync(item, _settings, cts.Token);
+                var result = await _articleSummaryService.ReadAsync(item, cts.Token);
                 if (cts.IsCancellationRequested || version != _articleReadVersion) return;
 
-                ArticleReaderModeText.Text = result.Mode switch
-                {
-                    ArticleReadMode.Summary => "AI SUMMARY",
-                    ArticleReadMode.Article => "ARTICLE",
-                    ArticleReadMode.RssSummary => "RSS SUMMARY",
-                    ArticleReadMode.Blocked => "BLOCKED",
-                    _ => "UNAVAILABLE"
-                };
+                ArticleReaderModeText.Text = result.Mode == ArticleReadMode.Article ? "ARTICLE" : "UNAVAILABLE";
                 ArticleReaderStatusText.Text = result.Status;
                 ArticleReaderBodyText.Text = result.Body;
             }
@@ -2864,7 +2911,14 @@ namespace ChartAnalysis
         private string AutoRefreshStatusText() =>
             _newsfeedSettings.RefreshIntervalSeconds == 0
                 ? "Automatic updates are off."
-                : $"Updates automatically every {_newsfeedSettings.RefreshIntervalDisplay} while the selected market is open.";
+                : $"Updates automatically every {LiveMarketRefreshInterval.TotalSeconds:0}s while the selected market is open.";
+
+        /// <summary>
+        /// Cadence for live market data: every 10 seconds while automatic refresh is on
+        /// (and zero when it is off). Always checked against market hours by the timers.
+        /// </summary>
+        private TimeSpan LiveRefreshInterval =>
+            CommonRefreshInterval > TimeSpan.Zero ? LiveMarketRefreshInterval : TimeSpan.Zero;
 
         /// <summary>
         /// Interval used to (re)arm the auto-mode timer itself. With automatic refresh
@@ -2897,10 +2951,11 @@ namespace ChartAnalysis
             if (!_newsfeedOpen) SetStatus(intervalText);
 
             // Heavyweight quote changes (the tick itself still checks market hours).
+            var live = LiveRefreshInterval;
             _quoteTimer.Stop();
-            if (common > TimeSpan.Zero)
+            if (live > TimeSpan.Zero)
             {
-                _quoteTimer.Interval = common;
+                _quoteTimer.Interval = live;
                 _quoteTimer.Start();
             }
 
@@ -2921,11 +2976,12 @@ namespace ChartAnalysis
                 UpdateScheduleUi();
             }
 
-            // Chart auto-update (live quotes + periodic series refresh) follows the same value.
+            // Chart auto-update (live quotes + periodic series refresh) runs at the
+            // 10-second live cadence while the market is open.
             // Shortest timeframe first: the 5min pane takes the scheduler's first slot.
-            ChartViewFiveMin.SetRefreshInterval(common);
-            ChartViewHourly.SetRefreshInterval(common);
-            ChartView.SetRefreshInterval(common);
+            ChartViewFiveMin.SetRefreshInterval(live);
+            ChartViewHourly.SetRefreshInterval(live);
+            ChartView.SetRefreshInterval(live);
 
             if (IndexDrawerQuoteStatusText is not null
                 && (IndexDrawerQuoteStatusText.Text.StartsWith("Updates automatically", StringComparison.Ordinal)
@@ -3288,7 +3344,7 @@ namespace ChartAnalysis
                 }
 
                 ApplyQuotes(snapshot, index);
-                _ = RefreshRealizedHeavyweightTrendsAsync(index);
+                _ = RefreshRealizedHeavyweightPerformanceAsync();
             }
             catch (OperationCanceledException)
             {
@@ -3340,6 +3396,13 @@ namespace ChartAnalysis
                 })
                 .ToList();
 
+            var indexRow = IndexCatalog.CreateIndexRow(index);
+            if (!string.IsNullOrWhiteSpace(index.ChartQuoteSymbol)
+                && snapshot.ChangePercents.TryGetValue(index.ChartQuoteSymbol, out var indexChangePercent))
+            {
+                indexRow.ChangePercent = indexChangePercent;
+            }
+
             var updatedAt = DateTime.Now;
             _hasIndexQuotes = true;
             _lastQuotesUpdatedAt = DateTime.UtcNow;
@@ -3361,9 +3424,12 @@ namespace ChartAnalysis
                 statusText,
                 statusIsError: false,
                 hasQuotes: true,
-                _marketContext);
+                _marketContext,
+                indexRow.ChangePercent);
 
-            HeavyweightSync.Sync(_heavyweightItems, IndexCatalog.WithIndexRow(index, items));
+            var rows = new List<IndexConstituent>(items.Count + 1) { indexRow };
+            rows.AddRange(items);
+            HeavyweightSync.Sync(_heavyweightItems, rows);
             UpdateChangeDistribution(items);
             SetTextBrush(IndexDrawerQuoteStatusText, "MutedBrush");
             IndexDrawerQuoteStatusText.Text = statusText;
@@ -3371,12 +3437,12 @@ namespace ChartAnalysis
         }
 
         /// <summary>
-        /// Lazily fills a realized heavyweight row's intraday mini-chart, including the
-        /// ★ index row. While the selected market is open, rows with a populated trend
-        /// are also refreshed on load (keeping the existing line on failure); when the
-        /// market is closed, rows with a populated trend are left alone so layout passes
-        /// do not refetch. Failures and empty payloads leave the sparkline blank without
-        /// any modal error.
+        /// Lazily fills a realized heavyweight row's weekly and monthly performance,
+        /// including the ★ index row, from recent daily closes. While the selected
+        /// market is open, rows with populated performance are also refreshed on load
+        /// (keeping the existing values on failure); when the market is closed, rows
+        /// with populated performance are left alone so layout passes do not refetch.
+        /// Failures and empty payloads keep the existing values without any modal error.
         /// </summary>
         private async void HeavyweightRow_Loaded(object sender, RoutedEventArgs e)
         {
@@ -3388,24 +3454,14 @@ namespace ChartAnalysis
 
             var quoteSymbol = (row.QuoteSymbol ?? string.Empty).Trim();
             if (quoteSymbol.Length == 0) return;
-            if (row.HasTrend && !MarketTimeService.IsMarketOpen(_selectedIndex)) return;
-            var keepExistingOnFailure = row.HasTrend;
-            await LoadHeavyweightTrendAsync(row, quoteSymbol, IntradaySlotsFor(_selectedIndex), keepExistingOnFailure: keepExistingOnFailure);
+            var hasPerformance = row.WeeklyChangePercent.HasValue || row.MonthlyChangePercent.HasValue;
+            if (hasPerformance && !MarketTimeService.IsMarketOpen(_selectedIndex)) return;
+            await LoadHeavyweightPerformanceAsync(row, quoteSymbol, keepExistingOnFailure: hasPerformance);
         }
 
-        /// <summary>5-minute slots in one full trading day for the selected market.</summary>
-        private static int IntradaySlotsFor(MarketIndex index)
-        {
-            var minutes = index.Sessions.Sum(session =>
-                Math.Max(0, (session.Close - session.Open).TotalMinutes));
-            var slots = (int)Math.Round(minutes / ChartTimeframes.BarMinutes(ChartTimeframe.OneDay));
-            return slots > 1 ? slots : 78;
-        }
-
-        private async Task LoadHeavyweightTrendAsync(
+        private async Task LoadHeavyweightPerformanceAsync(
             IndexConstituent row,
             string quoteSymbol,
-            int slots,
             bool keepExistingOnFailure)
         {
             try
@@ -3432,12 +3488,13 @@ namespace ChartAnalysis
                 }
 
                 if (closes.Count == 0 && keepExistingOnFailure) return;
-                row.TrendSlots = slots;
-                row.TrendCloses = closes;
+                var (weekly, monthly) = ConstituentPerformance.Compute(closes);
+                if (!keepExistingOnFailure || weekly.HasValue) row.WeeklyChangePercent = weekly;
+                if (!keepExistingOnFailure || monthly.HasValue) row.MonthlyChangePercent = monthly;
             }
             catch (OperationCanceledException)
             {
-                // Shutdown (CancelAll) or cancellation: leave the sparkline as-is.
+                // Shutdown (CancelAll) or cancellation: leave the existing values as-is.
             }
             catch (Exception)
             {
@@ -3447,13 +3504,13 @@ namespace ChartAnalysis
         }
 
         /// <summary>
-        /// Refreshes the intraday mini-charts of the currently realized heavyweight rows
-        /// on each quote refresh, so their lines keep extending through the session.
+        /// Refreshes the weekly and monthly performance of the currently realized
+        /// heavyweight rows on each quote refresh, keeping existing values on empty or
+        /// failed loads.
         /// </summary>
-        private async Task RefreshRealizedHeavyweightTrendsAsync(MarketIndex index)
+        private async Task RefreshRealizedHeavyweightPerformanceAsync()
         {
             if (_closed) return;
-            var slots = IntradaySlotsFor(index);
             var updates = new List<Task>();
             for (var i = 0; i < _heavyweightItems.Count; i++)
             {
@@ -3461,7 +3518,7 @@ namespace ChartAnalysis
                 var quoteSymbol = (row.QuoteSymbol ?? string.Empty).Trim();
                 if (quoteSymbol.Length == 0) continue;
                 if (IndexConstituentsList.ItemContainerGenerator.ContainerFromIndex(i) is null) continue;
-                updates.Add(LoadHeavyweightTrendAsync(row, quoteSymbol, slots, keepExistingOnFailure: true));
+                updates.Add(LoadHeavyweightPerformanceAsync(row, quoteSymbol, keepExistingOnFailure: true));
             }
 
             if (updates.Count > 0)
@@ -3477,7 +3534,8 @@ namespace ChartAnalysis
             string statusText,
             bool statusIsError,
             bool hasQuotes,
-            string marketContext)
+            string marketContext,
+            double? indexChangePercent = null)
         {
             return new IndexSnapshot
             {
@@ -3487,7 +3545,8 @@ namespace ChartAnalysis
                 StatusText = statusText,
                 StatusIsError = statusIsError,
                 HasQuotes = hasQuotes,
-                MarketContext = marketContext
+                MarketContext = marketContext,
+                IndexChangePercent = indexChangePercent
             };
         }
 
@@ -3501,7 +3560,11 @@ namespace ChartAnalysis
         {
             IndexDrawerTitleText.Text = snapshot.Title;
             IndexDrawerSubtitle.Text = snapshot.Subtitle;
-            HeavyweightSync.Sync(_heavyweightItems, IndexCatalog.WithIndexRow(_selectedIndex, snapshot.Constituents));
+            var indexRow = IndexCatalog.CreateIndexRow(_selectedIndex);
+            indexRow.ChangePercent = snapshot.IndexChangePercent;
+            var rows = new List<IndexConstituent>(snapshot.Constituents.Count + 1) { indexRow };
+            rows.AddRange(snapshot.Constituents);
+            HeavyweightSync.Sync(_heavyweightItems, rows);
 
             if (snapshot.HasQuotes)
             {
@@ -3528,7 +3591,8 @@ namespace ChartAnalysis
                     statusText,
                     statusIsError,
                     snapshot.HasQuotes,
-                    snapshot.MarketContext);
+                    snapshot.MarketContext,
+                    snapshot.IndexChangePercent);
             }
 
             SetTextBrush(IndexDrawerQuoteStatusText, statusIsError ? "DangerBrush" : "MutedBrush");
@@ -4452,38 +4516,39 @@ namespace ChartAnalysis
                 UpdateCountdownText();
                 runStarted = true;
 
-                var renderResults = await Task.WhenAll(
-                    ChartView.GetRenderDataAsync(token),
-                    ChartViewHourly.GetRenderDataAsync(token),
-                    ChartViewFiveMin.GetRenderDataAsync(token));
+                var snapshotResults = await Task.WhenAll(
+                    ChartView.GetPaneSnapshotAsync(token),
+                    ChartViewHourly.GetPaneSnapshotAsync(token),
+                    ChartViewFiveMin.GetPaneSnapshotAsync(token));
 
                 // The window may really have exited while the chart rendered; do not
                 // touch the UI (or the history being cleared) from here on.
                 if (_closed) return;
 
                 var chartLabels = new[] { "Daily", "Hourly", "5min" };
-                var charts = new List<ChartRenderData>();
+                var snapshots = new List<Controls.ChartPaneSnapshot>();
                 var labels = new List<string>();
-                for (var i = 0; i < renderResults.Length; i++)
+                for (var i = 0; i < snapshotResults.Length; i++)
                 {
-                    if (renderResults[i] is { Bars.Count: > 1 } renderItem)
+                    if (snapshotResults[i] is { Data.Bars.Count: > 1 } snapshot)
                     {
-                        charts.Add(renderItem);
+                        snapshots.Add(snapshot);
                         labels.Add(chartLabels[i]);
                     }
                 }
 
-                if (charts.Count == 0)
+                if (snapshots.Count == 0)
                 {
                     throw new InvalidOperationException("Chart data is not ready yet - wait for the chart to load and try again.");
                 }
 
                 // Render the PNG on the UI thread; this flow has no ConfigureAwait(false).
-                // All three timeframes are merged into one image before analysis.
-                var png = charts.Count == 1
-                    ? ChartImageService.RenderPng(charts[0])
-                    : ChartImageService.RenderCombinedPng(charts, labels);
-                var source = $"{charts[0].Series.DisplayName} · {string.Join(", ", labels)} charts";
+                // The panes are rendered from their live snapshots so the image matches
+                // the visible pan offset, zoom and shared price range.
+                var png = snapshots.Count == 1
+                    ? ChartImageService.RenderSnapshotPng(snapshots[0])
+                    : ChartImageService.RenderCombinedSnapshotPng(snapshots, labels);
+                var source = $"{snapshots[0].Data.Series.DisplayName} · {string.Join(", ", labels)} charts";
 
                 // The run stays in the background: the previously displayed analysis (and its
                 // screenshots) stays on screen until the new result is ready.
@@ -4649,6 +4714,7 @@ namespace ChartAnalysis
             {
                 // Preserve shell behaviour settings owned by the AppTemplate settings page.
                 RunAtStartup = _settings.RunAtStartup,
+                StartMinimizedToTray = _settings.StartMinimizedToTray,
                 MinimizeToTrayOnMinimize = _settings.MinimizeToTrayOnMinimize,
                 MinimizeToTrayOnClose = _settings.MinimizeToTrayOnClose,
                 AlwaysOnTop = _settings.AlwaysOnTop,
@@ -5032,6 +5098,7 @@ namespace ChartAnalysis
             UpdateAutoModeButton();
             EntryAlertPercentSlider.IsEnabled = !lockInputs;
             AutoStartCheckBox.IsEnabled = !lockInputs;
+            StartMinimizedCheckBox.IsEnabled = !lockInputs;
             MinimizeToTrayCheckBox.IsEnabled = !lockInputs;
             CloseToTrayCheckBox.IsEnabled = !lockInputs;
             AlwaysOnTopCheck.IsEnabled = !lockInputs;
@@ -5969,6 +6036,7 @@ namespace ChartAnalysis
             public bool StatusIsError { get; init; }
             public bool HasQuotes { get; init; }
             public string MarketContext { get; init; } = string.Empty;
+            public double? IndexChangePercent { get; init; }
         }
 
         private static SolidColorBrush BrushFromHex(string hex)

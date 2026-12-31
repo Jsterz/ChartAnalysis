@@ -35,7 +35,9 @@ internal static class HsiSourceProbe
             + $"TencentSymbol={symbol.TencentSymbol} EastmoneySymbol={symbol.EastmoneySymbol}");
         Console.WriteLine();
 
+        var market = IndexCatalog.DefaultIndex;
         Console.WriteLine("Series probes:");
+        Console.WriteLine("tf     | source               | status |    ms |  bars | vol bars | first               | last                |       age | close");
         var anyTwoBars = false;
         var timeframes = new[]
         {
@@ -70,14 +72,44 @@ internal static class HsiSourceProbe
                     ChartTimeframes.TencentPeriod(tf));
             }, nowHkt);
             anyTwoBars |= tencentBars >= 2;
-
-            var yahooBars = await ProbeSeriesAsync(label, "Yahoo Finance", async ct =>
-            {
-                var json = await GetStringAsync(http, ChartDataService.BuildYahooUrl(symbol, tf), null, ct);
-                return ChartParsers.ParseYahooChart(json, symbol, tf, DateTime.UtcNow)?.Bars;
-            }, nowHkt);
-            anyTwoBars |= yahooBars >= 2;
         }
+
+        var eastmoneyStitchedBars = await ProbeSeriesAsync("60min", "Eastmoney 5m>60m", async ct =>
+        {
+            var json = await GetStringAsync(
+                http,
+                ChartDataService.BuildEastmoneyKlineUrl(symbol, ChartTimeframe.OneDay, lmtOverride: 2000),
+                EastmoneyReferer,
+                ct);
+            var bars = ChartParsers.ParseEastmoneyKline(json, symbol, ChartTimeframe.OneDay, DateTime.UtcNow)?.Bars;
+            return bars is null ? null : ChartHourlyStitcher.Stitch(bars, market);
+        }, nowHkt);
+        anyTwoBars |= eastmoneyStitchedBars >= 2;
+
+        var yahooBars = await ProbeSeriesAsync("60min", "Yahoo Finance", async ct =>
+        {
+            var json = await GetStringAsync(
+                http,
+                ChartFreeSourceService.BuildYahooHourlyUrl(symbol),
+                null,
+                ct);
+            return ChartParsers.ParseYahooChart(json, daily: false);
+        }, nowHkt);
+        anyTwoBars |= yahooBars >= 2;
+
+        var tencentDayQueryBars = await ProbeSeriesAsync("60min", "Tencent day/query", async ct =>
+        {
+            var json = await GetStringAsync(
+                http,
+                ChartDataService.BuildTencentMinuteUrl(symbol),
+                null,
+                ct);
+            var minuteBars = ChartParsers.ParseTencentMinuteBars(json, symbol.TencentSymbol, 1);
+            return ChartHourlyStitcher.Stitch(minuteBars, market)
+                .TakeLast(ChartTimeframes.TencentBarCount(ChartTimeframe.OneMonth))
+                .ToList();
+        }, nowHkt);
+        anyTwoBars |= tencentDayQueryBars >= 2;
 
         Console.WriteLine("bar times are exchange local time as returned by each parser");
         Console.WriteLine();
@@ -142,13 +174,15 @@ internal static class HsiSourceProbe
             var first = bars[0];
             var last = bars[^1];
             var ageMinutes = (nowHkt - last.Time).TotalMinutes;
+            var volumeBars = CountVolumeBars(bars);
             Console.WriteLine(string.Format(
                 CultureInfo.InvariantCulture,
-                "{0,-6} | {1,-14} | ok   | {2,5} ms | {3,5} | {4:yyyy-MM-dd HH:mm:ss} | {5:yyyy-MM-dd HH:mm:ss} | {6,9:F1} min | {7:F2}",
+                "{0,-6} | {1,-20} | ok   | {2,5} ms | {3,5} | {4,5} | {5:yyyy-MM-dd HH:mm:ss} | {6:yyyy-MM-dd HH:mm:ss} | {7,9:F1} min | {8:F2}",
                 timeframeLabel,
                 source,
                 stopwatch.ElapsedMilliseconds,
                 bars.Count,
+                volumeBars,
                 first.Time,
                 last.Time,
                 ageMinutes,
@@ -174,11 +208,27 @@ internal static class HsiSourceProbe
         string error) =>
         Console.WriteLine(string.Format(
             CultureInfo.InvariantCulture,
-            "{0,-6} | {1,-14} | FAIL | {2,5} ms | {3}",
+            "{0,-6} | {1,-20} | FAIL | {2,5} ms | {3,5} | {4,5} | {5}",
             timeframeLabel,
             source,
             elapsedMs,
+            0,
+            0,
             error));
+
+    private static int CountVolumeBars(IReadOnlyList<PriceBar> bars)
+    {
+        var count = 0;
+        foreach (var bar in bars)
+        {
+            if (double.IsFinite(bar.Volume) && bar.Volume > 0)
+            {
+                count++;
+            }
+        }
+
+        return count;
+    }
 
     private static async Task ProbeQuoteAsync(
         string source,

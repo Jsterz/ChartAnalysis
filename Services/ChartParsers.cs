@@ -6,7 +6,7 @@ using ChartAnalysis.Models;
 namespace ChartAnalysis.Services;
 
 /// <summary>
-/// Pure parsers for the chart view's market-data payloads: Yahoo Finance chart JSON,
+/// Pure parsers for the chart view's market-data payloads: Eastmoney kline/quote JSON,
 /// Tencent kline JSON and Tencent quote lines. All parsers are defensive: malformed
 /// input yields a null result or an empty list instead of throwing.
 /// </summary>
@@ -39,125 +39,6 @@ public static class ChartParsers
     };
 
     private static readonly TimeSpan ChinaStandardTimeOffset = TimeSpan.FromHours(8);
-
-    /// <summary>
-    /// Parses a Yahoo Finance v8 chart response into a <see cref="ChartSeries"/>.
-    /// Returns null when the JSON is invalid, has no chart result, or yields no bars.
-    /// </summary>
-    public static ChartSeries? ParseYahooChart(
-        string json,
-        ChartSymbol symbol,
-        ChartTimeframe timeframe,
-        DateTime fetchedAtUtc)
-    {
-        if (string.IsNullOrWhiteSpace(json)) return null;
-
-        try
-        {
-            using var document = JsonDocument.Parse(json);
-            var root = document.RootElement;
-            if (!TryGetPropertyIgnoreCase(root, "chart", out var chart)
-                || !TryGetPropertyIgnoreCase(chart, "result", out var results)
-                || results.ValueKind != JsonValueKind.Array
-                || results.GetArrayLength() == 0)
-            {
-                return null;
-            }
-
-            var result = results[0];
-            if (result.ValueKind != JsonValueKind.Object) return null;
-
-            var offsetSeconds = 0d;
-            double? previousClose = null;
-            if (TryGetPropertyIgnoreCase(result, "meta", out var meta)
-                && meta.ValueKind == JsonValueKind.Object)
-            {
-                var offset = TryGetDouble(meta, "gmtoffset");
-                if (offset is { } parsedOffset
-                    && double.IsFinite(parsedOffset)
-                    && Math.Abs(parsedOffset) <= 14 * 3600)
-                {
-                    offsetSeconds = parsedOffset;
-                }
-
-                previousClose = TryGetDouble(meta, "chartPreviousClose")
-                    ?? TryGetDouble(meta, "previousClose");
-                if (previousClose is { } parsedPrevious && !double.IsFinite(parsedPrevious))
-                {
-                    previousClose = null;
-                }
-            }
-
-            if (!TryGetPropertyIgnoreCase(result, "timestamp", out var timestamps)
-                || timestamps.ValueKind != JsonValueKind.Array
-                || !TryGetPropertyIgnoreCase(result, "indicators", out var indicators)
-                || !TryGetPropertyIgnoreCase(indicators, "quote", out var quoteArray)
-                || quoteArray.ValueKind != JsonValueKind.Array
-                || quoteArray.GetArrayLength() == 0)
-            {
-                return null;
-            }
-
-            var quote = quoteArray[0];
-            ReadSeries(quote, "open", out var opens);
-            ReadSeries(quote, "high", out var highs);
-            ReadSeries(quote, "low", out var lows);
-            ReadSeries(quote, "close", out var closes);
-            ReadSeries(quote, "volume", out var volumes);
-
-            var bars = new List<PriceBar>();
-            var index = 0;
-            foreach (var timestamp in timestamps.EnumerateArray())
-            {
-                var i = index++;
-                if (!TryReadDouble(timestamp, out var unixValue)
-                    || !double.IsFinite(unixValue)
-                    || unixValue <= 0
-                    || unixValue > MaxUnixSeconds)
-                {
-                    continue;
-                }
-
-                var unix = (long)unixValue;
-                if (unix < MinUnixSeconds) continue;
-                if (i >= closes.Count || closes[i] is not { } close) continue;
-                if (!double.IsFinite(close)) continue;
-
-                var utc = DateTimeOffset.FromUnixTimeSeconds(unix).UtcDateTime;
-                var offsetTicks = (long)Math.Round(offsetSeconds * TimeSpan.TicksPerSecond);
-                var adjustedTicks = utc.Ticks + offsetTicks;
-                if (adjustedTicks < DateTime.MinValue.Ticks || adjustedTicks > DateTime.MaxValue.Ticks)
-                {
-                    continue;
-                }
-
-                var time = new DateTime(adjustedTicks, DateTimeKind.Unspecified);
-                var open = AtOrFallback(opens, i, close);
-                var high = AtOrFallback(highs, i, close);
-                var low = AtOrFallback(lows, i, close);
-                var volume = AtOrFallback(volumes, i, 0d);
-                bars.Add(new PriceBar(time, open, high, low, close, volume));
-            }
-
-            if (bars.Count == 0) return null;
-
-            var ordered = bars.OrderBy(bar => bar.Time).ToList();
-            return new ChartSeries(
-                symbol.Key,
-                symbol.DisplayName,
-                timeframe,
-                ordered,
-                "Yahoo Finance",
-                fetchedAtUtc,
-                ChartTimeframes.IsIntraday(timeframe),
-                ChartTimeframes.BarMinutes(timeframe),
-                previousClose);
-        }
-        catch
-        {
-            return null;
-        }
-    }
 
     /// <summary>
     /// Parses a Tencent kline JSON response (<c>data[symbol][periodKey]</c>, falling back
@@ -239,6 +120,38 @@ public static class ChartParsers
         {
             return Array.Empty<PriceBar>();
         }
+    }
+
+    /// <summary>
+    /// Returns true only when <paramref name="bars"/> is a real candle series: at least two
+    /// bars, every bar has finite OHLC values with a valid high/low/open/close ordering, and
+    /// at least one bar has a non-zero high-low range (a series of single-price points is not
+    /// a candle series).
+    /// </summary>
+    internal static bool HasCandleRange(IReadOnlyList<PriceBar> bars)
+    {
+        if (bars is null || bars.Count < 2) return false;
+
+        var hasRange = false;
+        foreach (var bar in bars)
+        {
+            if (!double.IsFinite(bar.Open)
+                || !double.IsFinite(bar.High)
+                || !double.IsFinite(bar.Low)
+                || !double.IsFinite(bar.Close)
+                || bar.High < bar.Low
+                || bar.Low > bar.Open
+                || bar.Low > bar.Close
+                || bar.High < bar.Open
+                || bar.High < bar.Close)
+            {
+                return false;
+            }
+
+            if (bar.High > bar.Low) hasRange = true;
+        }
+
+        return hasRange;
     }
 
     /// <summary>
@@ -567,6 +480,247 @@ public static class ChartParsers
         }
     }
 
+    /// <summary>
+    /// Parses a keyless Yahoo Finance chart response (<c>chart.result[0].timestamp</c> plus
+    /// <c>indicators.quote[0]</c> open/high/low/close/volume) into ascending exchange-local
+    /// bars using <c>meta.gmtoffset</c> (seconds, default 0). Daily bars are stamped at
+    /// midnight; intraday bars keep the exchange-local minute. Entries with missing/null
+    /// OHLC, non-positive open/close or high below low are skipped; null volume becomes 0.
+    /// Duplicate timestamps keep the last row. Returns null when malformed or no valid rows.
+    /// </summary>
+    public static IReadOnlyList<PriceBar>? ParseYahooChart(string json, bool daily)
+    {
+        if (string.IsNullOrWhiteSpace(json)) return null;
+
+        try
+        {
+            using var document = JsonDocument.Parse(json);
+            var root = document.RootElement;
+            if (!TryGetPropertyIgnoreCase(root, "chart", out var chart)
+                || chart.ValueKind != JsonValueKind.Object
+                || !TryGetPropertyIgnoreCase(chart, "result", out var result)
+                || result.ValueKind != JsonValueKind.Array
+                || result.GetArrayLength() == 0)
+            {
+                return null;
+            }
+
+            var first = result[0];
+            if (first.ValueKind != JsonValueKind.Object
+                || !TryGetPropertyIgnoreCase(first, "timestamp", out var timestamps)
+                || timestamps.ValueKind != JsonValueKind.Array)
+            {
+                return null;
+            }
+
+            var offsetSeconds = 0.0;
+            if (TryGetPropertyIgnoreCase(first, "meta", out var meta)
+                && meta.ValueKind == JsonValueKind.Object
+                && TryGetPropertyIgnoreCase(meta, "gmtoffset", out var offsetElement)
+                && TryReadDouble(offsetElement, out var parsedOffset)
+                && double.IsFinite(parsedOffset))
+            {
+                offsetSeconds = parsedOffset;
+            }
+
+            if (!TryGetPropertyIgnoreCase(first, "indicators", out var indicators)
+                || indicators.ValueKind != JsonValueKind.Object
+                || !TryGetPropertyIgnoreCase(indicators, "quote", out var quotes)
+                || quotes.ValueKind != JsonValueKind.Array
+                || quotes.GetArrayLength() == 0
+                || quotes[0].ValueKind != JsonValueKind.Object)
+            {
+                return null;
+            }
+
+            var quote = quotes[0];
+            if (!TryGetPropertyIgnoreCase(quote, "open", out var opens)
+                || opens.ValueKind != JsonValueKind.Array
+                || !TryGetPropertyIgnoreCase(quote, "high", out var highs)
+                || highs.ValueKind != JsonValueKind.Array
+                || !TryGetPropertyIgnoreCase(quote, "low", out var lows)
+                || lows.ValueKind != JsonValueKind.Array
+                || !TryGetPropertyIgnoreCase(quote, "close", out var closes)
+                || closes.ValueKind != JsonValueKind.Array)
+            {
+                return null;
+            }
+
+            var hasVolumes = TryGetPropertyIgnoreCase(quote, "volume", out var volumes)
+                && volumes.ValueKind == JsonValueKind.Array;
+
+            var byTime = new Dictionary<DateTime, PriceBar>();
+            var count = timestamps.GetArrayLength();
+            for (var i = 0; i < count; i++)
+            {
+                if (!TryReadArrayDouble(timestamps, i, out var timestamp)
+                    || !double.IsFinite(timestamp))
+                {
+                    continue;
+                }
+
+                if (!TryReadArrayDouble(opens, i, out var open)
+                    || !TryReadArrayDouble(highs, i, out var high)
+                    || !TryReadArrayDouble(lows, i, out var low)
+                    || !TryReadArrayDouble(closes, i, out var close))
+                {
+                    continue;
+                }
+
+                if (!double.IsFinite(open) || !double.IsFinite(high)
+                    || !double.IsFinite(low) || !double.IsFinite(close)
+                    || open <= 0 || close <= 0 || high < low)
+                {
+                    continue;
+                }
+
+                var volume = 0.0;
+                if (hasVolumes && i < volumes.GetArrayLength())
+                {
+                    var volumeElement = volumes[i];
+                    if (volumeElement.ValueKind != JsonValueKind.Null
+                        && volumeElement.ValueKind != JsonValueKind.Undefined)
+                    {
+                        if (!TryReadDouble(volumeElement, out volume) || !double.IsFinite(volume))
+                        {
+                            continue;
+                        }
+                    }
+                }
+
+                if (timestamp < MinUnixSeconds || timestamp > MaxUnixSeconds) continue;
+
+                DateTime local;
+                try
+                {
+                    var utc = DateTimeOffset.FromUnixTimeSeconds((long)timestamp).UtcDateTime
+                        .AddSeconds(offsetSeconds);
+                    local = DateTime.SpecifyKind(utc, DateTimeKind.Unspecified);
+                }
+                catch (ArgumentOutOfRangeException)
+                {
+                    continue;
+                }
+
+                if (daily)
+                {
+                    local = DateTime.SpecifyKind(local.Date, DateTimeKind.Unspecified);
+                }
+                else
+                {
+                    local = new DateTime(
+                        local.Year, local.Month, local.Day, local.Hour, local.Minute, 0,
+                        DateTimeKind.Unspecified);
+                }
+
+                byTime[local] = new PriceBar(local, open, high, low, close, volume);
+            }
+
+            if (byTime.Count == 0) return null;
+
+            return byTime.Values.OrderBy(bar => bar.Time).ToList();
+        }
+        catch
+        {
+            return null;
+        }
+    }
+
+    /// <summary>
+    /// Parses a Stooq daily CSV response (<c>Date,Open,High,Low,Close,Volume</c>) into
+    /// ascending bars stamped at midnight with invariant culture. The header row is skipped,
+    /// missing volume defaults to 0, and invalid rows are skipped. Returns null when no valid
+    /// rows exist.
+    /// </summary>
+    public static IReadOnlyList<PriceBar>? ParseStooqDaily(string csv)
+    {
+        if (string.IsNullOrWhiteSpace(csv)) return null;
+
+        try
+        {
+            var lines = csv.Replace("\r\n", "\n").Replace('\r', '\n').Split('\n');
+            var bars = new List<PriceBar>();
+            var skippedHeader = false;
+            foreach (var rawLine in lines)
+            {
+                var line = rawLine.Trim();
+                if (line.Length == 0) continue;
+
+                if (!skippedHeader)
+                {
+                    skippedHeader = true;
+                    continue;
+                }
+
+                var fields = line.Split(',');
+                if (fields.Length < 5) continue;
+
+                if (!DateTime.TryParseExact(
+                        fields[0].Trim(),
+                        "yyyy-MM-dd",
+                        CultureInfo.InvariantCulture,
+                        DateTimeStyles.None,
+                        out var date)
+                    && !DateTime.TryParse(
+                        fields[0].Trim(),
+                        CultureInfo.InvariantCulture,
+                        DateTimeStyles.None,
+                        out date))
+                {
+                    continue;
+                }
+
+                if (!TryParsePositive(fields[1], out var open)
+                    || !TryParsePositive(fields[2], out var high)
+                    || !TryParsePositive(fields[3], out var low)
+                    || !TryParsePositive(fields[4], out var close)
+                    || high < low)
+                {
+                    continue;
+                }
+
+                var volume = 0.0;
+                if (fields.Length > 5 && !string.IsNullOrWhiteSpace(fields[5]))
+                {
+                    if (!TryParseFinite(fields[5], out volume)) continue;
+                }
+
+                bars.Add(new PriceBar(
+                    DateTime.SpecifyKind(date.Date, DateTimeKind.Unspecified),
+                    open,
+                    high,
+                    low,
+                    close,
+                    volume));
+            }
+
+            if (bars.Count == 0) return null;
+
+            return bars.OrderBy(bar => bar.Time).ToList();
+        }
+        catch
+        {
+            return null;
+        }
+    }
+
+    private static bool TryReadArrayDouble(JsonElement array, int index, out double value)
+    {
+        value = 0;
+        if (array.ValueKind != JsonValueKind.Array || index < 0 || index >= array.GetArrayLength())
+        {
+            return false;
+        }
+
+        var element = array[index];
+        if (element.ValueKind == JsonValueKind.Null || element.ValueKind == JsonValueKind.Undefined)
+        {
+            return false;
+        }
+
+        return TryReadDouble(element, out value);
+    }
+
     private static bool TryParseFinite(string? text, out double value)
     {
         value = 0;
@@ -607,35 +761,6 @@ public static class ChartParsers
                && value > 0;
     }
 
-    private static void ReadSeries(JsonElement quote, string name, out List<double?> values)
-    {
-        values = new List<double?>();
-        if (!TryGetPropertyIgnoreCase(quote, name, out var array)
-            || array.ValueKind != JsonValueKind.Array)
-        {
-            return;
-        }
-
-        foreach (var item in array.EnumerateArray())
-        {
-            if (item.ValueKind is JsonValueKind.Null or JsonValueKind.Undefined)
-            {
-                values.Add(null);
-            }
-            else if (TryReadDouble(item, out var number))
-            {
-                values.Add(double.IsFinite(number) ? number : null);
-            }
-            else
-            {
-                values.Add(null);
-            }
-        }
-    }
-
-    private static double AtOrFallback(List<double?> values, int index, double fallback) =>
-        index < values.Count && values[index] is { } value ? value : fallback;
-
     private static bool TryGetPropertyIgnoreCase(
         JsonElement element,
         string name,
@@ -661,11 +786,6 @@ public static class ChartParsers
         value = default;
         return false;
     }
-
-    private static double? TryGetDouble(JsonElement element, string name) =>
-        TryGetPropertyIgnoreCase(element, name, out var value) && TryReadDouble(value, out var number)
-            ? number
-            : null;
 
     private static bool TryReadDouble(JsonElement element, out double value)
     {

@@ -20,6 +20,8 @@ public sealed class IndexConstituent : INotifyPropertyChanged
     private double _weight;
     private string _quoteSymbol = string.Empty;
     private double? _changePercent;
+    private double? _weeklyChangePercent;
+    private double? _monthlyChangePercent;
     private IReadOnlyList<double> _trendCloses = Array.Empty<double>();
     private int _trendSlots;
 
@@ -141,6 +143,56 @@ public sealed class IndexConstituent : INotifyPropertyChanged
                 : value > -2 ? "DownDull" : "Down"
         : "None";
 
+    public double? WeeklyChangePercent
+    {
+        get => _weeklyChangePercent;
+        set
+        {
+            if (SetField(ref _weeklyChangePercent, value, nameof(WeeklyChangePercent)))
+            {
+                Raise(nameof(WeeklyChangeText));
+                Raise(nameof(WeeklyChangeLevel));
+            }
+        }
+    }
+
+    public string WeeklyChangeText => WeeklyChangePercent is { } value && double.IsFinite(value)
+        ? value.ToString("+0.00;-0.00;0.00", CultureInfo.InvariantCulture) + "%"
+        : "-";
+
+    public string WeeklyChangeLevel => WeeklyChangePercent is { } value && double.IsFinite(value)
+        ? value >= 2
+            ? "Up"
+            : value >= 0
+                ? "UpDull"
+                : value > -2 ? "DownDull" : "Down"
+        : "None";
+
+    public double? MonthlyChangePercent
+    {
+        get => _monthlyChangePercent;
+        set
+        {
+            if (SetField(ref _monthlyChangePercent, value, nameof(MonthlyChangePercent)))
+            {
+                Raise(nameof(MonthlyChangeText));
+                Raise(nameof(MonthlyChangeLevel));
+            }
+        }
+    }
+
+    public string MonthlyChangeText => MonthlyChangePercent is { } value && double.IsFinite(value)
+        ? value.ToString("+0.00;-0.00;0.00", CultureInfo.InvariantCulture) + "%"
+        : "-";
+
+    public string MonthlyChangeLevel => MonthlyChangePercent is { } value && double.IsFinite(value)
+        ? value >= 2
+            ? "Up"
+            : value >= 0
+                ? "UpDull"
+                : value > -2 ? "DownDull" : "Down"
+        : "None";
+
     /// <summary>
     /// Recent ascending daily closing prices used to draw the row's sparkline,
     /// oldest first, as supplied by the trend cache. Empty until history loads.
@@ -204,6 +256,17 @@ public sealed class IndexConstituent : INotifyPropertyChanged
         Weight = source.Weight;
         QuoteSymbol = source.QuoteSymbol;
         ChangePercent = source.ChangePercent;
+        // Weekly/monthly performance is only copied when the source actually
+        // has a value: quote-only projections carry nulls and would otherwise
+        // blank already loaded performance on every quote refresh.
+        if (source.WeeklyChangePercent is not null)
+        {
+            WeeklyChangePercent = source.WeeklyChangePercent;
+        }
+        if (source.MonthlyChangePercent is not null)
+        {
+            MonthlyChangePercent = source.MonthlyChangePercent;
+        }
         // Trend closes are only copied when the source has a usable trend
         // (two or more closes): every current sync source is a quote-only
         // projection with no trend of its own, and overwriting from those

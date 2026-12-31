@@ -12,6 +12,7 @@ public static class ChartSeriesDelta
 
     public static TimeSpan BarSpan(ChartTimeframe timeframe) => timeframe switch
     {
+        ChartTimeframe.OneMinute => TimeSpan.FromMinutes(1),
         ChartTimeframe.OneDay => TimeSpan.FromMinutes(5),
         ChartTimeframe.FiveDays => TimeSpan.FromMinutes(15),
         ChartTimeframe.OneMonth => TimeSpan.FromMinutes(60),
@@ -33,22 +34,6 @@ public static class ChartSeriesDelta
         var requested = Math.Max(OverlapBars + 1, missingBars + OverlapBars);
         return Math.Min(requested, MaxBars(timeframe));
     }
-
-    public static DateTime YahooPeriod1Utc(
-        ChartTimeframe timeframe,
-        DateTime lastBarTimeLocal,
-        DateTime nowLocal,
-        DateTime nowUtc)
-    {
-        var elapsed = nowLocal - lastBarTimeLocal;
-        if (elapsed < TimeSpan.Zero) elapsed = TimeSpan.Zero;
-
-        return nowUtc - elapsed - (BarSpan(timeframe) * OverlapBars);
-    }
-
-    public static DateTime StooqFromDate(DateTime lastBarTimeLocal) => lastBarTimeLocal.Date.AddDays(-1);
-
-    public static DateTime StooqToDate(DateTime nowLocal) => nowLocal.Date.AddDays(1);
 
     public static ChartSeries Merge(ChartSeries existing, ChartSeries fetched)
     {
@@ -96,7 +81,8 @@ public static class ChartSeriesDelta
             DateTime.UtcNow,
             existing.IsIntraday,
             existing.BarMinutes,
-            existing.PreviousClose ?? fetched.PreviousClose);
+            existing.PreviousClose ?? fetched.PreviousClose,
+            existing.IsRealtimeFed);
     }
 
     public static bool HasNewOrChangedBars(ChartSeries before, ChartSeries after)

@@ -11,6 +11,7 @@ public sealed class AppSettings
 {
     // Shell behaviour (merged from the AppTemplate shell; persisted in ChartAnalysis.json).
     public bool RunAtStartup { get; set; }
+    public bool StartMinimizedToTray { get; set; }
     public bool MinimizeToTrayOnMinimize { get; set; }
     public bool MinimizeToTrayOnClose { get; set; }
     public bool AlwaysOnTop { get; set; }

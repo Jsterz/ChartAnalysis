@@ -12,6 +12,7 @@ public enum ChartTimeframe
     OneYear = 6,
     FiveYears = 7,
     All = 8,
+    OneMinute = 9,
 }
 
 /// <summary>
@@ -32,6 +33,7 @@ public static class ChartTimeframes
         ChartTimeframe.OneYear,
         ChartTimeframe.FiveYears,
         ChartTimeframe.All,
+        ChartTimeframe.OneMinute,
     };
 
     /// <summary>
@@ -40,6 +42,7 @@ public static class ChartTimeframes
     /// </summary>
     public static int LoadPriority(ChartTimeframe timeframe) => timeframe switch
     {
+        ChartTimeframe.OneMinute => 0,
         ChartTimeframe.OneDay => 0,
         ChartTimeframe.FiveDays => 1,
         ChartTimeframe.OneMonth => 2,
@@ -55,8 +58,8 @@ public static class ChartTimeframes
     /// <summary>
     /// Decides whether a live-refresh tick should reload the full series for
     /// <paramref name="timeframe"/>. Returns true when no series is loaded or its last full
-    /// load time is unknown. Intraday panes (<see cref="ChartTimeframe.OneDay"/> and
-    /// <see cref="ChartTimeframe.FiveDays"/>) reload every tick; the hourly pane
+    /// load time is unknown. Intraday panes (<see cref="ChartTimeframe.OneMinute"/>,
+    /// <see cref="ChartTimeframe.OneDay"/> and <see cref="ChartTimeframe.FiveDays"/>) reload every tick; the hourly pane
     /// (<see cref="ChartTimeframe.OneMonth"/>) reloads at most once per clock hour; daily and
     /// coarser timeframes reload at most once per local calendar day. In between, the live
     /// quote keeps the current bar fresh.
@@ -72,7 +75,7 @@ public static class ChartTimeframes
         var last = lastFullLoadAtLocal.Value;
         return timeframe switch
         {
-            ChartTimeframe.OneDay or ChartTimeframe.FiveDays => true,
+            ChartTimeframe.OneMinute or ChartTimeframe.OneDay or ChartTimeframe.FiveDays => true,
             ChartTimeframe.OneMonth => last.Date != nowLocal.Date || last.Hour != nowLocal.Hour,
             _ => last.Date != nowLocal.Date,
         };
@@ -80,6 +83,7 @@ public static class ChartTimeframes
 
     public static string Label(ChartTimeframe timeframe) => timeframe switch
     {
+        ChartTimeframe.OneMinute => "1min",
         ChartTimeframe.OneDay => "1D",
         ChartTimeframe.FiveDays => "5D",
         ChartTimeframe.OneMonth => "1M",
@@ -92,39 +96,13 @@ public static class ChartTimeframes
         _ => "1D",
     };
 
-    public static string YahooRange(ChartTimeframe timeframe) => timeframe switch
-    {
-        ChartTimeframe.OneDay => "1d",
-        ChartTimeframe.FiveDays => "5d",
-        ChartTimeframe.OneMonth => "1mo",
-        ChartTimeframe.ThreeMonths => "3mo",
-        ChartTimeframe.SixMonths => "6mo",
-        ChartTimeframe.YearToDate => "ytd",
-        ChartTimeframe.OneYear => "1y",
-        ChartTimeframe.FiveYears => "5y",
-        ChartTimeframe.All => "max",
-        _ => "1d",
-    };
-
-    public static string YahooInterval(ChartTimeframe timeframe) => timeframe switch
-    {
-        ChartTimeframe.OneDay => "5m",
-        ChartTimeframe.FiveDays => "15m",
-        ChartTimeframe.OneMonth => "60m",
-        ChartTimeframe.ThreeMonths => "1d",
-        ChartTimeframe.SixMonths => "1d",
-        ChartTimeframe.YearToDate => "1d",
-        ChartTimeframe.OneYear => "1d",
-        ChartTimeframe.FiveYears => "1wk",
-        ChartTimeframe.All => "1mo",
-        _ => "5m",
-    };
-
     /// <summary>Minutes per bar for intraday timeframes; 0 for daily or coarser bars.</summary>
     public static int BarMinutes(ChartTimeframe timeframe) => timeframe switch
     {
+        ChartTimeframe.OneMinute => 1,
         ChartTimeframe.OneDay => 5,
         ChartTimeframe.FiveDays => 15,
+        ChartTimeframe.OneMonth => 60,
         _ => 0,
     };
 
@@ -132,9 +110,10 @@ public static class ChartTimeframes
 
     public static string TencentPeriod(ChartTimeframe timeframe) => timeframe switch
     {
+        ChartTimeframe.OneMinute => "m1",
         ChartTimeframe.OneDay => "m5",
         ChartTimeframe.FiveDays => "m15",
-        ChartTimeframe.OneMonth => "day",
+        ChartTimeframe.OneMonth => "m60",
         ChartTimeframe.ThreeMonths => "day",
         ChartTimeframe.SixMonths => "day",
         ChartTimeframe.YearToDate => "day",
@@ -146,7 +125,8 @@ public static class ChartTimeframes
 
     public static int TencentBarCount(ChartTimeframe timeframe) => timeframe switch
     {
-        ChartTimeframe.OneDay => 100,
+        ChartTimeframe.OneMinute => 1000,
+        ChartTimeframe.OneDay => 200,
         ChartTimeframe.FiveDays => 400,
         ChartTimeframe.OneMonth => 120,
         ChartTimeframe.ThreeMonths => 120,
@@ -224,7 +204,8 @@ public sealed class ChartSeries
         DateTime fetchedAtUtc,
         bool isIntraday,
         int barMinutes,
-        double? previousClose = null)
+        double? previousClose = null,
+        bool isRealtimeFed = false)
     {
         Symbol = symbol;
         DisplayName = displayName;
@@ -235,6 +216,7 @@ public sealed class ChartSeries
         IsIntraday = isIntraday;
         BarMinutes = barMinutes;
         PreviousClose = previousClose;
+        IsRealtimeFed = isRealtimeFed;
     }
 
     public string Symbol { get; }
@@ -246,12 +228,13 @@ public sealed class ChartSeries
     public bool IsIntraday { get; }
     public int BarMinutes { get; }
     public double? PreviousClose { get; }
+    public bool IsRealtimeFed { get; }
 
     public ChartSeries WithBars(IReadOnlyList<PriceBar> bars, double? previousClose = null) =>
-        new(Symbol, DisplayName, Timeframe, bars, Source, FetchedAtUtc, IsIntraday, BarMinutes, previousClose);
+        new(Symbol, DisplayName, Timeframe, bars, Source, FetchedAtUtc, IsIntraday, BarMinutes, previousClose, IsRealtimeFed);
 
     public ChartSeries WithDisplayName(string displayName) =>
-        new(Symbol, displayName, Timeframe, Bars, Source, FetchedAtUtc, IsIntraday, BarMinutes, PreviousClose);
+        new(Symbol, displayName, Timeframe, Bars, Source, FetchedAtUtc, IsIntraday, BarMinutes, PreviousClose, IsRealtimeFed);
 }
 
 /// <summary>A price series and its computed indicator series, ready to draw.</summary>

@@ -34,6 +34,28 @@ public static class MarketTimeService
     }
 
     /// <summary>
+    /// Returns true when <paramref name="utcNow"/> falls inside the index's real-time window:
+    /// a weekday (exchange-local) at or after the earliest session open and strictly before
+    /// the latest session close plus one minute. Lunch and other inter-session gaps are
+    /// included, and the extra minute covers the post-close settlement grace. Returns false
+    /// when the index has no sessions or the local day is Saturday or Sunday.
+    /// </summary>
+    public static bool IsRealtimeWindow(MarketIndex index, DateTime utcNow)
+    {
+        if (index.Sessions.Count == 0) return false;
+
+        var localTime = ToMarketLocalTime(index, utcNow);
+        if (localTime.DayOfWeek is DayOfWeek.Saturday or DayOfWeek.Sunday)
+        {
+            return false;
+        }
+
+        var earliestOpen = index.Sessions.Min(session => session.Open);
+        var latestCloseWithGrace = index.Sessions.Max(session => session.Close) + TimeSpan.FromMinutes(1);
+        return localTime.TimeOfDay >= earliestOpen && localTime.TimeOfDay < latestCloseWithGrace;
+    }
+
+    /// <summary>
     /// Returns the UTC instant of the next cash-session opening strictly after
     /// <paramref name="utcNow"/>, or <c>null</c> when the index has no sessions.
     /// Public holidays are not modelled, so the next weekday session is used.

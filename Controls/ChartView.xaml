@@ -11,14 +11,31 @@
                 <RowDefinition Height="Auto" />
             </Grid.RowDefinitions>
 
-            <TextBlock x:Name="PaneLabelText"
-                       Grid.Row="0"
-                       Visibility="Collapsed"
-                       FontSize="11.5"
-                       FontWeight="SemiBold"
-                       Foreground="{DynamicResource LabelBrush}"
-                       Margin="2,0,0,4"
-                       TextTrimming="CharacterEllipsis" />
+            <StackPanel x:Name="PaneHeaderPanel"
+                        Grid.Row="0"
+                        Orientation="Horizontal"
+                        Visibility="Collapsed"
+                        Margin="2,0,0,4">
+                <TextBlock x:Name="PaneLabelText"
+                           VerticalAlignment="Center"
+                           MaxWidth="120"
+                           FontSize="11.5"
+                           FontWeight="SemiBold"
+                           Foreground="{DynamicResource LabelBrush}"
+                           TextTrimming="CharacterEllipsis"
+                           ToolTip="{Binding Text, RelativeSource={RelativeSource Self}}" />
+                <Border x:Name="PaneDelayBadge"
+                        Background="{DynamicResource WarningPillBrush}"
+                        CornerRadius="6"
+                        Padding="6,1"
+                        Margin="6,0,0,0"
+                        VerticalAlignment="Center"
+                        Visibility="Collapsed">
+                    <TextBlock Text="DELAY"
+                               FontSize="9.5"
+                               Foreground="{DynamicResource WarningBrush}" />
+                </Border>
+            </StackPanel>
 
             <!-- Header: symbol title/subtitle on the left, live price + refresh on the right -->
             <Grid x:Name="HeaderRow" Grid.Row="0">
@@ -62,7 +79,7 @@
                             Margin="6,0,0,0"
                             VerticalAlignment="Center"
                             Visibility="Collapsed">
-                        <TextBlock Text="DELAYED"
+                        <TextBlock Text="DELAY"
                                    FontSize="9.5"
                                    Foreground="{DynamicResource WarningBrush}" />
                     </Border>
@@ -137,7 +154,7 @@
             <!-- Status line -->
             <TextBlock x:Name="ChartStatusText"
                        Grid.Row="3"
-                       Text="Loading chart…"
+                       Text="Updating…"
                        FontSize="11"
                        Foreground="{DynamicResource MutedBrush}"
                        TextWrapping="Wrap" />

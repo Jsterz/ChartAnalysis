@@ -16,6 +16,11 @@ internal static class Program
 
     public static int Main(string[] args)
     {
+        if (args.Length > 0 && args[0] == "build-db")
+        {
+            return MarketDatabaseBuild.RunAsync(args).GetAwaiter().GetResult();
+        }
+
         if (args.Length > 0 && args[0] == "probe-hsi")
         {
             return HsiSourceProbe.RunAsync().GetAwaiter().GetResult();

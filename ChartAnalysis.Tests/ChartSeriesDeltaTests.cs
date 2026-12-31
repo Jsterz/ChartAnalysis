@@ -8,7 +8,6 @@ namespace ChartAnalysis.Tests;
 public sealed class ChartSeriesDeltaTests
 {
     private static readonly DateTime NowLocal = new(2026, 12, 30, 12, 0, 0);
-    private static readonly DateTime NowUtc = new(2026, 12, 30, 4, 0, 0, DateTimeKind.Utc);
 
     private static PriceBar Bar(int day, double close, double volume = 100) =>
         new(new DateTime(2026, 12, 1, 10, 0, 0).AddDays(day - 1), close - 1, close + 1, close - 2, close, volume);
@@ -33,6 +32,7 @@ public sealed class ChartSeriesDeltaTests
     [TestMethod]
     public void BarSpan_CoversEveryTimeframe()
     {
+        Assert.AreEqual(TimeSpan.FromMinutes(1), ChartSeriesDelta.BarSpan(ChartTimeframe.OneMinute));
         Assert.AreEqual(TimeSpan.FromMinutes(5), ChartSeriesDelta.BarSpan(ChartTimeframe.OneDay));
         Assert.AreEqual(TimeSpan.FromMinutes(15), ChartSeriesDelta.BarSpan(ChartTimeframe.FiveDays));
         Assert.AreEqual(TimeSpan.FromMinutes(60), ChartSeriesDelta.BarSpan(ChartTimeframe.OneMonth));
@@ -42,6 +42,12 @@ public sealed class ChartSeriesDeltaTests
         Assert.AreEqual(TimeSpan.FromDays(1), ChartSeriesDelta.BarSpan(ChartTimeframe.OneYear));
         Assert.AreEqual(TimeSpan.FromDays(7), ChartSeriesDelta.BarSpan(ChartTimeframe.FiveYears));
         Assert.AreEqual(TimeSpan.FromDays(30), ChartSeriesDelta.BarSpan(ChartTimeframe.All));
+    }
+
+    [TestMethod]
+    public void MaxBars_OneMinuteIs1000()
+    {
+        Assert.AreEqual(1000, ChartSeriesDelta.MaxBars(ChartTimeframe.OneMinute));
     }
 
     [TestMethod]
@@ -77,33 +83,9 @@ public sealed class ChartSeriesDeltaTests
     [TestMethod]
     public void RequestBarCount_LargeDelta_IsCappedAtMaxBars()
     {
-        Assert.AreEqual(100, ChartSeriesDelta.RequestBarCount(ChartTimeframe.OneDay, NowLocal.AddDays(-30), NowLocal));
+        Assert.AreEqual(200, ChartSeriesDelta.RequestBarCount(ChartTimeframe.OneDay, NowLocal.AddDays(-30), NowLocal));
         Assert.AreEqual(120, ChartSeriesDelta.RequestBarCount(ChartTimeframe.ThreeMonths, NowLocal.AddYears(-5), NowLocal));
         Assert.AreEqual(320, ChartSeriesDelta.RequestBarCount(ChartTimeframe.All, NowLocal.AddYears(-50), NowLocal));
-    }
-
-    [TestMethod]
-    public void YahooPeriod1Utc_SubtractsElapsedAndOverlap()
-    {
-        var last = NowLocal.AddHours(-1);
-        var period1 = ChartSeriesDelta.YahooPeriod1Utc(ChartTimeframe.FiveDays, last, NowLocal, NowUtc);
-        Assert.AreEqual(NowUtc.AddHours(-1).AddMinutes(-30), period1);
-    }
-
-    [TestMethod]
-    public void YahooPeriod1Utc_ClockSkew_ClampsElapsedToZero()
-    {
-        var future = NowLocal.AddMinutes(45);
-        var period1 = ChartSeriesDelta.YahooPeriod1Utc(ChartTimeframe.OneDay, future, NowLocal, NowUtc);
-        Assert.AreEqual(NowUtc.AddMinutes(-10), period1);
-    }
-
-    [TestMethod]
-    public void StooqDates_PadOneDayOnEachSide()
-    {
-        var last = new DateTime(2026, 12, 29, 15, 30, 0);
-        Assert.AreEqual(new DateTime(2026, 12, 28), ChartSeriesDelta.StooqFromDate(last));
-        Assert.AreEqual(new DateTime(2026, 12, 31), ChartSeriesDelta.StooqToDate(NowLocal));
     }
 
     [TestMethod]

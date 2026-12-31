@@ -46,6 +46,20 @@ public sealed class AppSettingsTests
     }
 
     [TestMethod]
+    public void StartMinimizedToTray_DefaultsFalse_AndSurvivesJsonRoundTrip()
+    {
+        var fresh = new AppSettings();
+        Assert.IsFalse(fresh.StartMinimizedToTray);
+
+        var original = new AppSettings { StartMinimizedToTray = true };
+        var json = JsonSerializer.Serialize(original, SerializerOptions);
+        var loaded = JsonSerializer.Deserialize<AppSettings>(json, SerializerOptions);
+
+        Assert.IsNotNull(loaded);
+        Assert.IsTrue(loaded.StartMinimizedToTray);
+    }
+
+    [TestMethod]
     public void AppSettings_RemovedLegacyMembers_AreNotPublicPropertiesOrEnums()
     {
         var propertyNames = typeof(AppSettings)

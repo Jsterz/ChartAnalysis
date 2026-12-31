@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Globalization;
 using System.Threading;
 using System.Threading.Tasks;
@@ -20,19 +21,25 @@ public partial class ChartView : UserControl
     private const int RequestTimeoutSeconds = 20;
     private const int LiveBadgeMinutes = 20;
     private const int MaxAutoRetryCount = 2;
+    private const string DelayedSourceTooltip = "This data source is delayed and not real-time.";
 
     /// <summary>Delay before automatically retrying a failed chart load.</summary>
     internal static TimeSpan AutoRetryDelay => TimeSpan.FromSeconds(3);
 
-    private readonly ChartDataService _dataService = new();
+    /// <summary>Cadence for the single-point live quote refresh while the market is open.</summary>
+    internal static TimeSpan LiveQuoteRefreshInterval => TimeSpan.FromSeconds(1);
+
+    private readonly ChartMergedDataService _mergedDataService = new();
     private readonly ChartSeriesCache _seriesCache = new();
     private readonly DispatcherTimer _liveTimer;
+    private readonly DispatcherTimer _marketOpenTimer;
     private readonly DispatcherTimer _retryTimer;
     private TimeSpan _refreshInterval = TimeSpan.FromSeconds(60);
 
     private MarketIndex? _market;
     private ChartSymbol _symbol = new(string.Empty, string.Empty, string.Empty, string.Empty, string.Empty);
     private ChartSeries? _series;
+    private ChartSharedPrice? _sharedPrice;
     private ChartRenderData? _renderData;
     private ChartTimeframe _timeframe = ChartTimeframe.OneDay;
     private ChartRenderOptions _options = new(true, true, true);
@@ -53,8 +60,13 @@ public partial class ChartView : UserControl
     {
         InitializeComponent();
 
+        Chart.ViewportChanged += (_, _) => ViewportChanged?.Invoke(this, EventArgs.Empty);
+
         _liveTimer = new DispatcherTimer { Interval = _refreshInterval };
         _liveTimer.Tick += LiveTimer_Tick;
+
+        _marketOpenTimer = new DispatcherTimer();
+        _marketOpenTimer.Tick += MarketOpenTimer_Tick;
 
         _retryTimer = new DispatcherTimer();
         _retryTimer.Tick += RetryTimer_Tick;
@@ -93,12 +105,16 @@ public partial class ChartView : UserControl
     /// True only when a market has been configured and its cash session is closed.
     /// With no market set the view keeps its original always-refresh behaviour.
     /// </summary>
-    public bool IsMarketClosed => _market is not null && !MarketTimeService.IsMarketOpen(_market);
+    public bool IsMarketClosed => IsMarketClosedAt(_market, DateTime.UtcNow);
+
+    internal static bool IsMarketClosedAt(MarketIndex? market, DateTime utcNow) =>
+        market is not null && !MarketTimeService.IsRealtimeWindow(market, utcNow);
 
     public void SetMarket(MarketIndex index)
     {
         ArgumentNullException.ThrowIfNull(index);
         _market = index;
+        UpdateLiveTimer();
     }
 
     public event EventHandler<ChartTimeframe>? TimeframeChanged;
@@ -106,6 +122,8 @@ public partial class ChartView : UserControl
     public event EventHandler<ChartRenderOptions>? OptionsChanged;
 
     public event EventHandler<string>? StatusChanged;
+
+    public event EventHandler? ViewportChanged;
 
     public void SetSymbol(ChartSymbol symbol)
     {
@@ -115,6 +133,8 @@ public partial class ChartView : UserControl
         _retryTimer.Stop();
         _symbol = symbol;
         _series = null;
+        _sharedPrice = null;
+        Chart.SetSharedPrice(null, null);
         _renderData = null;
         _lastSeriesAt = null;
         _lastFullLoadAt = null;
@@ -146,7 +166,7 @@ public partial class ChartView : UserControl
         SetCompactMode();
         HeaderRow.Visibility = Visibility.Collapsed;
         PaneLabelText.Text = timeframeLabel;
-        PaneLabelText.Visibility = Visibility.Visible;
+        PaneHeaderPanel.Visibility = Visibility.Visible;
     }
 
     public void SetCompactMode()
@@ -160,24 +180,54 @@ public partial class ChartView : UserControl
 
     public string DataSourceLabel => _series is null && _lastLoadFailed
         ? "Data source unavailable"
-        : FormatSourceLabel(_series?.Source, _series?.IsIntraday ?? false);
+        : FormatSourceLabel(_series?.Source);
 
-    internal static string FormatSourceLabel(string? source, bool isIntraday)
+    internal static string FormatSourceLabel(string? source)
     {
         if (string.IsNullOrWhiteSpace(source)) return "Data source pending";
-        if (isIntraday && string.Equals(source, "Yahoo Finance", StringComparison.Ordinal))
-        {
-            return "Yahoo Finance (delayed)";
-        }
-
         return source;
     }
 
-    internal static bool IsDelayedSource(string? source, bool isIntraday)
+    internal static bool IsDelayedSource(string? source)
     {
-        return isIntraday
-            && string.Equals(source, "Yahoo Finance", StringComparison.OrdinalIgnoreCase);
+        if (string.IsNullOrWhiteSpace(source)) return false;
+
+        var segments = source.Split(
+            " + ",
+            StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+
+        foreach (var segment in segments)
+        {
+            if (string.Equals(segment, "Yahoo Finance", StringComparison.OrdinalIgnoreCase)
+                || string.Equals(segment, "Stooq", StringComparison.OrdinalIgnoreCase))
+            {
+                return true;
+            }
+        }
+
+        return false;
     }
+
+    internal static bool IsDataDelayed(
+        string? source,
+        bool marketClosed,
+        DateTime? lastBarTime,
+        int barMinutes,
+        DateTime now,
+        bool isRealtimeFed = false)
+    {
+        if (marketClosed) return false;
+        if (!isRealtimeFed && IsDelayedSource(source)) return true;
+        if (lastBarTime is null) return false;
+
+        var duration = barMinutes > 0 ? TimeSpan.FromMinutes(barMinutes) : TimeSpan.FromDays(1);
+        return now > lastBarTime.Value + duration + TimeSpan.FromMinutes(1);
+    }
+
+    internal static DateTime ExchangeNowLocal(MarketIndex? market, DateTime utcNow) =>
+        market is null ? utcNow.ToLocalTime() : MarketTimeService.ToMarketLocalTime(market, utcNow);
+
+    private DateTime ExchangeNow() => ExchangeNowLocal(_market, DateTime.UtcNow);
 
     public string LastPriceDisplay => LastPriceText.Text;
 
@@ -187,7 +237,53 @@ public partial class ChartView : UserControl
 
     public bool IsLive => LiveBadge.Visibility == Visibility.Visible;
 
+    public bool IsViewModified => Chart.IsViewModified;
+
+    public void ResetChartView() => Chart.ResetView();
+
     public event EventHandler? HeaderChanged;
+
+    public ChartSharedPrice? SharedPrice => _sharedPrice;
+
+    public ChartReferenceSeries? ReferenceSeries => _series is { Bars.Count: > 0 } series
+        ? new ChartReferenceSeries(series.BarMinutes, series.Bars)
+        : null;
+
+    public ChartPricePoint? PricePoint => _series is null
+        || !string.Equals(_series.Symbol, _symbol.Key, StringComparison.Ordinal)
+        ? null
+        : ChartSharedPriceResolver.FromSeries(_series);
+
+    /// <summary>
+    /// Applies the canonical shared price across panes. Does not raise <see cref="HeaderChanged"/>
+    /// because the caller is the header-change handler itself.
+    /// </summary>
+    public void ApplySharedPrice(ChartSharedPrice? shared, IReadOnlyList<ChartReferenceSeries>? references = null)
+    {
+        _sharedPrice = shared;
+        Chart.SetSharedPrice(shared?.Price, shared?.PreviousClose);
+
+        if (shared is { } price)
+        {
+            SetPriceHeader(price.Price, price.PreviousClose, raiseHeaderChanged: false);
+
+            if (_series is { } current
+                && KnownSeriesFor(current, _symbol, _timeframe) is not null)
+            {
+                var aligned = ChartLiveBarMerger.AlignToSharedPrice(current, price, _market, references);
+                if (!ReferenceEquals(aligned, current))
+                {
+                    _series = aligned;
+                    _renderData = TechnicalIndicators.BuildRenderData(aligned, _options);
+                    Chart.SetData(_renderData);
+                }
+            }
+        }
+        else if (_series is { Bars.Count: > 0 } series)
+        {
+            SetPriceHeader(series.Bars[^1].Close, series.PreviousClose, raiseHeaderChanged: false);
+        }
+    }
 
     public void ConfigureFixedTimeframe(ChartTimeframe timeframe, string label)
     {
@@ -217,6 +313,8 @@ public partial class ChartView : UserControl
         {
             _timeframe = timeframe;
             _series = null;
+            _sharedPrice = null;
+            Chart.SetSharedPrice(null, null);
             _renderData = null;
             _lastSeriesAt = null;
             _lastFullLoadAt = null;
@@ -262,6 +360,8 @@ public partial class ChartView : UserControl
             // mistaken for fresh data while the new timeframe loads.
             _timeframe = timeframe;
             _series = null;
+            _sharedPrice = null;
+            Chart.SetSharedPrice(null, null);
             _renderData = null;
             _lastSeriesAt = null;
             _lastFullLoadAt = null;
@@ -305,12 +405,52 @@ public partial class ChartView : UserControl
         if (interval < TimeSpan.Zero) interval = TimeSpan.Zero;
 
         _refreshInterval = interval;
+        UpdateLiveTimer();
+    }
+
+    /// <summary>
+    /// Runs the live timer only while the market is open and a positive interval is set;
+    /// while the market is closed it arms a one-shot timer for the next session open.
+    /// </summary>
+    private void UpdateLiveTimer()
+    {
         _liveTimer.Stop();
-        if (_refreshInterval > TimeSpan.Zero)
+        _marketOpenTimer.Stop();
+        UpdateSubtitle();
+
+        if (_refreshInterval <= TimeSpan.Zero) return;
+
+        if (IsMarketClosed)
         {
-            _liveTimer.Interval = _refreshInterval;
+            var nextOpen = MarketTimeService.GetNextMarketOpenUtc(_market!, DateTime.UtcNow);
+            if (nextOpen is not null)
+            {
+                _marketOpenTimer.Interval = MarketWakeDelay(DateTime.UtcNow, nextOpen);
+                _marketOpenTimer.Start();
+            }
+        }
+        else
+        {
+            _liveTimer.Interval = _refreshInterval > LiveQuoteRefreshInterval
+                ? LiveQuoteRefreshInterval
+                : _refreshInterval;
             _liveTimer.Start();
         }
+    }
+
+    internal static bool ShouldRunLiveTimer(bool marketClosed, TimeSpan refreshInterval)
+    {
+        return !marketClosed && refreshInterval > TimeSpan.Zero;
+    }
+
+    internal static TimeSpan MarketWakeDelay(DateTime utcNow, DateTime? nextOpenUtc)
+    {
+        if (nextOpenUtc is null || nextOpenUtc.Value - utcNow < TimeSpan.FromSeconds(1))
+        {
+            return TimeSpan.FromSeconds(1);
+        }
+
+        return nextOpenUtc.Value - utcNow;
     }
 
     /// <summary>
@@ -369,7 +509,6 @@ public partial class ChartView : UserControl
         var requestId = ++_requestId;
         var symbol = _symbol;
         var timeframe = _timeframe;
-        var known = KnownSeriesFor(_series, symbol, timeframe);
 
         _retryTimer.Stop();
 
@@ -383,7 +522,7 @@ public partial class ChartView : UserControl
         }
 
         _refreshing = true;
-        SetStatus($"Loading {symbol.DisplayName} {ChartTimeframes.Label(timeframe)} chart…");
+        SetStatus("Updating…");
 
         try
         {
@@ -397,7 +536,7 @@ public partial class ChartView : UserControl
                     requestCts.CancelAfter(TimeSpan.FromSeconds(RequestTimeoutSeconds));
                     try
                     {
-                        return await _dataService.GetSeriesUpdateAsync(symbol, timeframe, known, forceFullRefresh, requestCts.Token);
+                        return await _mergedDataService.GetSeriesAsync(symbol, timeframe, _market, forceFullRefresh, requestCts.Token);
                     }
                     catch (OperationCanceledException) when (requestCts.IsCancellationRequested && !token.IsCancellationRequested)
                     {
@@ -449,7 +588,7 @@ public partial class ChartView : UserControl
             var lastBarTime = _series.Bars.Count > 0 ? _series.Bars[^1].Time : (DateTime?)null;
             var showLive = _series.IsIntraday
                 && lastBarTime is { } time
-                && time >= DateTime.Now.AddMinutes(-LiveBadgeMinutes);
+                && time >= ExchangeNow().AddMinutes(-LiveBadgeMinutes);
             LiveBadge.Visibility = showLive ? Visibility.Visible : Visibility.Collapsed;
 
             UpdateSubtitle();
@@ -513,11 +652,49 @@ public partial class ChartView : UserControl
     private void RetryTimer_Tick(object? sender, EventArgs e)
     {
         _retryTimer.Stop();
-        if (_refreshing) return;
+        if (_refreshing || IsMarketClosed) return;
         _ = RefreshAsync(force: false);
     }
 
-    public async Task<ChartRenderData?> GetRenderDataAsync(CancellationToken cancellationToken)
+    private void MarketOpenTimer_Tick(object? sender, EventArgs e)
+    {
+        _marketOpenTimer.Stop();
+        UpdateLiveTimer();
+        if (ShouldRunLiveTimer(IsMarketClosed, _refreshInterval))
+        {
+            _ = RefreshIfStaleAsync();
+        }
+    }
+
+    public async Task<ChartRenderData?> GetRenderDataAsync(CancellationToken cancellationToken) =>
+        await EnsureRenderDataAsync(cancellationToken);
+
+    public async Task<ChartPaneSnapshot?> GetPaneSnapshotAsync(CancellationToken cancellationToken)
+    {
+        var renderData = await EnsureRenderDataAsync(cancellationToken);
+        if (renderData is null) return null;
+
+        var snapshot = Chart.CaptureSnapshot();
+        if (snapshot is not null) return snapshot;
+
+        var visibleBars = ChartPainter.GetWindow(
+            renderData.Bars.Count,
+            ChartPainter.PlotWidth(440),
+            0,
+            ChartPainter.DefaultSlotWidth).Visible;
+        return new ChartPaneSnapshot(
+            renderData,
+            0,
+            visibleBars,
+            1.0,
+            null,
+            _sharedPrice?.Price,
+            _sharedPrice?.PreviousClose,
+            440,
+            700);
+    }
+
+    private async Task<ChartRenderData?> EnsureRenderDataAsync(CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
         if (string.IsNullOrWhiteSpace(_symbol.Key)) return null;
@@ -555,68 +732,110 @@ public partial class ChartView : UserControl
 
     private async void LiveTimer_Tick(object? sender, EventArgs e)
     {
-        if (_refreshing || _liveTickInFlight) return;
-
-        var symbol = _symbol;
-        if (string.IsNullOrWhiteSpace(symbol.Key)) return;
-
         if (IsMarketClosed)
         {
-            // Never poll live quotes while the market is closed: reuse the cached
-            // series, or load it once when nothing is on screen yet.
-            if (_series is null && !TryShowCachedSeries(symbol, _timeframe)) _ = RefreshAsync(force: false);
+            // Never poll live quotes while the market is closed: re-arm for the next open
+            // and reuse the cached series when nothing is on screen yet.
+            UpdateLiveTimer();
+            if (_series is null && !string.IsNullOrWhiteSpace(_symbol.Key))
+            {
+                TryShowCachedSeries(_symbol, _timeframe);
+            }
+
             return;
         }
 
-        var timeframe = _timeframe;
-        var requestId = _requestId;
+        if (_refreshing || _liveTickInFlight) return;
+        if (string.IsNullOrWhiteSpace(_symbol.Key)) return;
 
         _liveTickInFlight = true;
         try
         {
-            ChartQuote? quote = null;
-            try
-            {
-                quote = await _dataService.GetLiveQuoteAsync(symbol, _series?.Source ?? "", CancellationToken.None);
-            }
-            catch
-            {
-                // Live quotes are best-effort; the periodic full refresh recovers.
-            }
-
-            // Discard the quote if the view switched timeframe/symbol, or a full refresh
-            // superseded it while the quote request was in flight.
-            if (_timeframe != timeframe
-                || requestId != _requestId
-                || !string.Equals(_symbol.Key, symbol.Key, StringComparison.Ordinal))
-            {
-                return;
-            }
-
-            if (quote.HasValue && _series is not null && ChartDataService.CanApplyLiveQuote(_series, quote.Value))
-            {
-                var liveQuote = quote.Value;
-                _series = ChartDataService.ApplyLiveQuote(_series, liveQuote);
-                _seriesCache.Store(symbol, timeframe, _series);
-                _lastSeriesAt = DateTime.UtcNow;
-                _renderData = TechnicalIndicators.BuildRenderData(_series, _options);
-                Chart.SetData(_renderData);
-                UpdatePriceHeader(liveQuote.Price, _series.PreviousClose);
-                SetStatus(
-                    $"Live · {liveQuote.Price.ToString("0.##", CultureInfo.InvariantCulture)} · {DateTime.Now:HH:mm:ss} · {liveQuote.Source}");
-            }
-
-            // Reload the series only when its bar period has advanced; the live quote above
-            // keeps the current bar fresh in between.
-            if (ChartTimeframes.ShouldReloadSeriesOnTick(timeframe, _series is not null, _lastFullLoadAt?.ToLocalTime(), DateTime.Now))
-            {
-                await RefreshAsync(force: false);
-            }
+            await RefreshLiveQuoteAsync();
         }
         finally
         {
             _liveTickInFlight = false;
         }
+    }
+
+    /// <summary>
+    /// Live-tick refresh: once a series is loaded, only the single latest quote is
+    /// fetched and merged into the current bar, avoiding a full historical reload
+    /// every 10 seconds. A full series load is only used when no stable series is
+    /// on screen yet.
+    /// </summary>
+    private async Task RefreshLiveQuoteAsync()
+    {
+        var series = _series;
+        if (series is null
+            || series.Timeframe != _timeframe
+            || !string.Equals(series.Symbol, _symbol.Key, StringComparison.Ordinal))
+        {
+            await RefreshAsync(force: false);
+            return;
+        }
+
+        var symbol = _symbol;
+        var timeframe = _timeframe;
+        var requestId = _requestId;
+
+        ChartQuote? quote;
+        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+        try
+        {
+            var preferredSource = series.Source.StartsWith("Tencent", StringComparison.OrdinalIgnoreCase)
+                ? "Tencent"
+                : string.Empty;
+            quote = await _mergedDataService.GetLiveQuoteAsync(symbol, preferredSource, cts.Token);
+        }
+        catch (OperationCanceledException)
+        {
+            return;
+        }
+        catch
+        {
+            return;
+        }
+
+        if (quote is null
+            || requestId != _requestId
+            || _timeframe != timeframe
+            || !string.Equals(_symbol.Key, symbol.Key, StringComparison.Ordinal))
+        {
+            return;
+        }
+
+        var current = _series;
+        if (current is null
+            || current.Timeframe != timeframe
+            || !string.Equals(current.Symbol, symbol.Key, StringComparison.Ordinal))
+        {
+            return;
+        }
+
+        var updated = ChartDataService.ApplyLiveQuote(current, quote.Value);
+        _series = updated.WithDisplayName(symbol.DisplayName);
+        _seriesCache.Store(symbol, timeframe, _series);
+        _lastSeriesAt = DateTime.UtcNow;
+        _lastLoadFailed = false;
+        _renderData = TechnicalIndicators.BuildRenderData(_series, _options);
+        Chart.SetData(_renderData);
+
+        if (_series.Bars.Count > 0)
+        {
+            UpdatePriceHeader(_series.Bars[^1].Close, _series.PreviousClose);
+        }
+
+        var lastBarTime = _series.Bars.Count > 0 ? _series.Bars[^1].Time : (DateTime?)null;
+        var showLive = _series.IsIntraday
+            && lastBarTime is { } time
+            && time >= ExchangeNow().AddMinutes(-LiveBadgeMinutes);
+        LiveBadge.Visibility = showLive ? Visibility.Visible : Visibility.Collapsed;
+
+        UpdateSubtitle();
+        HeaderChanged?.Invoke(this, EventArgs.Empty);
+        SetStatus($"Updated {DateTime.Now:HH:mm:ss} · live quote · {quote.Value.Source}");
     }
 
     /// <summary>
@@ -661,7 +880,7 @@ public partial class ChartView : UserControl
         var lastBarTime = _series.Bars.Count > 0 ? _series.Bars[^1].Time : (DateTime?)null;
         var showLive = _series.IsIntraday
             && lastBarTime is { } time
-            && time >= DateTime.Now.AddMinutes(-LiveBadgeMinutes);
+            && time >= ExchangeNow().AddMinutes(-LiveBadgeMinutes);
         LiveBadge.Visibility = showLive ? Visibility.Visible : Visibility.Collapsed;
 
         UpdateSubtitle();
@@ -678,7 +897,10 @@ public partial class ChartView : UserControl
         Chart.SetData(_renderData);
     }
 
-    private void UpdatePriceHeader(double price, double? previousClose)
+    private void UpdatePriceHeader(double price, double? previousClose) =>
+        SetPriceHeader(price, previousClose, raiseHeaderChanged: true);
+
+    private void SetPriceHeader(double price, double? previousClose, bool raiseHeaderChanged)
     {
         LastPriceText.Text = price.ToString("0.##", CultureInfo.InvariantCulture);
 
@@ -689,7 +911,7 @@ public partial class ChartView : UserControl
         {
             ChangeText.Text = "-";
             ChangeText.SetResourceReference(TextBlock.ForegroundProperty, "MutedBrush");
-            HeaderChanged?.Invoke(this, EventArgs.Empty);
+            if (raiseHeaderChanged) HeaderChanged?.Invoke(this, EventArgs.Empty);
             return;
         }
 
@@ -698,24 +920,45 @@ public partial class ChartView : UserControl
         ChangeText.SetResourceReference(
             TextBlock.ForegroundProperty,
             change >= 0 ? "SuccessBrush" : "DangerBrush");
-        HeaderChanged?.Invoke(this, EventArgs.Empty);
+        if (raiseHeaderChanged) HeaderChanged?.Invoke(this, EventArgs.Empty);
     }
 
-    private void ClearPriceHeader()
+    private void ClearPriceHeader(bool raiseHeaderChanged = true)
     {
         LastPriceText.Text = "-";
         ChangeText.Text = "-";
         ChangeText.SetResourceReference(TextBlock.ForegroundProperty, "MutedBrush");
-        HeaderChanged?.Invoke(this, EventArgs.Empty);
+        if (raiseHeaderChanged) HeaderChanged?.Invoke(this, EventArgs.Empty);
+    }
+
+    /// <summary>Sets the displayed series and refreshes the subtitle and delay badges; for UI tests.</summary>
+    internal void ApplySeriesForTests(ChartSeries? series)
+    {
+        _series = series;
+        if (series is not null)
+        {
+            _symbol = new ChartSymbol(series.Symbol, series.DisplayName, string.Empty, string.Empty, string.Empty);
+        }
+        UpdateSubtitle();
     }
 
     private void UpdateSubtitle()
     {
         var source = _series?.Source;
-        var isIntraday = _series?.IsIntraday ?? false;
-        ChartSubtitleText.Text = $"{_fixedTimeframeLabel ?? ChartTimeframes.Label(_timeframe)} · {FormatSourceLabel(source, isIntraday)}";
-        DelayBadge.Visibility = IsDelayedSource(source, isIntraday) ? Visibility.Visible : Visibility.Collapsed;
-        DelayBadge.ToolTip ??= "Yahoo Finance intraday data is delayed by about 15 minutes.";
+        var lastBarTime = _series is { Bars.Count: > 0 } ? _series.Bars[^1].Time : (DateTime?)null;
+        var delayed = IsDataDelayed(
+            source,
+            IsMarketClosed,
+            lastBarTime,
+            _series?.BarMinutes ?? 0,
+            ExchangeNow(),
+            _series?.IsRealtimeFed ?? false);
+        ChartSubtitleText.Text = $"{_fixedTimeframeLabel ?? ChartTimeframes.Label(_timeframe)} · {FormatSourceLabel(source)}";
+        var delayVisibility = delayed ? Visibility.Visible : Visibility.Collapsed;
+        DelayBadge.Visibility = delayVisibility;
+        PaneDelayBadge.Visibility = delayVisibility;
+        DelayBadge.ToolTip = DelayedSourceTooltip;
+        PaneDelayBadge.ToolTip = DelayedSourceTooltip;
     }
 
     private void SetStatus(string text, bool danger = false)
@@ -742,6 +985,8 @@ public partial class ChartView : UserControl
         _retryTimer.Stop();
         _timeframe = timeframe;
         _series = null;
+        _sharedPrice = null;
+        Chart.SetSharedPrice(null, null);
         _renderData = null;
         _lastSeriesAt = null;
         _lastFullLoadAt = null;

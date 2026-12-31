@@ -92,7 +92,10 @@ public partial class App : Application
             Tray.ExitRequested += () => Dispatcher.BeginInvoke(new Action(ExitApplication));
 
             StartActivationListener();
-            Shell.Show();
+            if (!settings.StartMinimizedToTray)
+            {
+                Shell.Show();
+            }
         }
         catch (Exception ex)
         {

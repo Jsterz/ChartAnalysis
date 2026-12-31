@@ -5,6 +5,7 @@
         xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
         xmlns:local="clr-namespace:ChartAnalysis"
         xmlns:controls="clr-namespace:ChartAnalysis.Controls"
+        xmlns:wv2="clr-namespace:Microsoft.Web.WebView2.Wpf;assembly=Microsoft.Web.WebView2.Wpf"
         mc:Ignorable="d"
         Title="Chart Analysis AI"
         Height="760" Width="1480"
@@ -102,13 +103,6 @@
                             ToolTip="Show only important headlines"
                             Click="NewsfeedImportantButton_Click"
                             AutomationProperties.Name="Show only important headlines" />
-                    <Button x:Name="ChartHeaderRefreshButton" Content="Refresh"
-                            Style="{StaticResource BaseButton}" Height="36" MinWidth="76"
-                            Margin="0"
-                            VerticalAlignment="Center" Visibility="Collapsed"
-                            ToolTip="Reload all chart panes"
-                            Click="ChartHeaderRefreshButton_Click"
-                            AutomationProperties.Name="Refresh chart" />
                     <Button x:Name="MenuBtn"
                             Content="☰"
                             Style="{StaticResource BaseButton}"
@@ -310,6 +304,7 @@
                                         SizeChanged="ChartPreviewSurface_SizeChanged">
                                     <Grid ClipToBounds="True">
                                         <Image x:Name="PreviewImage" Stretch="Uniform" Cursor="Hand"
+                                               HorizontalAlignment="Center" VerticalAlignment="Center"
                                                RenderTransformOrigin="0.5,0.5"
                                                ToolTip="Drag to pan when zoomed · click to enlarge · double-click while zoomed to fit"
                                                MouseLeftButtonDown="PreviewImage_MouseLeftButtonDown"
@@ -1055,7 +1050,7 @@
                                             <ColumnDefinition Width="Auto" />
                                         </Grid.ColumnDefinitions>
                                         <StackPanel Grid.Column="0">
-                                            <TextBlock Text="Article summary" FontSize="15" FontWeight="SemiBold"
+                                            <TextBlock Text="Article content" FontSize="15" FontWeight="SemiBold"
                                                        Foreground="{DynamicResource TextBrush}" />
                                             <TextBox x:Name="ArticleReaderTitleText" Text="" Visibility="Collapsed"
                                                      Style="{StaticResource SelectableTextStyle}"
@@ -1068,18 +1063,28 @@
                                                      FontSize="11" Foreground="{DynamicResource LabelBrush}"
                                                      Margin="0,2,0,0" TextWrapping="NoWrap" />
                                         </StackPanel>
-                                        <Button x:Name="OpenArticleExternallyButton"
-                                                Grid.Column="1"
-                                                Content="Open in browser ↗"
-                                                Style="{StaticResource BaseButton}"
-                                                VerticalAlignment="Center" Margin="10,0,0,0"
-                                                Visibility="Collapsed"
-                                                Click="OpenArticleButton_Click"
-                                                AutomationProperties.Name="Open article in browser" />
+                                        <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
+                                            <Button x:Name="ArticleBrowserButton"
+                                                    Content="Browser view"
+                                                    Style="{StaticResource BaseButton}"
+                                                    Margin="10,0,0,0" VerticalAlignment="Center"
+                                                    Visibility="Collapsed"
+                                                    Click="ArticleBrowserButton_Click"
+                                                    ToolTip="Open this article in the in-app browser (read-only)"
+                                                    AutomationProperties.Name="View article in the in-app browser" />
+                                            <Button x:Name="OpenArticleExternallyButton"
+                                                    Content="Open in browser ↗"
+                                                    Style="{StaticResource BaseButton}"
+                                                    VerticalAlignment="Center" Margin="10,0,0,0"
+                                                    Visibility="Collapsed"
+                                                    Click="OpenArticleButton_Click"
+                                                    AutomationProperties.Name="Open article in browser" />
+                                        </StackPanel>
                                     </Grid>
 
                                     <!-- Article card body: mode badge, status line and summary or article text. -->
-                                    <ScrollViewer Grid.Row="1"
+                                    <Grid Grid.Row="1">
+                                    <ScrollViewer x:Name="ArticleReaderScroll"
                                                   Margin="14,0,14,12"
                                                   VerticalScrollBarVisibility="Auto"
                                                   HorizontalScrollBarVisibility="Disabled"
@@ -1109,6 +1114,8 @@
                                                      TextBlock.LineHeight="20" />
                                         </StackPanel>
                                     </ScrollViewer>
+                                    <wv2:WebView2 x:Name="ArticleWebView" Visibility="Collapsed" />
+                                    </Grid>
                                 </Grid>
                             </Border>
                             </Grid>
@@ -1150,6 +1157,7 @@
                                 <Grid.ColumnDefinitions>
                                     <ColumnDefinition Width="*" />
                                     <ColumnDefinition Width="Auto" />
+                                    <ColumnDefinition Width="*" />
                                 </Grid.ColumnDefinitions>
                                 <StackPanel Grid.Column="0" VerticalAlignment="Center" Margin="0,0,10,0">
                                     <TextBlock x:Name="ChartSymbolTitleText"
@@ -1164,26 +1172,107 @@
                                                Foreground="{DynamicResource LabelBrush}"
                                                TextTrimming="CharacterEllipsis" />
                                 </StackPanel>
-                                <StackPanel Grid.Column="1" Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center">
+                                <TextBlock x:Name="ChartPriceText"
+                                           Grid.Column="1"
+                                           FontSize="18"
+                                           FontWeight="SemiBold"
+                                           Foreground="{DynamicResource TextBrush}"
+                                           HorizontalAlignment="Center"
+                                           VerticalAlignment="Center"
+                                           Margin="0" />
+                                <StackPanel Grid.Column="2" Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center">
                                     <!-- Shared indicator controls sit inline beside the price. -->
                                     <ToggleButton x:Name="GlobalMaToggle"
                                                   Content="EMA"
                                                   Style="{StaticResource IndicatorToggleStyle}"
                                                   Margin="0,0,4,0" VerticalAlignment="Center"
+                                                  ToolTipService.InitialShowDelay="200"
                                                   Checked="SharedIndicatorToggle_Changed"
-                                                  Unchecked="SharedIndicatorToggle_Changed" />
+                                                  Unchecked="SharedIndicatorToggle_Changed">
+                                        <ToggleButton.ToolTip>
+                                            <ToolTip>
+                                                <StackPanel>
+                                                    <TextBlock Text="EMA overlay (price pane)" FontWeight="SemiBold" Margin="0,0,0,2" />
+                                                    <StackPanel Orientation="Horizontal" Margin="0,2,0,0">
+                                                        <Border Width="10" Height="10" Background="#FDE047" CornerRadius="2" Margin="0,0,6,0" VerticalAlignment="Center" />
+                                                        <TextBlock Text="EMA 5" />
+                                                    </StackPanel>
+                                                    <StackPanel Orientation="Horizontal" Margin="0,2,0,0">
+                                                        <Border Width="10" Height="10" Background="#FB923C" CornerRadius="2" Margin="0,0,6,0" VerticalAlignment="Center" />
+                                                        <TextBlock Text="EMA 20" />
+                                                    </StackPanel>
+                                                    <StackPanel Orientation="Horizontal" Margin="0,2,0,0">
+                                                        <Border Width="10" Height="10" Background="#A855F7" CornerRadius="2" Margin="0,0,6,0" VerticalAlignment="Center" />
+                                                        <TextBlock Text="EMA 50" />
+                                                    </StackPanel>
+                                                    <StackPanel Orientation="Horizontal" Margin="0,2,0,0">
+                                                        <Border Width="10" Height="10" Background="#60A5FA" CornerRadius="2" Margin="0,0,6,0" VerticalAlignment="Center" />
+                                                        <TextBlock Text="EMA 200" />
+                                                    </StackPanel>
+                                                    <TextBlock Text="Exponential moving averages of the close; volume bars are overlaid at the bottom of the price pane."
+                                                               TextWrapping="Wrap" MaxWidth="260" Margin="0,6,0,0" />
+                                                </StackPanel>
+                                            </ToolTip>
+                                        </ToggleButton.ToolTip>
+                                    </ToggleButton>
                                     <ToggleButton x:Name="GlobalRsiToggle"
                                                   Content="RSI"
                                                   Style="{StaticResource IndicatorToggleStyle}"
                                                   Margin="0,0,4,0" VerticalAlignment="Center"
+                                                  ToolTipService.InitialShowDelay="200"
                                                   Checked="SharedIndicatorToggle_Changed"
-                                                  Unchecked="SharedIndicatorToggle_Changed" />
+                                                  Unchecked="SharedIndicatorToggle_Changed">
+                                        <ToggleButton.ToolTip>
+                                            <ToolTip>
+                                                <StackPanel>
+                                                    <TextBlock Text="RSI 14 (pane below price)" FontWeight="SemiBold" Margin="0,0,0,2" />
+                                                    <StackPanel Orientation="Horizontal" Margin="0,2,0,0">
+                                                        <Border Width="10" Height="10" Background="#E879F9" CornerRadius="2" Margin="0,0,6,0" VerticalAlignment="Center" />
+                                                        <TextBlock Text="RSI 14" />
+                                                    </StackPanel>
+                                                    <StackPanel Orientation="Horizontal" Margin="0,2,0,0">
+                                                        <Border Width="10" Height="10" Background="#444444" CornerRadius="2" Margin="0,0,6,0" VerticalAlignment="Center" />
+                                                        <TextBlock Text="Guides 30 / 70" />
+                                                    </StackPanel>
+                                                    <TextBlock Text="14-period relative strength index with dashed 70 (overbought) and 30 (oversold) guides."
+                                                               TextWrapping="Wrap" MaxWidth="260" Margin="0,6,0,0" />
+                                                </StackPanel>
+                                            </ToolTip>
+                                        </ToggleButton.ToolTip>
+                                    </ToggleButton>
                                     <ToggleButton x:Name="GlobalMacdToggle"
                                                   Content="MACD"
                                                   Style="{StaticResource IndicatorToggleStyle}"
                                                   Margin="0" VerticalAlignment="Center"
+                                                  ToolTipService.InitialShowDelay="200"
                                                   Checked="SharedIndicatorToggle_Changed"
-                                                  Unchecked="SharedIndicatorToggle_Changed" />
+                                                  Unchecked="SharedIndicatorToggle_Changed">
+                                        <ToggleButton.ToolTip>
+                                            <ToolTip>
+                                                <StackPanel>
+                                                    <TextBlock Text="MACD 12, 26, 9 (bottom pane)" FontWeight="SemiBold" Margin="0,0,0,2" />
+                                                    <StackPanel Orientation="Horizontal" Margin="0,2,0,0">
+                                                        <Border Width="10" Height="10" Background="#FDE047" CornerRadius="2" Margin="0,0,6,0" VerticalAlignment="Center" />
+                                                        <TextBlock Text="MACD 12,26" />
+                                                    </StackPanel>
+                                                    <StackPanel Orientation="Horizontal" Margin="0,2,0,0">
+                                                        <Border Width="10" Height="10" Background="#FB923C" CornerRadius="2" Margin="0,0,6,0" VerticalAlignment="Center" />
+                                                        <TextBlock Text="Signal 9" />
+                                                    </StackPanel>
+                                                    <StackPanel Orientation="Horizontal" Margin="0,2,0,0">
+                                                        <Border Width="10" Height="10" Background="#4ADE80" CornerRadius="2" Margin="0,0,6,0" VerticalAlignment="Center" />
+                                                        <TextBlock Text="Histogram up" />
+                                                    </StackPanel>
+                                                    <StackPanel Orientation="Horizontal" Margin="0,2,0,0">
+                                                        <Border Width="10" Height="10" Background="#F87171" CornerRadius="2" Margin="0,0,6,0" VerticalAlignment="Center" />
+                                                        <TextBlock Text="Histogram down" />
+                                                    </StackPanel>
+                                                    <TextBlock Text="MACD line is EMA 12 − EMA 26, signal is the 9-period EMA of MACD, histogram is MACD − signal around the zero line."
+                                                               TextWrapping="Wrap" MaxWidth="260" Margin="0,6,0,0" />
+                                                </StackPanel>
+                                            </ToolTip>
+                                        </ToggleButton.ToolTip>
+                                    </ToggleButton>
                                     <Border x:Name="ChartLiveBadge"
                                             Background="{DynamicResource SuccessPillBrush}"
                                             CornerRadius="6"
@@ -1195,12 +1284,15 @@
                                                    FontSize="9.5"
                                                    Foreground="{DynamicResource SuccessBrush}" />
                                     </Border>
-                                    <TextBlock x:Name="ChartPriceText"
-                                               FontSize="18"
-                                               FontWeight="SemiBold"
-                                               Foreground="{DynamicResource TextBrush}"
-                                               Margin="10,0,0,0"
-                                               VerticalAlignment="Center" />
+                                    <Button x:Name="ChartResetViewButton"
+                                            Content="Reset view"
+                                            Style="{StaticResource BaseButton}"
+                                            IsEnabled="False"
+                                            Margin="10,0,0,0"
+                                            VerticalAlignment="Center"
+                                            Click="ChartResetViewButton_Click"
+                                            ToolTip="Reset all three charts to the latest bars and default zoom"
+                                            AutomationProperties.Name="Reset all chart views" />
                                 </StackPanel>
                             </Grid>
 
@@ -1309,14 +1401,17 @@
                                 <Grid.ColumnDefinitions>
                                     <ColumnDefinition Width="26" />
                                     <ColumnDefinition Width="*" />
-                                    <ColumnDefinition Width="88" />
-                                    <ColumnDefinition Width="70" />
+                                    <ColumnDefinition Width="64" />
+                                    <ColumnDefinition Width="58" />
+                                    <ColumnDefinition Width="58" />
                                 </Grid.ColumnDefinitions>
                                 <TextBlock Grid.Column="0" Text="#" Style="{StaticResource FieldLabel}" Margin="0" />
                                 <TextBlock Grid.Column="1" Text="Stock" Style="{StaticResource FieldLabel}" Margin="0" />
-                                <TextBlock Grid.Column="2" Text="Trend" Style="{StaticResource FieldLabel}" Margin="0"
-                                           HorizontalAlignment="Center" />
-                                <TextBlock Grid.Column="3" Text="Chg %" Style="{StaticResource FieldLabel}" Margin="0"
+                                <TextBlock Grid.Column="2" Text="Month %" Style="{StaticResource FieldLabel}" Margin="0"
+                                           HorizontalAlignment="Right" />
+                                <TextBlock Grid.Column="3" Text="Week %" Style="{StaticResource FieldLabel}" Margin="0"
+                                           HorizontalAlignment="Right" />
+                                <TextBlock Grid.Column="4" Text="Day %" Style="{StaticResource FieldLabel}" Margin="0"
                                            HorizontalAlignment="Right" />
                             </Grid>
 
@@ -1360,8 +1455,9 @@
                                                     <Grid.ColumnDefinitions>
                                                         <ColumnDefinition Width="26" />
                                                         <ColumnDefinition Width="*" />
-                                                        <ColumnDefinition Width="88" />
-                                                        <ColumnDefinition Width="70" />
+                                                        <ColumnDefinition Width="64" />
+                                                        <ColumnDefinition Width="58" />
+                                                        <ColumnDefinition Width="58" />
                                                     </Grid.ColumnDefinitions>
                                                     <TextBlock Grid.Column="0" Text="{Binding RankText}" Foreground="{DynamicResource LabelBrush}"
                                                                FontSize="11" VerticalAlignment="Center" />
@@ -1392,36 +1488,55 @@
                                                             </StackPanel>
                                                         </StackPanel>
                                                     </StackPanel>
-                                                    <Button Grid.Column="2"
-                                                            Style="{StaticResource TrendButton}"
-                                                            Click="StockCodeButton_Click"
-                                                            ToolTip="Show historical daily chart"
-                                                            AutomationProperties.Name="Show daily chart trend">
-                                                        <controls:Sparkline Width="84" Height="26"
-                                                                            Values="{Binding TrendCloses}"
-                                                                            SlotCount="{Binding TrendSlots}">
-                                                            <controls:Sparkline.Style>
-                                                                <Style TargetType="controls:Sparkline">
-                                                                    <Setter Property="Stroke" Value="{DynamicResource MutedBrush}" />
-                                                                    <Style.Triggers>
-                                                                        <DataTrigger Binding="{Binding ChangeLevel}" Value="Up">
-                                                                            <Setter Property="Stroke" Value="{DynamicResource SuccessBrush}" />
-                                                                        </DataTrigger>
-                                                                        <DataTrigger Binding="{Binding ChangeLevel}" Value="UpDull">
-                                                                            <Setter Property="Stroke" Value="{DynamicResource SuccessBrush}" />
-                                                                        </DataTrigger>
-                                                                        <DataTrigger Binding="{Binding ChangeLevel}" Value="DownDull">
-                                                                            <Setter Property="Stroke" Value="{DynamicResource DangerBrush}" />
-                                                                        </DataTrigger>
-                                                                        <DataTrigger Binding="{Binding ChangeLevel}" Value="Down">
-                                                                            <Setter Property="Stroke" Value="{DynamicResource DangerBrush}" />
-                                                                        </DataTrigger>
-                                                                    </Style.Triggers>
-                                                                </Style>
-                                                            </controls:Sparkline.Style>
-                                                        </controls:Sparkline>
-                                                    </Button>
-                                                    <TextBlock Grid.Column="3" Text="{Binding ChangeText}"
+                                                    <TextBlock Grid.Column="2" Text="{Binding MonthlyChangeText}"
+                                                               FontSize="13" FontWeight="SemiBold"
+                                                               HorizontalAlignment="Right" VerticalAlignment="Center">
+                                                        <TextBlock.Style>
+                                                            <Style TargetType="TextBlock">
+                                                                <Setter Property="Opacity" Value="0.55" />
+                                                                <Setter Property="Foreground" Value="{DynamicResource MutedBrush}" />
+                                                                <Style.Triggers>
+                                                                    <DataTrigger Binding="{Binding MonthlyChangeLevel}" Value="UpDull">
+                                                                        <Setter Property="Foreground" Value="{DynamicResource SuccessBrush}" />
+                                                                    </DataTrigger>
+                                                                    <DataTrigger Binding="{Binding MonthlyChangeLevel}" Value="Up">
+                                                                        <Setter Property="Foreground" Value="{DynamicResource SuccessBrush}" />
+                                                                    </DataTrigger>
+                                                                    <DataTrigger Binding="{Binding MonthlyChangeLevel}" Value="DownDull">
+                                                                        <Setter Property="Foreground" Value="{DynamicResource DangerBrush}" />
+                                                                    </DataTrigger>
+                                                                    <DataTrigger Binding="{Binding MonthlyChangeLevel}" Value="Down">
+                                                                        <Setter Property="Foreground" Value="{DynamicResource DangerBrush}" />
+                                                                    </DataTrigger>
+                                                                </Style.Triggers>
+                                                            </Style>
+                                                        </TextBlock.Style>
+                                                    </TextBlock>
+                                                    <TextBlock Grid.Column="3" Text="{Binding WeeklyChangeText}"
+                                                               FontSize="13" FontWeight="SemiBold"
+                                                               HorizontalAlignment="Right" VerticalAlignment="Center">
+                                                        <TextBlock.Style>
+                                                            <Style TargetType="TextBlock">
+                                                                <Setter Property="Opacity" Value="0.55" />
+                                                                <Setter Property="Foreground" Value="{DynamicResource MutedBrush}" />
+                                                                <Style.Triggers>
+                                                                    <DataTrigger Binding="{Binding WeeklyChangeLevel}" Value="UpDull">
+                                                                        <Setter Property="Foreground" Value="{DynamicResource SuccessBrush}" />
+                                                                    </DataTrigger>
+                                                                    <DataTrigger Binding="{Binding WeeklyChangeLevel}" Value="Up">
+                                                                        <Setter Property="Foreground" Value="{DynamicResource SuccessBrush}" />
+                                                                    </DataTrigger>
+                                                                    <DataTrigger Binding="{Binding WeeklyChangeLevel}" Value="DownDull">
+                                                                        <Setter Property="Foreground" Value="{DynamicResource DangerBrush}" />
+                                                                    </DataTrigger>
+                                                                    <DataTrigger Binding="{Binding WeeklyChangeLevel}" Value="Down">
+                                                                        <Setter Property="Foreground" Value="{DynamicResource DangerBrush}" />
+                                                                    </DataTrigger>
+                                                                </Style.Triggers>
+                                                            </Style>
+                                                        </TextBlock.Style>
+                                                    </TextBlock>
+                                                    <TextBlock Grid.Column="4" Text="{Binding ChangeText}"
                                                                FontSize="13" FontWeight="SemiBold"
                                                                HorizontalAlignment="Right" VerticalAlignment="Center">
                                                         <TextBlock.Style>
@@ -1566,6 +1681,13 @@
                                           Checked="BehaviorCheck_Changed"
                                           Unchecked="BehaviorCheck_Changed">
                                     <TextBlock Text="Start with Windows" Foreground="{DynamicResource LabelBrush}" TextWrapping="Wrap" />
+                                </CheckBox>
+
+                                <CheckBox x:Name="StartMinimizedCheckBox"
+                                          Margin="0,12,0,0"
+                                          Checked="BehaviorCheck_Changed"
+                                          Unchecked="BehaviorCheck_Changed">
+                                    <TextBlock Text="Start minimized to the notification area" Foreground="{DynamicResource LabelBrush}" TextWrapping="Wrap" />
                                 </CheckBox>
 
                                 <CheckBox x:Name="MinimizeToTrayCheckBox"

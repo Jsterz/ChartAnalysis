@@ -90,118 +90,6 @@ public sealed class ChartParsersTests
         Assert.AreEqual("", ChartSymbolResolver.ToEastmoneySymbol(null));
     }
 
-    private const string YahooChartJson = """
-        {
-          "chart": {
-            "result": [
-              {
-                "meta": {
-                  "currency": "HKD",
-                  "gmtoffset": 28800,
-                  "previousClose": 99.5
-                },
-                "timestamp": [1767226200, 1767225600, 1767225900, 1767226500],
-                "indicators": {
-                  "quote": [
-                    {
-                      "open": [102, 100, null, null],
-                      "high": [105, 103, 104, 106],
-                      "low": [101, 99, 100, 105],
-                      "close": [104, 101, 102.5, null],
-                      "volume": [3000, "1000", 2000, 4000]
-                    }
-                  ]
-                }
-              }
-            ],
-            "error": null
-          }
-        }
-        """;
-
-    [TestMethod]
-    public void ParseYahooChart_ParsesBarsSkipsNullCloseAndSortsAscending()
-    {
-        var fetchedAt = new DateTime(2026, 12, 29, 10, 0, 0, DateTimeKind.Utc);
-        var symbol = ChartSymbolResolver.Resolve("hkHSI");
-
-        var series = ChartParsers.ParseYahooChart(
-            YahooChartJson,
-            symbol,
-            ChartTimeframe.OneDay,
-            fetchedAt);
-
-        Assert.IsNotNull(series);
-        Assert.AreEqual("hkHSI", series.Symbol);
-        Assert.AreEqual("Hang Seng Index", series.DisplayName);
-        Assert.AreEqual(ChartTimeframe.OneDay, series.Timeframe);
-        Assert.AreEqual("Yahoo Finance", series.Source);
-        Assert.AreEqual(fetchedAt, series.FetchedAtUtc);
-        Assert.IsTrue(series.IsIntraday);
-        Assert.AreEqual(5, series.BarMinutes);
-        Assert.AreEqual(99.5, series.PreviousClose);
-
-        Assert.AreEqual(3, series.Bars.Count);
-
-        // 1767225600 UTC = 2026-01-01 00:00:00 UTC; +28800s = 08:00 local (unspecified kind).
-        var first = series.Bars[0];
-        Assert.AreEqual(new DateTime(2026, 1, 1, 8, 0, 0), first.Time);
-        Assert.AreEqual(DateTimeKind.Unspecified, first.Time.Kind);
-        Assert.AreEqual(100d, first.Open);
-        Assert.AreEqual(103d, first.High);
-        Assert.AreEqual(99d, first.Low);
-        Assert.AreEqual(101d, first.Close);
-        Assert.AreEqual(1000d, first.Volume);
-
-        var second = series.Bars[1];
-        Assert.AreEqual(new DateTime(2026, 1, 1, 8, 5, 0), second.Time);
-        Assert.AreEqual(102.5d, second.Open, "null open falls back to close");
-        Assert.AreEqual(104d, second.High);
-        Assert.AreEqual(100d, second.Low);
-        Assert.AreEqual(102.5d, second.Close);
-        Assert.AreEqual(2000d, second.Volume);
-
-        var third = series.Bars[2];
-        Assert.AreEqual(new DateTime(2026, 1, 1, 8, 10, 0), third.Time);
-        Assert.AreEqual(102d, third.Open);
-        Assert.AreEqual(105d, third.High);
-        Assert.AreEqual(101d, third.Low);
-        Assert.AreEqual(104d, third.Close);
-        Assert.AreEqual(3000d, third.Volume);
-
-        Assert.IsTrue(series.Bars[0].Time < series.Bars[1].Time && series.Bars[1].Time < series.Bars[2].Time);
-    }
-
-    [TestMethod]
-    public void ParseYahooChart_DailyTimeframe_IsNotIntraday()
-    {
-        var series = ChartParsers.ParseYahooChart(
-            YahooChartJson,
-            ChartSymbolResolver.Resolve("hkHSI"),
-            ChartTimeframe.ThreeMonths,
-            new DateTime(2026, 12, 29, 10, 0, 0, DateTimeKind.Utc));
-
-        Assert.IsNotNull(series);
-        Assert.IsFalse(series.IsIntraday);
-        Assert.AreEqual(0, series.BarMinutes);
-    }
-
-    [TestMethod]
-    public void ParseYahooChart_InvalidJsonOrEmptyResult_ReturnsNull()
-    {
-        var symbol = ChartSymbolResolver.Resolve("hkHSI");
-        var fetchedAt = new DateTime(2026, 12, 29, 10, 0, 0, DateTimeKind.Utc);
-
-        Assert.IsNull(ChartParsers.ParseYahooChart("{not json", symbol, ChartTimeframe.OneDay, fetchedAt));
-        Assert.IsNull(ChartParsers.ParseYahooChart("", symbol, ChartTimeframe.OneDay, fetchedAt));
-        Assert.IsNull(ChartParsers.ParseYahooChart("{\"chart\":{\"result\":[]}}", symbol, ChartTimeframe.OneDay, fetchedAt));
-        Assert.IsNull(ChartParsers.ParseYahooChart(
-            "{\"chart\":{\"result\":[{\"timestamp\":[1],\"indicators\":{\"quote\":[{\"close\":[null]}]}}]}}",
-            symbol,
-            ChartTimeframe.OneDay,
-            fetchedAt));
-    }
-
     [TestMethod]
     public void ParseTencentKline_DayRowsViaQfqday_SortsAscendingAndSkipsMalformed()
     {
@@ -369,61 +257,6 @@ public sealed class ChartParsersTests
     }
 
     [TestMethod]
-    public void ParseYahooChart_ChartPreviousCloseTakesPrecedenceOverPreviousClose()
-    {
-        const string json = """
-            {
-              "chart": {
-                "result": [
-                  {
-                    "meta": { "gmtoffset": 0, "chartPreviousClose": 98.25, "previousClose": 99.5 },
-                    "timestamp": [1767225600],
-                    "indicators": { "quote": [ { "open": [100], "high": [101], "low": [99], "close": [100.5], "volume": [10] } ] }
-                  }
-                ]
-              }
-            }
-            """;
-
-        var series = ChartParsers.ParseYahooChart(
-            json,
-            ChartSymbolResolver.Resolve("hkHSI"),
-            ChartTimeframe.OneDay,
-            new DateTime(2026, 12, 29, 10, 0, 0, DateTimeKind.Utc));
-
-        Assert.IsNotNull(series);
-        Assert.AreEqual(98.25, series.PreviousClose);
-    }
-
-    [TestMethod]
-    public void ParseYahooChart_ExtremeGmtoffsetIsIgnored()
-    {
-        const string json = """
-            {
-              "chart": {
-                "result": [
-                  {
-                    "meta": { "gmtoffset": 999999999999 },
-                    "timestamp": [1767225600],
-                    "indicators": { "quote": [ { "close": [100.5] } ] }
-                  }
-                ]
-              }
-            }
-            """;
-
-        var series = ChartParsers.ParseYahooChart(
-            json,
-            ChartSymbolResolver.Resolve("hkHSI"),
-            ChartTimeframe.OneDay,
-            new DateTime(2026, 12, 29, 10, 0, 0, DateTimeKind.Utc));
-
-        Assert.IsNotNull(series);
-        Assert.AreEqual(1, series.Bars.Count);
-        Assert.AreEqual(new DateTime(2026, 1, 1, 0, 0, 0), series.Bars[0].Time);
-    }
-
-    [TestMethod]
     public void ParseTencentQuote_SlashFormatTime_IsParsed()
     {
         var fields = new string[31];
@@ -576,6 +409,52 @@ public sealed class ChartParsersTests
         Assert.AreEqual(0, ChartParsers.ParseTencentMinuteBars("", "hkHSI").Count);
         Assert.AreEqual(0, ChartParsers.ParseTencentMinuteBars("{\"data\":{}}", "hkHSI").Count);
         Assert.AreEqual(0, ChartParsers.ParseTencentMinuteBars("{}", "hkHSI", 0).Count);
+    }
+
+    [TestMethod]
+    public void HasCandleRange_RealOhlc_ReturnsTrue()
+    {
+        var bars = new[]
+        {
+            new PriceBar(new DateTime(2026, 1, 5, 9, 30, 0), 100, 102, 99, 101, 10),
+            new PriceBar(new DateTime(2026, 1, 5, 9, 31, 0), 101, 103, 100, 102, 20),
+        };
+
+        Assert.IsTrue(ChartParsers.HasCandleRange(bars));
+    }
+
+    [TestMethod]
+    public void HasCandleRange_SinglePricePoints_ReturnsFalse()
+    {
+        var bars = new[]
+        {
+            new PriceBar(new DateTime(2026, 1, 5, 9, 30, 0), 100, 100, 100, 100, 10),
+            new PriceBar(new DateTime(2026, 1, 5, 9, 31, 0), 101, 101, 101, 101, 20),
+        };
+
+        Assert.IsFalse(ChartParsers.HasCandleRange(bars));
+    }
+
+    [TestMethod]
+    public void HasCandleRange_FewerThanTwoBars_ReturnsFalse()
+    {
+        Assert.IsFalse(ChartParsers.HasCandleRange(Array.Empty<PriceBar>()));
+        Assert.IsFalse(ChartParsers.HasCandleRange(new[]
+        {
+            new PriceBar(new DateTime(2026, 1, 5, 9, 30, 0), 100, 102, 99, 101, 10),
+        }));
+    }
+
+    [TestMethod]
+    public void HasCandleRange_CloseOutsideHighLow_ReturnsFalse()
+    {
+        var bars = new[]
+        {
+            new PriceBar(new DateTime(2026, 1, 5, 9, 30, 0), 100, 102, 99, 101, 10),
+            new PriceBar(new DateTime(2026, 1, 5, 9, 31, 0), 101, 103, 100, 104, 20),
+        };
+
+        Assert.IsFalse(ChartParsers.HasCandleRange(bars));
     }
 
     private const string EastmoneyHsiKlineJson = """

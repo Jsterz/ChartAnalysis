@@ -34,7 +34,7 @@ public sealed class ChartDataServiceIncrementalTests
     public void CanUpdateIncrementally_ForceFullRefresh_ReturnsFalse()
     {
         var symbol = ChartSymbolResolver.Resolve("hk00700");
-        var known = Series(symbol.Key, ChartTimeframe.OneYear, "Yahoo Finance", 2);
+        var known = Series(symbol.Key, ChartTimeframe.OneYear, "Tencent", 2);
 
         Assert.IsFalse(ChartDataService.CanUpdateIncrementally(
             known,
@@ -59,7 +59,7 @@ public sealed class ChartDataServiceIncrementalTests
     public void CanUpdateIncrementally_SymbolKeyMismatch_ReturnsFalse()
     {
         var symbol = ChartSymbolResolver.Resolve("hk00700");
-        var known = Series("hkHSI", ChartTimeframe.OneYear, "Yahoo Finance", 2);
+        var known = Series("hkHSI", ChartTimeframe.OneYear, "Tencent", 2);
 
         Assert.IsFalse(ChartDataService.CanUpdateIncrementally(
             known,
@@ -72,7 +72,7 @@ public sealed class ChartDataServiceIncrementalTests
     public void CanUpdateIncrementally_TimeframeMismatch_ReturnsFalse()
     {
         var symbol = ChartSymbolResolver.Resolve("hk00700");
-        var known = Series(symbol.Key, ChartTimeframe.SixMonths, "Yahoo Finance", 2);
+        var known = Series(symbol.Key, ChartTimeframe.SixMonths, "Tencent", 2);
 
         Assert.IsFalse(ChartDataService.CanUpdateIncrementally(
             known,
@@ -87,12 +87,12 @@ public sealed class ChartDataServiceIncrementalTests
         var symbol = ChartSymbolResolver.Resolve("hk00700");
 
         Assert.IsFalse(ChartDataService.CanUpdateIncrementally(
-            Series(symbol.Key, ChartTimeframe.OneYear, "Yahoo Finance", 0),
+            Series(symbol.Key, ChartTimeframe.OneYear, "Tencent", 0),
             symbol,
             ChartTimeframe.OneYear,
             forceFullRefresh: false));
         Assert.IsFalse(ChartDataService.CanUpdateIncrementally(
-            Series(symbol.Key, ChartTimeframe.OneYear, "Yahoo Finance", 1),
+            Series(symbol.Key, ChartTimeframe.OneYear, "Tencent", 1),
             symbol,
             ChartTimeframe.OneYear,
             forceFullRefresh: false));
@@ -122,21 +122,21 @@ public sealed class ChartDataServiceIncrementalTests
         var hsi = ChartSymbolResolver.Resolve("hkHSI");
         var noProviders = new ChartSymbol("usTEST", "Test", "", "", "", "");
 
-        // Stooq has no intraday support even when the symbol has a Stooq mapping.
+        // Stooq is no longer a supported source even when the symbol has a Stooq mapping.
         Assert.IsFalse(ChartDataService.CanUpdateIncrementally(
             Series(stock.Key, ChartTimeframe.OneDay, "Stooq", 2),
             stock,
             ChartTimeframe.OneDay,
             forceFullRefresh: false));
-        // Index symbols have no Stooq mapping.
+        // Yahoo Finance is no longer a supported source.
         Assert.IsFalse(ChartDataService.CanUpdateIncrementally(
-            Series(hsi.Key, ChartTimeframe.OneYear, "Stooq", 2),
+            Series(hsi.Key, ChartTimeframe.OneYear, "Yahoo Finance", 2),
             hsi,
             ChartTimeframe.OneYear,
             forceFullRefresh: false));
         // A symbol with blank provider mappings cannot refresh from any source.
         Assert.IsFalse(ChartDataService.CanUpdateIncrementally(
-            Series(noProviders.Key, ChartTimeframe.OneYear, "Yahoo Finance", 2),
+            Series(noProviders.Key, ChartTimeframe.OneYear, "Tencent", 2),
             noProviders,
             ChartTimeframe.OneYear,
             forceFullRefresh: false));
@@ -176,7 +176,7 @@ public sealed class ChartDataServiceIncrementalTests
         var hsi = ChartSymbolResolver.Resolve("hkHSI");
 
         Assert.IsTrue(ChartDataService.CanUpdateIncrementally(
-            Series(stock.Key, ChartTimeframe.OneYear, "Yahoo Finance", 2),
+            Series(stock.Key, ChartTimeframe.OneYear, "Tencent", 2),
             stock,
             ChartTimeframe.OneYear,
             forceFullRefresh: false));
@@ -195,11 +195,6 @@ public sealed class ChartDataServiceIncrementalTests
             stock,
             ChartTimeframe.FiveDays,
             forceFullRefresh: false));
-        Assert.IsTrue(ChartDataService.CanUpdateIncrementally(
-            Series(stock.Key, ChartTimeframe.OneYear, "Stooq", 2),
-            stock,
-            ChartTimeframe.OneYear,
-            forceFullRefresh: false));
     }
 
     [TestMethod]
@@ -210,7 +205,7 @@ public sealed class ChartDataServiceIncrementalTests
         // delta request from the known series' source.
         var symbol = new ChartSymbol("usTEST", "Test", "", "", "", "");
         var service = new ChartDataService();
-        var known = Series(symbol.Key, ChartTimeframe.OneYear, "Yahoo Finance", 2);
+        var known = Series(symbol.Key, ChartTimeframe.OneYear, "Tencent", 2);
 
         Assert.IsNull(await service.GetSeriesUpdateAsync(symbol, ChartTimeframe.OneYear, known: null));
         Assert.IsNull(await service.GetSeriesUpdateAsync(symbol, ChartTimeframe.OneYear, known));
@@ -275,10 +270,10 @@ public sealed class ChartDataServiceIncrementalTests
         var stock = ChartSymbolResolver.Resolve("hk00700");
 
         Assert.AreEqual(
-            "https://ifzq.gtimg.cn/appstock/app/kline/mkline?param=hkHSI,m5,,100",
+            "https://ifzq.gtimg.cn/appstock/app/kline/mkline?param=hkHSI,m5,,200",
             ChartDataService.BuildTencentKlineUrl(hsi, ChartTimeframe.OneDay));
         Assert.AreEqual(
-            "https://ifzq.gtimg.cn/appstock/app/kline/mkline?param=hkHSI,m5,,100",
+            "https://ifzq.gtimg.cn/appstock/app/kline/mkline?param=hkHSI,m5,,200",
             ChartDataService.BuildTencentKlineUrl(hsi, ChartTimeframe.OneDay, 0));
         Assert.AreEqual(
             "https://web.ifzq.gtimg.cn/appstock/app/fqkline/get?param=hk00700,day,,,320,qfq",
@@ -289,87 +284,17 @@ public sealed class ChartDataServiceIncrementalTests
     }
 
     [TestMethod]
-    public void BuildYahooUrl_WithPeriodRange_UsesUnixSecondsAndNoRange()
-    {
-        var symbol = ChartSymbolResolver.Resolve("hkHSI");
-        var period1 = new DateTime(2026, 1, 5, 1, 0, 0, DateTimeKind.Utc);
-        var period2 = new DateTime(2026, 1, 6, 1, 0, 0, DateTimeKind.Utc);
-
-        Assert.AreEqual(
-            "https://query1.finance.yahoo.com/v8/finance/chart/%5EHSI?interval=5m&period1=1767574800&period2=1767661200&includePrePost=false",
-            ChartDataService.BuildYahooUrl(symbol, ChartTimeframe.OneDay, period1, period2));
-    }
-
-    [TestMethod]
-    public void BuildYahooUrl_OnlyOnePeriod_KeepsExistingRangeUrl()
-    {
-        var symbol = ChartSymbolResolver.Resolve("hkHSI");
-        var expected =
-            "https://query1.finance.yahoo.com/v8/finance/chart/%5EHSI?interval=5m&range=1d&includePrePost=false";
-
-        Assert.AreEqual(expected, ChartDataService.BuildYahooUrl(symbol, ChartTimeframe.OneDay));
-        Assert.AreEqual(
-            expected,
-            ChartDataService.BuildYahooUrl(
-                symbol,
-                ChartTimeframe.OneDay,
-                new DateTime(2026, 1, 5, 1, 0, 0, DateTimeKind.Utc),
-                null));
-        Assert.AreEqual(
-            expected,
-            ChartDataService.BuildYahooUrl(
-                symbol,
-                ChartTimeframe.OneDay,
-                null,
-                new DateTime(2026, 1, 6, 1, 0, 0, DateTimeKind.Utc)));
-    }
-
-    [TestMethod]
-    public void BuildStooqUrl_WithDateRange_AppendsD1AndD2()
-    {
-        var symbol = ChartSymbolResolver.Resolve("hk00700");
-
-        Assert.AreEqual(
-            "https://stooq.com/q/d/l/?s=00700.hk&i=d&d1=20260104&d2=20260106",
-            ChartDataService.BuildStooqUrl(
-                symbol,
-                new DateTime(2026, 1, 4),
-                new DateTime(2026, 1, 6)));
-    }
-
-    [TestMethod]
-    public void BuildStooqUrl_WithoutBothDates_KeepsExistingFullUrl()
-    {
-        var symbol = ChartSymbolResolver.Resolve("hk00700");
-        var expected = "https://stooq.com/q/d/l/?s=00700.hk&i=d";
-
-        Assert.AreEqual(expected, ChartDataService.BuildStooqUrl(symbol));
-        Assert.AreEqual(
-            expected,
-            ChartDataService.BuildStooqUrl(symbol, new DateTime(2026, 1, 4), null));
-        Assert.AreEqual(
-            expected,
-            ChartDataService.BuildStooqUrl(symbol, null, new DateTime(2026, 1, 6)));
-    }
-
-    [TestMethod]
     public void BuildFullUrls_WithoutOverrides_RemainUnchanged()
     {
         var hsi = ChartSymbolResolver.Resolve("hkHSI");
         var stock = ChartSymbolResolver.Resolve("hk00700");
 
         Assert.AreEqual(
-            "https://query1.finance.yahoo.com/v8/finance/chart/0700.HK?interval=1d&range=1y&includePrePost=false",
-            ChartDataService.BuildYahooUrl(stock, ChartTimeframe.OneYear));
-        Assert.AreEqual(
-            "https://ifzq.gtimg.cn/appstock/app/kline/mkline?param=hkHSI,m5,,100",
+            "https://ifzq.gtimg.cn/appstock/app/kline/mkline?param=hkHSI,m5,,200",
             ChartDataService.BuildTencentKlineUrl(hsi, ChartTimeframe.OneDay));
         Assert.AreEqual(
             "https://web.ifzq.gtimg.cn/appstock/app/fqkline/get?param=hk00700,day,,,320,qfq",
             ChartDataService.BuildTencentKlineUrl(stock, ChartTimeframe.OneYear));
-        Assert.AreEqual(
-            "https://stooq.com/q/d/l/?s=00700.hk&i=d",
-            ChartDataService.BuildStooqUrl(stock));
         Assert.AreEqual(
             "https://push2his.eastmoney.com/api/qt/stock/kline/get?secid=100.HSI&klt=60&fqt=0&lmt=120&end=20500101&fields1=f1,f2,f3,f4,f5,f6&fields2=f51,f52,f53,f54,f55,f56,f57,f58",
             ChartDataService.BuildEastmoneyKlineUrl(hsi, ChartTimeframe.OneMonth));

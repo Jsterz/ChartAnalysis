@@ -28,24 +28,15 @@ public sealed class StockQuoteServiceTests
     }
 
     [TestMethod]
-    public void ParseStooqCsv_ParsesValidRowsAndSkipsInvalidOnes()
+    public async Task GetChangePercentsAsync_NoUsableSymbols_ReturnsEmptySnapshotWithoutNetwork()
     {
-        const string csv = """
-            Date,Open,High,Low,Close,Volume
-            2026-12-10,100,105,99,104,1000000
-            2026-12-11,104,108,103,107.5,1200000
-            bad-row,1,2,3,4,5
-            2026-12-12,100,105,99,not-a-number,0
-            """;
+        var service = new StockQuoteService();
 
-        var prices = StockQuoteService.ParseStooqCsv(csv);
+        var snapshot = await service.GetChangePercentsAsync(new[] { "", "  ", "bad symbol!" });
 
-        Assert.AreEqual(2, prices.Count);
-        Assert.AreEqual(new DateTime(2026, 12, 10), prices[0].Date);
-        Assert.AreEqual(104d, prices[0].Close);
-        Assert.AreEqual(new DateTime(2026, 12, 11), prices[1].Date);
-        Assert.AreEqual(107.5d, prices[1].Close);
-        Assert.AreEqual(1200000d, prices[1].Volume);
+        Assert.IsNull(snapshot.AsOf);
+        Assert.AreEqual(0, snapshot.ChangePercents.Count);
+        Assert.AreEqual(0, snapshot.Errors.Count);
     }
 
     [TestMethod]

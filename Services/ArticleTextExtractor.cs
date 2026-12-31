@@ -27,9 +27,33 @@ public static class ArticleTextExtractor
     [
         "script", "style", "noscript", "svg", "template",
         "nav", "header", "footer", "aside", "form",
+        "figure", "figcaption", "h1", "h2", "h3", "h4", "h5", "h6",
+    ];
+
+    public static readonly string[] NoiseContainerTokens =
+    [
+        "ad", "ads", "advert", "advertisement", "sponsor", "sponsored",
+        "promo", "promotion", "related", "recommended", "newsletter",
+        "subscribe", "share", "sharing", "social", "comment", "comments",
+        "cookie", "breadcrumb", "outbrain", "taboola", "sidebar",
     ];
 
     public static readonly string[] RegionTags = ["article", "main"];
+
+    private static readonly Regex NoiseContainerOpenTagRegex = new(
+        @"<(?<tag>div|section|aside|ul|ol)\b(?<attrs>(?:""[^""]*""|'[^']*'|[^>""'])*)>",
+        RegexOptions.IgnoreCase | RegexOptions.Singleline,
+        RegexTimeout);
+
+    private static readonly Regex NoiseContainerCloseTagRegex = new(
+        @"</(?<tag>div|section|aside|ul|ol)\s*>",
+        RegexOptions.IgnoreCase,
+        RegexTimeout);
+
+    private static readonly Regex NoiseContainerTagRegex = new(
+        @"<(?<close>/)?(?<tag>div|section|aside|ul|ol)(?=[\s>/])(?<attrs>(?:""[^""]*""|'[^']*'|[^>""'])*)>",
+        RegexOptions.IgnoreCase | RegexOptions.Singleline,
+        RegexTimeout);
 
     public static string Extract(string? html)
     {
@@ -43,6 +67,8 @@ public static class ArticleTextExtractor
         {
             cleaned = RemoveBlock(cleaned, tag);
         }
+
+        cleaned = RemoveNoiseContainers(cleaned);
 
         foreach (var candidate in BuildCandidates(cleaned))
         {
@@ -146,6 +172,128 @@ public static class ArticleTextExtractor
             }
             current = next;
         }
+    }
+
+    public static string RemoveNoiseContainers(string html)
+    {
+        if (string.IsNullOrEmpty(html))
+        {
+            return html;
+        }
+
+        var current = html;
+        while (true)
+        {
+            var next = RemoveNoiseContainerOnce(current);
+            if (string.Equals(next, current, StringComparison.Ordinal))
+            {
+                return next;
+            }
+
+            current = next;
+        }
+    }
+
+    private static string RemoveNoiseContainerOnce(string html)
+    {
+        var searchIndex = 0;
+        while (searchIndex < html.Length)
+        {
+            var open = NoiseContainerOpenTagRegex.Match(html, searchIndex);
+            if (!open.Success)
+            {
+                return html;
+            }
+
+            var tag = open.Groups["tag"].Value;
+            var attributes = ParseAttributes(open.Groups["attrs"].Value);
+            var isNoise = (attributes.TryGetValue("class", out var classValue) && ContainsNoiseToken(classValue))
+                || (attributes.TryGetValue("id", out var idValue) && ContainsNoiseToken(idValue));
+            var bodyStart = open.Index + open.Length;
+            if (!isNoise)
+            {
+                searchIndex = bodyStart;
+                continue;
+            }
+
+            var depth = 1;
+            var balancingCloseEnd = -1;
+            var scan = NoiseContainerTagRegex.Match(html, bodyStart);
+            while (scan.Success)
+            {
+                if (string.Equals(scan.Groups["tag"].Value, tag, StringComparison.OrdinalIgnoreCase))
+                {
+                    if (scan.Groups["close"].Success)
+                    {
+                        depth--;
+                        if (depth == 0)
+                        {
+                            balancingCloseEnd = scan.Index + scan.Length;
+                            break;
+                        }
+                    }
+                    else if (!scan.Groups["attrs"].Value.TrimEnd().EndsWith('/'))
+                    {
+                        depth++;
+                    }
+                }
+
+                scan = scan.NextMatch();
+            }
+
+            int end;
+            if (balancingCloseEnd >= 0)
+            {
+                end = balancingCloseEnd;
+            }
+            else
+            {
+                var close = NoiseContainerCloseTagRegex.Match(html, bodyStart);
+                while (close.Success && !string.Equals(close.Groups["tag"].Value, tag, StringComparison.OrdinalIgnoreCase))
+                {
+                    close = close.NextMatch();
+                }
+
+                if (!close.Success)
+                {
+                    searchIndex = bodyStart;
+                    continue;
+                }
+
+                end = close.Index + close.Length;
+            }
+
+            return html[..open.Index] + " " + html[end..];
+        }
+
+        return html;
+    }
+
+    private static bool ContainsNoiseToken(string value)
+    {
+        if (string.IsNullOrEmpty(value))
+        {
+            return false;
+        }
+
+        foreach (var token in NoiseContainerTokens)
+        {
+            var index = 0;
+            while ((index = value.IndexOf(token, index, StringComparison.OrdinalIgnoreCase)) >= 0)
+            {
+                var beforeOk = index == 0 || !char.IsLetterOrDigit(value[index - 1]);
+                var tokenEnd = index + token.Length;
+                var afterOk = tokenEnd >= value.Length || !char.IsLetterOrDigit(value[tokenEnd]);
+                if (beforeOk && afterOk)
+                {
+                    return true;
+                }
+
+                index++;
+            }
+        }
+
+        return false;
     }
 
     private static IEnumerable<string> BuildCandidates(string cleaned)

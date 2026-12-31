@@ -7,15 +7,15 @@ using ChartAnalysis.Models;
 namespace ChartAnalysis.Services;
 
 /// <summary>
-/// Fetches multi-source chart series (Eastmoney, Yahoo Finance, Tencent, Stooq) and live
-/// Eastmoney/Tencent quotes for the chart view, and merges live quotes into an existing series.
+/// Fetches multi-source chart series (Eastmoney, Tencent) and live Eastmoney/Tencent
+/// quotes for the chart view, and merges live quotes into an existing series.
 /// </summary>
 public sealed class ChartDataService
 {
     private static readonly HttpClient Http = CreateClient();
     private static readonly TimeSpan SourceTimeout = TimeSpan.FromSeconds(5);
     // The first-ranked source gets one retry with a shorter timeout so the worst case
-    // (5 s + 0.25 s + 4 s + 5 s + 5 s = 19.25 s) stays inside ChartView's 20 s request CTS.
+    // (5 s + 0.25 s + 4 s + 5 s = 14.25 s) stays inside ChartView's 20 s request CTS.
     private static readonly TimeSpan RetryAttemptTimeout = TimeSpan.FromSeconds(4);
     private static readonly TimeSpan RetryDelay = TimeSpan.FromMilliseconds(250);
     private static readonly ConcurrentDictionary<string, StickySourceState> StickySources =
@@ -30,18 +30,7 @@ public sealed class ChartDataService
         ChartTimeframe timeframe,
         string? stickySource)
     {
-        var eastmoneyFirst = !string.IsNullOrWhiteSpace(symbol.EastmoneySymbol)
-            && timeframe is ChartTimeframe.OneDay or ChartTimeframe.FiveDays or ChartTimeframe.OneMonth;
-
-        // The Eastmoney 5min series carries the multi-session history the indicators need;
-        // Yahoo's 5m response only covers the current session, so it is not an acceptable
-        // stand-in for the 5min pane when an Eastmoney mapping exists.
-        var baseOrder = eastmoneyFirst
-            ? (timeframe == ChartTimeframe.OneDay
-                ? new[] { "Eastmoney", "Tencent" }
-                : new[] { "Eastmoney", "Tencent", "Yahoo Finance" })
-            : new[] { "Yahoo Finance", "Tencent", "Stooq" };
-
+        var baseOrder = new[] { "Eastmoney", "Tencent" };
         var filtered = new List<string>(baseOrder.Length);
         foreach (var source in baseOrder)
         {
@@ -64,10 +53,8 @@ public sealed class ChartDataService
     private static bool IsSourceAvailable(ChartSymbol symbol, string source, ChartTimeframe timeframe) => source switch
     {
         "Eastmoney" => !string.IsNullOrWhiteSpace(symbol.EastmoneySymbol)
-            && timeframe is ChartTimeframe.OneDay or ChartTimeframe.FiveDays or ChartTimeframe.OneMonth,
+            && timeframe is ChartTimeframe.OneMinute or ChartTimeframe.OneDay or ChartTimeframe.FiveDays or ChartTimeframe.OneMonth,
         "Tencent" => !string.IsNullOrWhiteSpace(symbol.TencentSymbol),
-        "Yahoo Finance" => !string.IsNullOrWhiteSpace(symbol.YahooSymbol),
-        "Stooq" => !ChartTimeframes.IsIntraday(timeframe) && !string.IsNullOrWhiteSpace(symbol.StooqSymbol),
         _ => false,
     };
 
@@ -100,11 +87,11 @@ public sealed class ChartDataService
 
     /// <summary>
     /// Decides whether <paramref name="quote"/> can be merged into <paramref name="series"/>.
-    /// Intraday series (<see cref="ChartTimeframe.OneDay"/> and
-    /// <see cref="ChartTimeframe.FiveDays"/>) require the quote source to match the series
-    /// source; non-intraday series (the hourly <see cref="ChartTimeframe.OneMonth"/> and
-    /// daily or coarser timeframes) accept a quote from any source because the quote only
-    /// refreshes the latest bar's price.
+    /// Intraday series (<see cref="ChartTimeframe.OneMinute"/>,
+    /// <see cref="ChartTimeframe.OneDay"/>, <see cref="ChartTimeframe.FiveDays"/> and the
+    /// hourly <see cref="ChartTimeframe.OneMonth"/>) require the quote source to match the
+    /// series source; non-intraday series (daily or coarser timeframes) accept a quote from
+    /// any source because the quote only refreshes the latest bar's price.
     /// </summary>
     internal static bool CanApplyLiveQuote(ChartSeries series, ChartQuote quote) =>
         !series.IsIntraday
@@ -122,13 +109,11 @@ public sealed class ChartDataService
 
     /// <summary>
     /// Loads a chart series for the requested symbol and timeframe. Candidates come from
-    /// <see cref="BuildSourceOrder"/>: intraday timeframes with an Eastmoney mapping use
-    /// Eastmoney, Tencent and Yahoo Finance, except <see cref="ChartTimeframe.OneDay"/>
-    /// (5min), which uses Eastmoney and Tencent only; all other cases use Yahoo Finance,
-    /// Tencent and Stooq (Stooq is dropped for intraday). A process-wide sticky source per symbol and
+    /// <see cref="BuildSourceOrder"/>, which returns Eastmoney and/or Tencent (Eastmoney
+    /// first, filtered by availability). A process-wide sticky source per symbol and
     /// timeframe is tried first: Eastmoney/Tencent successes become sticky, and a sticky
     /// source is only replaced by the other Eastmoney/Tencent source after at least two
-    /// consecutive failures; Yahoo/Stooq successes never become sticky. The first-ranked
+    /// consecutive failures. The first-ranked
     /// candidate is retried once (after a short delay, with a capped 4 s timeout) when its
     /// first attempt fails, before falling back to the remaining candidates; the retry is
     /// counted as a single failure if it also fails, and a retry success behaves exactly
@@ -142,6 +127,7 @@ public sealed class ChartDataService
         CancellationToken cancellationToken = default)
     {
         if (symbol is null || string.IsNullOrWhiteSpace(symbol.Key)) return null;
+        if (timeframe == ChartTimeframe.OneMinute) return await GetOneMinuteSeriesAsync(symbol, cancellationToken);
 
         var key = symbol.Key + "|" + timeframe;
         StickySourceState? sticky = StickySources.TryGetValue(key, out var existing) ? existing : null;
@@ -152,7 +138,8 @@ public sealed class ChartDataService
         for (var candidateIndex = 0; candidateIndex < candidates.Count; candidateIndex++)
         {
             var sourceName = candidates[candidateIndex];
-            var series = await FetchSeriesBySourceAsync(sourceName, symbol, timeframe, cancellationToken);
+            var series = await FetchSeriesBySourceAsync(
+                sourceName, symbol, timeframe, cancellationToken);
             if (series is null && ShouldRetryCandidate(candidateIndex))
             {
                 await Task.Delay(RetryDelay, cancellationToken);
@@ -183,6 +170,180 @@ public sealed class ChartDataService
         }
 
         return null;
+    }
+
+    internal static ChartSourceBars? ToSourceBars(ChartSeries? series) =>
+        series is null ? null : new ChartSourceBars(series.Source, series.Bars, false, series.PreviousClose);
+
+    private async Task<ChartSeries?> GetOneMinuteSeriesAsync(
+        ChartSymbol symbol,
+        CancellationToken cancellationToken)
+    {
+        var key = symbol.Key + "|" + ChartTimeframe.OneMinute;
+        StickySourceState? sticky = StickySources.TryGetValue(key, out var existing) ? existing : null;
+        var currentSource = sticky?.Source;
+        var failures = sticky?.ConsecutiveFailures ?? 0;
+
+        Task<ChartSourceBars?> eastmoneyTask = string.IsNullOrWhiteSpace(symbol.EastmoneySymbol)
+            ? Task.FromResult<ChartSourceBars?>(null)
+            : FetchEastmoneyOneMinuteAsync(symbol, cancellationToken);
+        Task<ChartSourceBars?> tencentTask = string.IsNullOrWhiteSpace(symbol.TencentSymbol)
+            ? Task.FromResult<ChartSourceBars?>(null)
+            : FetchTencentOneMinuteAsync(symbol, cancellationToken);
+        ChartFreeSourceService? yahooService = string.IsNullOrWhiteSpace(symbol.YahooSymbol)
+            ? null
+            : new ChartFreeSourceService();
+        Task<ChartSourceBars?> yahooTask = yahooService is null
+            ? Task.FromResult<ChartSourceBars?>(null)
+            : FetchYahooOneMinuteAsync(yahooService, symbol, cancellationToken);
+
+        var results = await Task.WhenAll(eastmoneyTask, tencentTask, yahooTask);
+        var sources = new ChartSourceBars?[] { results[0], results[1], results[2] };
+        var primary = ChartOneMinuteMerger.SelectPrimary(sources);
+        if (primary is null) return null;
+
+        var donors = new List<ChartSourceBars?>();
+        for (var i = 0; i < sources.Length; i++)
+        {
+            if (sources[i] is not null && !ReferenceEquals(sources[i], primary)) donors.Add(sources[i]);
+        }
+
+        var merged = ChartOneMinuteMerger.Merge(primary, donors, ChartOneMinuteMerger.MaxOneMinuteBars);
+
+        if (currentSource is "Eastmoney" or "Tencent")
+        {
+            var currentResult = currentSource == "Eastmoney" ? sources[0] : sources[1];
+            if (currentResult is null)
+            {
+                failures = NextFailureCount(currentSource, failures, currentSource);
+            }
+        }
+
+        var nextSource = NextStickySource(currentSource, failures, primary.Source);
+        var swapped = !string.Equals(nextSource, currentSource, StringComparison.Ordinal);
+        var succeededSticky = string.Equals(primary.Source, currentSource, StringComparison.Ordinal);
+        var nextFailures = swapped || succeededSticky ? 0 : failures;
+        if (!string.IsNullOrWhiteSpace(nextSource))
+        {
+            StickySources[key] = new StickySourceState(nextSource, nextFailures);
+        }
+
+        return new ChartSeries(
+            symbol.Key,
+            symbol.DisplayName,
+            ChartTimeframe.OneMinute,
+            merged.Bars,
+            merged.Source,
+            DateTime.UtcNow,
+            isIntraday: true,
+            barMinutes: 1,
+            previousClose: merged.PreviousClose);
+    }
+
+    private static async Task<ChartSourceBars?> FetchEastmoneyOneMinuteAsync(
+        ChartSymbol symbol,
+        CancellationToken cancellationToken)
+    {
+        var series = await TrySourceAsync(
+            token => FetchEastmoneySeriesAsync(symbol, ChartTimeframe.OneMinute, token),
+            cancellationToken);
+        return ToSourceBars(NormalizeSeriesToTimeframe(series, ChartTimeframe.OneMinute));
+    }
+
+    private static async Task<ChartSourceBars?> FetchTencentOneMinuteAsync(
+        ChartSymbol symbol,
+        CancellationToken cancellationToken)
+    {
+        var klineSeries = await TrySourceAsync(
+            token => FetchTencentSeriesAsync(symbol, ChartTimeframe.OneMinute, token),
+            cancellationToken);
+        var mkline = ToSourceBars(NormalizeSeriesToTimeframe(klineSeries, ChartTimeframe.OneMinute));
+
+        ChartSourceBars? minute = null;
+        try
+        {
+            using var sourceCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+            sourceCts.CancelAfter(SourceTimeout);
+            using var response = await Http.GetAsync(
+                BuildTencentMinuteUrl(symbol),
+                HttpCompletionOption.ResponseHeadersRead,
+                sourceCts.Token);
+            response.EnsureSuccessStatusCode();
+            var json = await response.Content.ReadAsStringAsync(sourceCts.Token);
+            var bars = ChartParsers.ParseTencentMinuteBars(json, symbol.TencentSymbol, 1);
+            if (bars.Count >= 1) minute = new ChartSourceBars("Tencent", bars, false);
+        }
+        catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
+        {
+            minute = null;
+        }
+        catch (OperationCanceledException)
+        {
+            throw;
+        }
+        catch
+        {
+            minute = null;
+        }
+
+        var useMklinePrimary = mkline is { Bars.Count: > 0 };
+        var primary = useMklinePrimary ? mkline : minute;
+        if (primary is null) return null;
+        var donor = useMklinePrimary ? minute : mkline;
+        var combined = donor is null
+            ? primary
+            : ChartOneMinuteMerger.Merge(
+                primary,
+                new ChartSourceBars?[] { donor },
+                ChartOneMinuteMerger.MaxOneMinuteBars);
+        return combined.Bars.Count >= 2 ? combined : null;
+    }
+
+    private static async Task<ChartSourceBars?> FetchYahooOneMinuteAsync(
+        ChartFreeSourceService service,
+        ChartSymbol symbol,
+        CancellationToken cancellationToken)
+    {
+        using var sourceCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        sourceCts.CancelAfter(SourceTimeout);
+        try
+        {
+            return await service.GetYahooOneMinuteAsync(symbol, sourceCts.Token);
+        }
+        catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
+        {
+            return null;
+        }
+        catch (OperationCanceledException)
+        {
+            throw;
+        }
+        catch
+        {
+            return null;
+        }
+    }
+
+    /// <summary>
+    /// Normalizes a fetched series to the requested timeframe's bar granularity: returns null
+    /// for a null series, leaves daily/coarser requests unchanged, rejects series whose bars
+    /// are coarser than the requested intraday granularity, and aggregates finer intraday bars.
+    /// </summary>
+    internal static ChartSeries? NormalizeSeriesToTimeframe(ChartSeries? series, ChartTimeframe timeframe)
+    {
+        if (series is null) return null;
+        var targetMinutes = ChartTimeframes.BarMinutes(timeframe);
+        if (targetMinutes <= 0) return series;
+
+        var normalized = ChartBarAggregator.NormalizeToBarMinutes(series.Bars, targetMinutes);
+        if (normalized is null) return null;
+        if (timeframe == ChartTimeframe.OneMinute && !ChartParsers.HasCandleRange(normalized))
+        {
+            return null;
+        }
+
+        if (ReferenceEquals(normalized, series.Bars)) return series;
+        return series.WithBars(normalized, series.PreviousClose);
     }
 
     /// <summary>
@@ -294,10 +455,6 @@ public sealed class ChartDataService
             token => FetchEastmoneySeriesAsync(symbol, timeframe, token, known), cancellationToken, timeout),
         "Tencent" => TrySourceAsync(
             token => FetchTencentSeriesAsync(symbol, timeframe, token, known), cancellationToken, timeout),
-        "Yahoo Finance" => TrySourceAsync(
-            token => FetchYahooSeriesAsync(symbol, timeframe, token, known), cancellationToken, timeout),
-        "Stooq" => TrySourceAsync(
-            token => FetchStooqSeriesAsync(symbol, timeframe, token, known), cancellationToken, timeout),
         _ => Task.FromResult<ChartSeries?>(null),
     };
 
@@ -406,33 +563,9 @@ public sealed class ChartDataService
             DateTime.UtcNow,
             series.IsIntraday,
             series.BarMinutes,
-            previousClose);
+            previousClose,
+            series.IsRealtimeFed);
     }
-
-    internal static string BuildYahooUrl(
-        ChartSymbol symbol,
-        ChartTimeframe timeframe,
-        DateTime? period1Utc = null,
-        DateTime? period2Utc = null)
-    {
-        var prefix = "https://query1.finance.yahoo.com/v8/finance/chart/"
-            + Uri.EscapeDataString(symbol.YahooSymbol)
-            + "?interval=" + ChartTimeframes.YahooInterval(timeframe);
-        if (period1Utc is { } period1 && period2Utc is { } period2)
-        {
-            return prefix
-                + "&period1=" + ToUnixSeconds(period1)
-                + "&period2=" + ToUnixSeconds(period2)
-                + "&includePrePost=false";
-        }
-
-        return prefix
-            + "&range=" + ChartTimeframes.YahooRange(timeframe)
-            + "&includePrePost=false";
-    }
-
-    private static long ToUnixSeconds(DateTime value) =>
-        new DateTimeOffset(DateTime.SpecifyKind(value, DateTimeKind.Utc)).ToUnixTimeSeconds();
 
     internal static string BuildTencentKlineUrl(
         ChartSymbol symbol,
@@ -461,21 +594,6 @@ public sealed class ChartDataService
     internal static string BuildTencentMinuteUrl(ChartSymbol symbol) =>
         "https://ifzq.gtimg.cn/appstock/app/day/query?code=" + symbol.TencentSymbol;
 
-    internal static string BuildStooqUrl(
-        ChartSymbol symbol,
-        DateTime? fromDate = null,
-        DateTime? toDate = null)
-    {
-        var url = "https://stooq.com/q/d/l/?s=" + Uri.EscapeDataString(symbol.StooqSymbol) + "&i=d";
-        if (fromDate is { } from && toDate is { } to)
-        {
-            url += "&d1=" + from.ToString("yyyyMMdd", CultureInfo.InvariantCulture)
-                + "&d2=" + to.ToString("yyyyMMdd", CultureInfo.InvariantCulture);
-        }
-
-        return url;
-    }
-
     internal static string BuildEastmoneyKlineUrl(
         ChartSymbol symbol,
         ChartTimeframe timeframe,
@@ -485,6 +603,7 @@ public sealed class ChartDataService
 
         var (klt, lmt) = timeframe switch
         {
+            ChartTimeframe.OneMinute => ("1", "1000"),
             ChartTimeframe.OneDay => ("5", "100"),
             ChartTimeframe.FiveDays => ("15", "400"),
             ChartTimeframe.OneMonth => ("60", "120"),
@@ -626,40 +745,6 @@ public sealed class ChartDataService
         return ChartParsers.ParseTencentQuote(text, symbol.TencentSymbol);
     }
 
-    private static async Task<ChartSeries?> FetchYahooSeriesAsync(
-        ChartSymbol symbol,
-        ChartTimeframe timeframe,
-        CancellationToken cancellationToken,
-        ChartSeries? known = null)
-    {
-        var useDelta = UseDelta(known, "Yahoo Finance");
-        string url;
-        if (useDelta)
-        {
-            var nowLocal = DateTime.Now;
-            var nowUtc = DateTime.UtcNow;
-            url = BuildYahooUrl(
-                symbol,
-                timeframe,
-                ChartSeriesDelta.YahooPeriod1Utc(timeframe, known!.Bars[^1].Time, nowLocal, nowUtc),
-                nowUtc.AddDays(1));
-        }
-        else
-        {
-            url = BuildYahooUrl(symbol, timeframe);
-        }
-
-        using var response = await Http.GetAsync(
-            url,
-            HttpCompletionOption.ResponseHeadersRead,
-            cancellationToken);
-        response.EnsureSuccessStatusCode();
-        var json = await response.Content.ReadAsStringAsync(cancellationToken);
-        var series = ChartParsers.ParseYahooChart(json, symbol, timeframe, DateTime.UtcNow);
-        var minBars = useDelta ? 1 : 2;
-        return series is not null && series.Bars.Count >= minBars ? series : null;
-    }
-
     private static async Task<ChartSeries?> FetchTencentSeriesAsync(
         ChartSymbol symbol,
         ChartTimeframe timeframe,
@@ -702,7 +787,7 @@ public sealed class ChartDataService
         // The minute-kline endpoint returns no rows for some instruments (e.g. HSI 5min);
         // the multi-day minute feed still carries real-time 1-minute points that aggregate
         // into the requested intraday bars.
-        if (timeframe != ChartTimeframe.OneDay) return null;
+        if (timeframe is not (ChartTimeframe.OneDay or ChartTimeframe.FiveDays)) return null;
 
         using var minuteResponse = await Http.GetAsync(
             BuildTencentMinuteUrl(symbol),
@@ -711,10 +796,12 @@ public sealed class ChartDataService
         minuteResponse.EnsureSuccessStatusCode();
         var minuteJson = await minuteResponse.Content.ReadAsStringAsync(cancellationToken);
         var bars = ChartParsers.ParseTencentMinuteBars(
-            minuteJson,
-            symbol.TencentSymbol,
-            ChartTimeframes.BarMinutes(timeframe));
-        if (bars.Count < minBars) return null;
+                minuteJson,
+                symbol.TencentSymbol,
+                ChartTimeframes.BarMinutes(timeframe))
+            .TakeLast(ChartTimeframes.TencentBarCount(timeframe))
+            .ToList();
+        if (bars.Count < minBars || !ChartParsers.HasCandleRange(bars)) return null;
 
         return new ChartSeries(
             symbol.Key,
@@ -725,50 +812,5 @@ public sealed class ChartDataService
             DateTime.UtcNow,
             ChartTimeframes.IsIntraday(timeframe),
             ChartTimeframes.BarMinutes(timeframe));
-    }
-
-    private static async Task<ChartSeries?> FetchStooqSeriesAsync(
-        ChartSymbol symbol,
-        ChartTimeframe timeframe,
-        CancellationToken cancellationToken,
-        ChartSeries? known = null)
-    {
-        var useDelta = UseDelta(known, "Stooq");
-        var url = useDelta
-            ? BuildStooqUrl(
-                symbol,
-                ChartSeriesDelta.StooqFromDate(known!.Bars[^1].Time),
-                ChartSeriesDelta.StooqToDate(DateTime.Now))
-            : BuildStooqUrl(symbol);
-        using var response = await Http.GetAsync(
-            url,
-            HttpCompletionOption.ResponseHeadersRead,
-            cancellationToken);
-        response.EnsureSuccessStatusCode();
-        var text = await response.Content.ReadAsStringAsync(cancellationToken);
-        var bars = StockQuoteService.ParseStooqCsv(text)
-            .OrderBy(price => price.Date)
-            .Select(price => new PriceBar(
-                price.Date,
-                price.Open,
-                price.High,
-                price.Low,
-                price.Close,
-                price.Volume))
-            .TakeLast(ChartTimeframes.TencentBarCount(timeframe))
-            .ToList();
-        var minBars = useDelta ? 1 : 2;
-        if (bars.Count < minBars) return null;
-
-        return new ChartSeries(
-            symbol.Key,
-            symbol.DisplayName,
-            timeframe,
-            bars,
-            "Stooq",
-            DateTime.UtcNow,
-            ChartTimeframes.IsIntraday(timeframe),
-            ChartTimeframes.BarMinutes(timeframe),
-            null);
     }
 }
