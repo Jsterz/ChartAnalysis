@@ -106,13 +106,48 @@ public sealed class ChartDomainTests
     [TestMethod]
     public void IndexCatalog_EveryIndexHasChartSymbols()
     {
+        var quoteSymbols = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         foreach (var index in IndexCatalog.All)
         {
             Assert.IsFalse(string.IsNullOrWhiteSpace(index.ChartYahooSymbol), $"{index.Id} ChartYahooSymbol");
+            Assert.IsFalse(string.IsNullOrWhiteSpace(index.ChartQuoteSymbol), $"{index.Id} ChartQuoteSymbol");
+            Assert.IsTrue(quoteSymbols.Add(index.ChartQuoteSymbol!), $"{index.Id} ChartQuoteSymbol is unique");
+
+            // Every catalog index resolves to its Yahoo symbol, a quote key and an
+            // Eastmoney secid so the chart panes and the ★ index row have data.
+            var resolved = ChartSymbolResolver.Resolve(index.ChartQuoteSymbol!);
+            Assert.AreEqual(index.ChartYahooSymbol, resolved.YahooSymbol, $"{index.Id} Yahoo mapping");
+            Assert.AreEqual(index.ChartQuoteSymbol, resolved.TencentSymbol, $"{index.Id} Tencent mapping");
+            Assert.IsFalse(string.IsNullOrWhiteSpace(resolved.EastmoneySymbol), $"{index.Id} Eastmoney secid");
+            Assert.AreEqual(index.ChartQuoteSymbol, IndexCatalog.CreateIndexRow(index).QuoteSymbol, $"{index.Id} ★ row symbol");
+
+            // Every mapped heavyweight quote symbol follows the two-letter prefix
+            // pattern accepted by the quote feed and maps to a Yahoo ticker.
+            foreach (var constituent in index.Heavyweights)
+            {
+                if (string.IsNullOrWhiteSpace(constituent.QuoteSymbol)) continue;
+                Assert.IsTrue(
+                    constituent.QuoteSymbol.Length >= 3
+                    && char.IsLetter(constituent.QuoteSymbol[0])
+                    && char.IsLetter(constituent.QuoteSymbol[1]),
+                    $"{index.Id} {constituent.Code} quote symbol prefix");
+                Assert.IsFalse(
+                    string.IsNullOrWhiteSpace(StockQuoteService.ToYahooSymbol(constituent.QuoteSymbol)),
+                    $"{index.Id} {constituent.Code} ({constituent.QuoteSymbol}) has no Yahoo mapping");
+            }
         }
 
         Assert.AreEqual("hkHSI", IndexCatalog.FindById("hsi")!.ChartQuoteSymbol);
         Assert.AreEqual("^HSI", IndexCatalog.FindById("hsi")!.ChartYahooSymbol);
+        Assert.AreEqual("usDJI", IndexCatalog.FindById("dow")!.ChartQuoteSymbol);
+        Assert.AreEqual("frCAC40", IndexCatalog.FindById("cac40")!.ChartQuoteSymbol);
+        Assert.AreEqual("inSENSEX", IndexCatalog.FindById("sensex")!.ChartQuoteSymbol);
+        Assert.IsFalse(IndexCatalog.FindById("cac40")!.SupportsLiveQuotes);
+        Assert.IsFalse(IndexCatalog.FindById("dax")!.SupportsLiveQuotes);
+        Assert.IsFalse(IndexCatalog.FindById("asx200")!.SupportsLiveQuotes);
+        Assert.IsFalse(IndexCatalog.FindById("sensex")!.SupportsLiveQuotes);
+        Assert.IsTrue(IndexCatalog.FindById("dow")!.SupportsLiveQuotes);
+        Assert.IsTrue(IndexCatalog.FindById("ftse100")!.SupportsLiveQuotes);
     }
 
     [TestMethod]

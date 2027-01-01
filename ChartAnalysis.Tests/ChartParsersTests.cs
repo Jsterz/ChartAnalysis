@@ -88,6 +88,18 @@ public sealed class ChartParsersTests
         Assert.AreEqual("", ChartSymbolResolver.ToEastmoneySymbol("sh12345a"));
         Assert.AreEqual("", ChartSymbolResolver.ToEastmoneySymbol(" "));
         Assert.AreEqual("", ChartSymbolResolver.ToEastmoneySymbol(null));
+
+        // Catalog index quote keys map to their Eastmoney global-index secids.
+        Assert.AreEqual("100.DJIA", ChartSymbolResolver.ToEastmoneySymbol("usDJI"));
+        Assert.AreEqual("100.NDX", ChartSymbolResolver.ToEastmoneySymbol("usNDX"));
+        Assert.AreEqual("100.SPX", ChartSymbolResolver.ToEastmoneySymbol("usINX"));
+        Assert.AreEqual("100.FCHI", ChartSymbolResolver.ToEastmoneySymbol("frCAC40"));
+        Assert.AreEqual("100.GDAXI", ChartSymbolResolver.ToEastmoneySymbol("deDAX"));
+        Assert.AreEqual("100.FTSE", ChartSymbolResolver.ToEastmoneySymbol("ukFTSE100"));
+        Assert.AreEqual("100.KS11", ChartSymbolResolver.ToEastmoneySymbol("krKOSPI"));
+        Assert.AreEqual("100.N225", ChartSymbolResolver.ToEastmoneySymbol("jpN225"));
+        Assert.AreEqual("100.AS51", ChartSymbolResolver.ToEastmoneySymbol("auASX200"));
+        Assert.AreEqual("100.SENSEX", ChartSymbolResolver.ToEastmoneySymbol("inSENSEX"));
     }
 
     [TestMethod]

@@ -398,4 +398,50 @@ public sealed class IndexConstituentPerformanceTests
         Assert.IsNull(negativeResult.Weekly);
         Assert.IsNull(negativeResult.Monthly);
     }
+
+    // ------------------------------------------------- ConstituentPerformance daily
+
+    [TestMethod]
+    public void ComputeDailyChange_NullOrEmptyCloses_ReturnsNull()
+    {
+        Assert.IsNull(ConstituentPerformance.ComputeDailyChange(null));
+        Assert.IsNull(ConstituentPerformance.ComputeDailyChange(Array.Empty<double>()));
+    }
+
+    [TestMethod]
+    public void ComputeDailyChange_UsesLatestCloseAgainstPreviousClose()
+    {
+        // Latest (today / last trading day) 110 against previous close 100.
+        var closes = new double[] { 90, 95, 100, 110 };
+
+        var daily = ConstituentPerformance.ComputeDailyChange(closes);
+
+        Assert.IsNotNull(daily);
+        Assert.AreEqual(10.0, daily!.Value, 0.0001);
+    }
+
+    [TestMethod]
+    public void ComputeDailyChange_SingleClose_ReturnsNull()
+    {
+        Assert.IsNull(ConstituentPerformance.ComputeDailyChange(new double[] { 100 }));
+    }
+
+    [TestMethod]
+    public void ComputeDailyChange_FiltersNonFiniteClosesBeforeCounting()
+    {
+        // Non-finite tail is ignored: latest finite 100 against previous 80.
+        var closes = new double[] { 80, 100, double.NaN, double.PositiveInfinity };
+
+        var daily = ConstituentPerformance.ComputeDailyChange(closes);
+
+        Assert.IsNotNull(daily);
+        Assert.AreEqual(25.0, daily!.Value, 0.0001);
+    }
+
+    [TestMethod]
+    public void ComputeDailyChange_NonPositivePreviousClose_ReturnsNull()
+    {
+        Assert.IsNull(ConstituentPerformance.ComputeDailyChange(new double[] { 0.0, 100.0 }));
+        Assert.IsNull(ConstituentPerformance.ComputeDailyChange(new double[] { -5.0, 100.0 }));
+    }
 }

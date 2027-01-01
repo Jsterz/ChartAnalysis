@@ -97,6 +97,32 @@ public static class ChartMergedSeriesBuilder
         IReadOnlyList<PriceBar>? realtimeOneMinuteBars,
         bool useRealtime)
     {
+        var (bars, overlayApplied, realtimeFed) = BuildCoreCore(
+            targetMinutes,
+            market,
+            historyBars,
+            realtimeOneMinuteBars,
+            useRealtime);
+        if (targetMinutes <= 0) return (bars, overlayApplied, realtimeFed);
+
+        if (bars is null || bars.Count == 0)
+        {
+            return (null, overlayApplied, realtimeFed);
+        }
+
+        var sanitized = ChartFlatBarFilter.Sanitize(bars, market);
+        return sanitized.Count == 0
+            ? (null, overlayApplied, realtimeFed)
+            : (sanitized, overlayApplied, realtimeFed);
+    }
+
+    private static (IReadOnlyList<PriceBar>? Bars, bool OverlayApplied, bool RealtimeFed) BuildCoreCore(
+        int targetMinutes,
+        MarketIndex? market,
+        IReadOnlyList<PriceBar>? historyBars,
+        IReadOnlyList<PriceBar>? realtimeOneMinuteBars,
+        bool useRealtime)
+    {
         if (targetMinutes != 0 && Array.IndexOf(IntradayTargets, targetMinutes) < 0)
         {
             return (null, false, false);
@@ -105,7 +131,7 @@ public static class ChartMergedSeriesBuilder
         var sessions = market?.Sessions ?? Array.Empty<MarketSession>();
         var hasSessions = sessions.Count > 0;
 
-        var history = NormalizeHistory(targetMinutes, historyBars, sessions, hasSessions);
+        var history = NormalizeHistory(targetMinutes, historyBars, market, sessions, hasSessions);
         var hasHistory = history.Count > 0;
 
         IReadOnlyList<PriceBar> realtime = Array.Empty<PriceBar>();
@@ -161,6 +187,7 @@ public static class ChartMergedSeriesBuilder
     private static IReadOnlyList<PriceBar> NormalizeHistory(
         int targetMinutes,
         IReadOnlyList<PriceBar>? historyBars,
+        MarketIndex? market,
         IReadOnlyList<MarketSession> sessions,
         bool hasSessions)
     {
@@ -181,7 +208,7 @@ public static class ChartMergedSeriesBuilder
         var byTicks = new SortedDictionary<long, PriceBar>();
         foreach (var bar in historyBars)
         {
-            if (hasSessions && FindSession(bar.Time, sessions) is null) continue;
+            if (hasSessions && !IsInEffectiveSession(bar.Time, market!, sessions)) continue;
             byTicks[bar.Time.Ticks] = bar;
         }
 
@@ -247,6 +274,26 @@ public static class ChartMergedSeriesBuilder
         }
 
         return result;
+    }
+
+    private static bool IsInEffectiveSession(
+        DateTime time,
+        MarketIndex market,
+        IReadOnlyList<MarketSession> sessions)
+    {
+        if (market.EarlyCloses.Count == 0)
+        {
+            return FindSession(time, sessions) is not null;
+        }
+
+        var effective = MarketTimeService.SessionsForDate(market, DateOnly.FromDateTime(time));
+        var timeOfDay = time.TimeOfDay;
+        for (var i = 0; i < effective.Count; i++)
+        {
+            if (effective[i].Contains(timeOfDay)) return true;
+        }
+
+        return false;
     }
 
     private static MarketSession? FindSession(DateTime time, IReadOnlyList<MarketSession> sessions)

@@ -96,8 +96,11 @@ namespace ChartAnalysis
         private DateTime? _lastQuotesUpdatedAt;
         private CancellationTokenSource? _quoteCts;
 
-        private bool _suppressIndexChange;
         private bool _suppressProviderChange;
+
+        // Suppresses only the context menu opened by the release of the right press
+        // that dismissed the open market index menu; see ContextMenuPressSuppression.
+        private readonly ChartAnalysis.Controls.ContextMenuPressSuppression _marketIndexContextMenuSuppression = new();
 
         // Set on the real exit path (not hide-to-tray): in-flight async work
         // (the analysis pipeline, quote/model loads) checks it after every
@@ -197,6 +200,14 @@ namespace ChartAnalysis
                 new RoutedEventHandler(WindowButton_ClickCloseMenu),
                 handledEventsToo: true);
 
+            // The market index menu stays open until we close it (StaysOpen="True"), so
+            // presses outside its popup close it deterministically on the tunnel pass.
+            PreviewMouseLeftButtonDown += MainWindow_PreviewMouseLeftButtonDown;
+            PreviewMouseDown += MainWindow_PreviewMouseNonLeftButtonDown;
+            PreviewMouseUp += MainWindow_PreviewMouseUp;
+            MarketIndexPickerButton.ContextMenuOpening += MarketIndexPickerButton_ContextMenuOpening;
+            Deactivated += MainWindow_Deactivated;
+
             _settingsService = settingsService;
             _settings = settingsService.Settings;
             InitializeChartPreferences();
@@ -215,7 +226,22 @@ namespace ChartAnalysis
             AboutDeveloperRoleText.Text = AppInfo.DeveloperRole;
             AboutDeveloperLocationText.Text = AppInfo.DeveloperLocation;
 
-            IndexComboBox.ItemsSource = IndexCatalog.All;
+            // ContextMenu.ItemContainerStyle is not applied to items that are already
+            // MenuItems, so each picker entry carries the shared dropdown item style
+            // explicitly (light text on the dark popup, hover/selected highlights).
+            var marketIndexItemStyle = (Style)FindResource("DropdownMenuItemStyle");
+            foreach (var index in IndexCatalog.All)
+            {
+                var item = new MenuItem
+                {
+                    Header = index.DisplayName,
+                    Tag = index,
+                    Style = marketIndexItemStyle,
+                };
+                item.Click += MarketIndexMenuItem_Click;
+                MarketIndexMenu.Items.Add(item);
+            }
+            MarketIndexMenu.PlacementTarget = MarketIndexPickerButton;
             IndexConstituentsList.ItemsSource = _heavyweightItems;
 
             // Load the saved provider list from ChartAnalysis.json (the same shared document
@@ -1293,7 +1319,7 @@ namespace ChartAnalysis
             ThemeCombo.IsDropDownOpen
             || ProviderComboBox.IsDropDownOpen
             || ModelComboBox.IsDropDownOpen
-            || IndexComboBox.IsDropDownOpen
+            || MarketIndexMenu.IsOpen
             || StrategyComboBox.IsDropDownOpen;
 
         // Editable text entries, dropdowns and sliders keep their own Tab/arrow key
@@ -1310,6 +1336,10 @@ namespace ChartAnalysis
 
         private void MainWindow_PreviewKeyDown(object sender, System.Windows.Input.KeyEventArgs e)
         {
+            // Keyboard context-menu gestures (Shift+F10, Apps) must never be swallowed by
+            // a suppression left behind by an unfinished mouse gesture.
+            _marketIndexContextMenuSuppression.OnKeyDown();
+
             // On the Analysis page, Left/Right step through the stored analysis history
             // like the header arrows. Skip while typing, dragging a slider, in a dropdown,
             // viewing an expanded chart, or while a menu is open.
@@ -1369,6 +1399,15 @@ namespace ChartAnalysis
             }
 
             if (e.Key != System.Windows.Input.Key.Escape) return;
+
+            // Esc closes the market index picker and returns focus to its heading.
+            if (MarketIndexMenu.IsOpen)
+            {
+                MarketIndexMenu.IsOpen = false;
+                MarketIndexPickerButton.Focus();
+                e.Handled = true;
+                return;
+            }
 
             // An open dropdown consumes the first Esc to close itself before any page closes.
             if (IsAnyDropdownOpen()) return;
@@ -2233,12 +2272,18 @@ namespace ChartAnalysis
             UpdateResetViewState();
         }
 
+        internal static string MarketStatusLabel(bool marketOpen) => marketOpen ? "OPEN" : "CLOSED";
+
         private void UpdateCommonChartHeader()
         {
             if (ChartSymbolTitleText is null) return;
             ChartSymbolTitleText.Text = ChartView.DisplayName;
-            ChartSymbolSubtitleText.Text = $"Daily {ChartView.DataSourceLabel} · Hourly {ChartViewHourly.DataSourceLabel} · 5min {ChartViewFiveMin.DataSourceLabel}";
             ChartLiveBadge.Visibility = ChartView.IsLive ? Visibility.Visible : Visibility.Collapsed;
+            var marketOpen = MarketTimeService.IsRealtimeWindow(_selectedIndex, DateTime.UtcNow);
+            MarketStatusText.Text = MarketStatusLabel(marketOpen);
+            MarketStatusBadge.Visibility = Visibility.Visible;
+            MarketStatusBadge.SetResourceReference(Border.BackgroundProperty, marketOpen ? "SuccessPillBrush" : "WarningPillBrush");
+            MarketStatusText.SetResourceReference(TextBlock.ForegroundProperty, marketOpen ? "SuccessBrush" : "WarningBrush");
 
             if (_syncingCommonPrice) return;
             _syncingCommonPrice = true;
@@ -2255,11 +2300,55 @@ namespace ChartAnalysis
                 ChartViewHourly.ApplySharedPrice(shared, references);
                 ChartViewFiveMin.ApplySharedPrice(shared, references);
                 ChartPriceText.Text = ChartView.LastPriceDisplay;
+                ChartPriceChangeText.Text = ChartView.ChangeDisplay;
+                ChartPriceChangeText.Foreground = ChartView.ChangeBrush;
+
+                // The header's own change is "-" whenever the loaded series has no
+                // usable previous close (for example a closed-market/cached series),
+                // even though the heavyweight list already shows this symbol's Day
+                // %. Reflect the list value for the displayed symbol so the header
+                // and the list always agree.
+                if (FindHeavyweightRow(_heavyweightItems, ChartView.CurrentSymbol.Key) is { } row
+                    && row.ChangePercent is { } change
+                    && double.IsFinite(change))
+                {
+                    ChartPriceChangeText.Text = row.ChangeText;
+                    ChartPriceChangeText.SetResourceReference(
+                        TextBlock.ForegroundProperty,
+                        change >= 0 ? "SuccessBrush" : "DangerBrush");
+                }
             }
             finally
             {
                 _syncingCommonPrice = false;
             }
+        }
+
+        /// <summary>
+        /// Finds the bound heavyweight row (including the ★ index row) for a
+        /// chart-symbol key, matched against the row's quote-feed symbol
+        /// case-insensitively. Returns null for a blank key or no matching row.
+        /// </summary>
+        internal static IndexConstituent? FindHeavyweightRow(
+            IReadOnlyList<IndexConstituent> rows,
+            string? quoteSymbol)
+        {
+            var key = (quoteSymbol ?? string.Empty).Trim();
+            if (key.Length == 0 || rows is null) return null;
+
+            foreach (var row in rows)
+            {
+                if (row is not null
+                    && string.Equals(
+                        (row.QuoteSymbol ?? string.Empty).Trim(),
+                        key,
+                        StringComparison.OrdinalIgnoreCase))
+                {
+                    return row;
+                }
+            }
+
+            return null;
         }
 
         private void MarkChartUpdated()
@@ -2324,7 +2413,8 @@ namespace ChartAnalysis
                 MarkChartUpdating();
             }
             else if (text.StartsWith("Updated", StringComparison.Ordinal)
-                || text.StartsWith("Live", StringComparison.Ordinal))
+                || text.StartsWith("Live", StringComparison.Ordinal)
+                || text.StartsWith("Cached", StringComparison.Ordinal))
             {
                 MarkChartUpdated();
             }
@@ -3256,6 +3346,7 @@ namespace ChartAnalysis
             ChartViewFiveMin.SetSymbol(symbol);
             ChartViewHourly.SetSymbol(symbol);
             ChartView.SetSymbol(symbol);
+            UpdateCommonChartHeader();
         }
 
         private void SelectDefaultChartSymbol(MarketIndex index)
@@ -3293,6 +3384,22 @@ namespace ChartAnalysis
             if (_closed) return;
 
             var index = _selectedIndex;
+
+            // Quotes are never fetched for a closed market, whatever triggered the
+            // refresh (startup, quote timer, chart tab or an index switch).
+            if (!MarketTimeService.IsMarketOpen(index)) return;
+
+            // Some markets have no live quote source: fill Day/Week/Month from the
+            // daily-history route instead of attempting (and failing) quote requests.
+            if (!index.SupportsLiveQuotes)
+            {
+                SetTextBrush(IndexDrawerQuoteStatusText, "MutedBrush");
+                IndexDrawerQuoteStatusText.Text =
+                    "Live quotes unavailable for this market. Showing changes from daily history.";
+                _ = RefreshRealizedHeavyweightPerformanceAsync();
+                return;
+            }
+
             var quoteSymbols = IndexCatalog.WithIndexRow(index, index.Heavyweights)
                 .Select(constituent => constituent.QuoteSymbol)
                 .Where(symbol => !string.IsNullOrWhiteSpace(symbol))
@@ -3354,6 +3461,9 @@ namespace ChartAnalysis
                 // the heavyweight column of a closed window.
                 if (_closed || !ReferenceEquals(_selectedIndex, index) || !ReferenceEquals(_quoteCts, cts)) return;
 
+                // The quote batch timed out, but the daily-history route (with its
+                // own source backups) can still fill Day/Week/Month % for the rows.
+                _ = RefreshRealizedHeavyweightPerformanceAsync();
                 SetLiveIndexStatus(
                     "Latest changes timed out. Changes will retry automatically.",
                     statusIsError: true);
@@ -3362,6 +3472,9 @@ namespace ChartAnalysis
             {
                 if (_closed || !ReferenceEquals(_selectedIndex, index) || !ReferenceEquals(_quoteCts, cts)) return;
 
+                // The quote batch failed, but the daily-history route (with its
+                // own source backups) can still fill Day/Week/Month % for the rows.
+                _ = RefreshRealizedHeavyweightPerformanceAsync();
                 SetLiveIndexStatus(
                     "Latest changes unavailable: " + ex.Message,
                     statusIsError: true);
@@ -3431,6 +3544,8 @@ namespace ChartAnalysis
             rows.AddRange(items);
             HeavyweightSync.Sync(_heavyweightItems, rows);
             UpdateChangeDistribution(items);
+            // Reflect the fresh list Day % in the chart header for the displayed symbol.
+            UpdateCommonChartHeader();
             SetTextBrush(IndexDrawerQuoteStatusText, "MutedBrush");
             IndexDrawerQuoteStatusText.Text = statusText;
             MarkChartUpdated();
@@ -3491,6 +3606,30 @@ namespace ChartAnalysis
                 var (weekly, monthly) = ConstituentPerformance.Compute(closes);
                 if (!keepExistingOnFailure || weekly.HasValue) row.WeeklyChangePercent = weekly;
                 if (!keepExistingOnFailure || monthly.HasValue) row.MonthlyChangePercent = monthly;
+
+                // Day % normally comes from the live quote, which is only fetched
+                // while the market is open. When no live value is present (market
+                // closed, or its quote has not arrived yet), fall back to the
+                // change between the last two daily closes from this same load:
+                // the last trading day's change while closed, today's intraday
+                // change while open. A live quote value is never overwritten, so
+                // the next quote refresh still replaces this fallback.
+                if (!row.ChangePercent.HasValue
+                    && ConstituentPerformance.ComputeDailyChange(closes) is { } dailyChange)
+                {
+                    row.ChangePercent = dailyChange;
+                    UpdateChangeDistributionFromRows();
+
+                    // Keep the chart header in step with the list when this row is
+                    // the displayed symbol (the header value may still be "-"
+                    // until this row's Day % lands).
+                    if (ReferenceEquals(
+                            FindHeavyweightRow(_heavyweightItems, ChartView.CurrentSymbol.Key),
+                            row))
+                    {
+                        UpdateCommonChartHeader();
+                    }
+                }
             }
             catch (OperationCanceledException)
             {
@@ -3597,6 +3736,16 @@ namespace ChartAnalysis
 
             SetTextBrush(IndexDrawerQuoteStatusText, statusIsError ? "DangerBrush" : "MutedBrush");
             IndexDrawerQuoteStatusText.Text = statusText;
+        }
+
+        /// <summary>
+        /// Rebuilds the change distribution bar from the bound rows (excluding the
+        /// synthetic ★ index row), used as rows acquire a Day % fallback while
+        /// their performance loads one by one.
+        /// </summary>
+        private void UpdateChangeDistributionFromRows()
+        {
+            UpdateChangeDistribution(_heavyweightItems.Where(item => !item.IsIndex).ToList());
         }
 
         private void UpdateChangeDistribution(IReadOnlyList<IndexConstituent> items)
@@ -4431,9 +4580,8 @@ namespace ChartAnalysis
 
             if (!_selectedIndex.HasQuoteData) return;
 
-            // Load once even outside market hours; after that refresh automatically
-            // only while the selected index's cash market is open.
-            if (_hasIndexQuotes && !MarketTimeService.IsMarketOpen(_selectedIndex)) return;
+            // Quotes refresh only while the selected index's cash market is open.
+            if (!MarketTimeService.IsMarketOpen(_selectedIndex)) return;
 
             _ = RefreshIndexQuotesAsync();
         }
@@ -4773,12 +4921,142 @@ namespace ChartAnalysis
             SelectIndexInUi(_settings.IndexId);
         }
 
-        private void IndexComboBox_SelectionChanged(object sender, SelectionChangedEventArgs e)
+        private void MainWindow_PreviewMouseLeftButtonDown(object sender, System.Windows.Input.MouseButtonEventArgs e)
         {
-            if (_suppressIndexChange) return;
-            if (IndexComboBox.SelectedItem is not MarketIndex index) return;
+            // A new mouse gesture never inherits the previous gesture's suppression.
+            _marketIndexContextMenuSuppression.OnMouseDown();
 
+            // Menu items live in the popup's own visual tree, which never tunnels through
+            // the window, so any press reaching this handler is outside the open menu.
+            if (!MarketIndexMenu.IsOpen) return;
+
+            // Outside press: close without selecting, without moving focus back to the
+            // heading, and without swallowing the press so the clicked control still works.
+            MarketIndexMenu.IsOpen = false;
+
+            // The press was on the heading itself: consume it so the button does not raise
+            // Click and immediately reopen the menu. A second click toggles the picker closed.
+            if (ReferenceEquals(FindButtonBase(e.OriginalSource as DependencyObject), MarketIndexPickerButton))
+            {
+                e.Handled = true;
+            }
+        }
+
+        private void MainWindow_PreviewMouseNonLeftButtonDown(object sender, System.Windows.Input.MouseButtonEventArgs e)
+        {
+            // A new mouse gesture never inherits the previous gesture's suppression.
+            _marketIndexContextMenuSuppression.OnMouseDown();
+
+            // StaysOpen="True" disables WPF's automatic outside-press close, so
+            // right/middle presses outside the popup also dismiss the picker here.
+            if (e.ChangedButton != System.Windows.Input.MouseButton.Right
+                && e.ChangedButton != System.Windows.Input.MouseButton.Middle) return;
+            if (!MarketIndexMenu.IsOpen) return;
+
+            // Close without selecting and without moving focus back to the heading.
+            MarketIndexMenu.IsOpen = false;
+
+            // Press on the heading itself: consume it so the button does not act, and for
+            // a right press suppress the attached ContextMenu that WPF would otherwise
+            // open on right-button up. Outside presses pass through unchanged.
+            if (ReferenceEquals(FindButtonBase(e.OriginalSource as DependencyObject), MarketIndexPickerButton))
+            {
+                e.Handled = true;
+                if (e.ChangedButton == System.Windows.Input.MouseButton.Right)
+                {
+                    _marketIndexContextMenuSuppression.OnDismissingRightPress();
+                }
+            }
+        }
+
+        private void MainWindow_PreviewMouseUp(object sender, System.Windows.Input.MouseButtonEventArgs e)
+        {
+            // The suppressed context menu belongs to the release of the dismissing right
+            // press, so the suppression ends here even when that release lands off the
+            // heading or never reaches the window.
+            if (_marketIndexContextMenuSuppression.OnMouseUp(e.ChangedButton))
+            {
+                e.Handled = true;
+            }
+        }
+
+        private void MarketIndexPickerButton_ContextMenuOpening(object sender, ContextMenuEventArgs e)
+        {
+            // Safety net for an opening raised without a routed right-button release.
+            if (!_marketIndexContextMenuSuppression.OnContextMenuOpening()) return;
+
+            e.Handled = true;
+        }
+
+        private void MainWindow_Deactivated(object? sender, EventArgs e)
+        {
+            // StaysOpen="True" turns off WPF's own outside-application dismissal.
+            if (MarketIndexMenu.IsOpen) MarketIndexMenu.IsOpen = false;
+
+            // No mouse gesture survives deactivation, so neither does its suppression.
+            _marketIndexContextMenuSuppression.OnDeactivated();
+        }
+
+        private void MarketIndexMenu_Opened(object? sender, RoutedEventArgs e)
+        {
+            MarketIndexMenu.PlacementTarget = MarketIndexPickerButton;
+            RefreshMarketIndexMenuSelection();
+        }
+
+        private void MarketIndexMenu_PreviewKeyDown(object sender, System.Windows.Input.KeyEventArgs e)
+        {
+            if (e.Key != System.Windows.Input.Key.Escape) return;
+
+            MarketIndexMenu.IsOpen = false;
+            MarketIndexPickerButton.Focus();
+            e.Handled = true;
+        }
+
+        private void RefreshMarketIndexMenuSelection()
+        {
+            foreach (var item in MarketIndexMenu.Items.OfType<MenuItem>())
+            {
+                item.FontWeight = ReferenceEquals(item.Tag, _selectedIndex)
+                    ? FontWeights.SemiBold
+                    : FontWeights.Normal;
+            }
+        }
+
+        private void MarketIndexPickerButton_Click(object sender, RoutedEventArgs e)
+        {
+            if (!MarketIndexPickerButton.IsEnabled) return;
+
+            // Keyboard activation (Space/Enter) while open, or any residual open state.
+            if (MarketIndexMenu.IsOpen)
+            {
+                MarketIndexMenu.IsOpen = false;
+                return;
+            }
+
+            RefreshMarketIndexMenuSelection();
+            MarketIndexMenu.PlacementTarget = MarketIndexPickerButton;
+            MarketIndexMenu.IsOpen = true;
+        }
+
+        private void MarketIndexMenuItem_Click(object sender, RoutedEventArgs e)
+        {
+            var index = (sender as MenuItem)?.Tag as MarketIndex;
+            MarketIndexMenu.IsOpen = false;
+
+            if (index is null
+                || ReferenceEquals(index, _selectedIndex)
+                || !MarketIndexPickerButton.IsEnabled)
+            {
+                return;
+            }
+
+            SelectMarketIndexFromPicker(index);
+        }
+
+        private void SelectMarketIndexFromPicker(MarketIndex index)
+        {
             ApplySelectedIndex(index, loadQuotes: true);
+            PersistChartPreferences();
         }
 
         private void SelectIndexInUi(string indexId)
@@ -4786,10 +5064,7 @@ namespace ChartAnalysis
             var index = IndexCatalog.FindById(indexId)
                 ?? IndexCatalog.DefaultIndex;
 
-            _suppressIndexChange = true;
-            IndexComboBox.SelectedItem = index;
             ApplySelectedIndex(index, loadQuotes: false);
-            _suppressIndexChange = false;
         }
 
         private void ApplySelectedIndex(MarketIndex index, bool loadQuotes)
@@ -4798,28 +5073,54 @@ namespace ChartAnalysis
             _settings.IndexId = index.Id;
             _indexHeavyweights = index.Heavyweights;
 
+            // Drop the previous market's request and state before anything for the
+            // new market is loaded, so a slow response for the old index can never
+            // apply (ReferenceEquals(_selectedIndex, index) rejects it) and the old
+            // market's breadth/distribution cannot linger on screen.
+            _quoteCts?.Cancel();
+            _quoteCts = null;
+            _hasIndexQuotes = false;
+            _lastQuotesUpdatedAt = null;
+            _marketContext = string.Empty;
+            ClearChangeDistribution();
+
+            var marketOpen = MarketTimeService.IsMarketOpen(index);
             var title = $"{index.ShortName} heavyweights";
             var subtitle = $"Change distribution of {index.Heavyweights.Count} constituents";
-            var statusText = index.HasQuoteData
-                ? loadQuotes
-                    ? "Loading latest changes…"
-                    : AutoRefreshStatusText()
-                : $"Live change data is unavailable for the {index.Name}. Constituents are listed by index weight.";
+            var statusText = !index.HasQuoteData
+                ? $"Live change data is unavailable for the {index.Name}. Constituents are listed by index weight."
+                : !marketOpen
+                    ? "Market closed. Showing the last trading day's changes."
+                    : !index.SupportsLiveQuotes
+                        ? "Live quotes unavailable for this market. Showing changes from daily history."
+                        : loadQuotes
+                            ? "Loading latest changes…"
+                            : AutoRefreshStatusText();
+
+            SetTextBrush(IndexDrawerQuoteStatusText, "MutedBrush");
+            IndexDrawerQuoteStatusText.Text = statusText;
+
+            // Bound rows reused by HeavyweightSync (same shape) would keep the prior
+            // market's quote/change values and sparkline; clear them before syncing so
+            // shared symbols cannot briefly show stale changes.
+            foreach (var item in _heavyweightItems)
+            {
+                item.ChangePercent = null;
+                item.WeeklyChangePercent = null;
+                item.MonthlyChangePercent = null;
+                item.TrendCloses = Array.Empty<double>();
+                item.TrendSlots = 0;
+            }
 
             HeavyweightSync.Sync(_heavyweightItems, IndexCatalog.WithIndexRow(index, _indexHeavyweights));
             ChartView.SetMarket(index);
             ChartViewHourly.SetMarket(index);
             ChartViewFiveMin.SetMarket(index);
             SelectDefaultChartSymbol(index);
+            UpdateCommonChartHeader();
             IndexDrawerTitleText.Text = title;
             IndexDrawerSubtitle.Text = subtitle;
-
-            _hasIndexQuotes = false;
-            _lastQuotesUpdatedAt = null;
-            _marketContext = string.Empty;
-            ClearChangeDistribution();
-            _quoteCts?.Cancel();
-            _quoteCts = null;
+            MarketIndexPickerButton.ToolTip = $"{index.Name}: {index.SessionDescription}";
 
             _liveIndexSnapshot = CreateIndexSnapshot(
                 title,
@@ -4830,13 +5131,21 @@ namespace ChartAnalysis
                 hasQuotes: false,
                 marketContext: string.Empty);
 
-            SetTextBrush(IndexDrawerQuoteStatusText, "MutedBrush");
-            IndexDrawerQuoteStatusText.Text = statusText;
+            if (_autoTimer.IsEnabled)
+            {
+                ScheduleNextAutoRun();
+            }
 
-            if (index.HasQuoteData && loadQuotes)
+            if (index.HasQuoteData && loadQuotes && marketOpen)
             {
                 _ = RefreshIndexQuotesAsync();
             }
+
+            // The cleared weekly/monthly/trend values of rows that survived the sync
+            // are reloaded for the new market even when no quote fetch runs or one
+            // fails; only realized rows are touched and the trend cache coalesces
+            // with any row-load fetches and serves cached results for ten minutes.
+            _ = RefreshRealizedHeavyweightPerformanceAsync();
         }
 
         private void SelectProviderInUi(string providerId)
@@ -5093,7 +5402,11 @@ namespace ChartAnalysis
             var autoOn = _autoTimer.IsEnabled;
             var lockInputs = busy || autoOn;
 
-            IndexComboBox.IsEnabled = !lockInputs;
+            MarketIndexPickerButton.IsEnabled = !lockInputs;
+            if (lockInputs)
+            {
+                MarketIndexMenu.IsOpen = false;
+            }
             StrategyComboBox.IsEnabled = !lockInputs;
             UpdateAutoModeButton();
             EntryAlertPercentSlider.IsEnabled = !lockInputs;

@@ -45,15 +45,32 @@ public static class ChartSymbolResolver
     /// <summary>
     /// Maps a quote-feed symbol to its Eastmoney secid (for example <c>hkHSI</c> to
     /// <c>100.HSI</c>, <c>hk00700</c> to <c>116.00700</c>, <c>sh600519</c> to <c>1.600519</c>
-    /// and <c>sz000001</c> to <c>0.000001</c>). Returns an empty string when unsupported.
+    /// and <c>sz000001</c> to <c>0.000001</c>). Catalog index quote keys map to their
+    /// global index secid (for example <c>usDJI</c> to <c>100.DJIA</c>). Returns an empty
+    /// string when unsupported.
     /// </summary>
     internal static string ToEastmoneySymbol(string? quoteSymbol)
     {
         var symbol = (quoteSymbol ?? string.Empty).Trim();
         if (symbol.Length == 0) return "";
 
-        if (string.Equals(symbol, "hkHSI", StringComparison.OrdinalIgnoreCase)) return "100.HSI";
-        if (string.Equals(symbol, "sh000001", StringComparison.OrdinalIgnoreCase)) return "1.000001";
+        var indexSecId = symbol.ToLowerInvariant() switch
+        {
+            "hkhsi" => "100.HSI",
+            "sh000001" => "1.000001",
+            "frcac40" => "100.FCHI",
+            "dedax" => "100.GDAXI",
+            "usdji" => "100.DJIA",
+            "ukftse100" => "100.FTSE",
+            "krkospi" => "100.KS11",
+            "usndx" => "100.NDX",
+            "jpn225" => "100.N225",
+            "usinx" => "100.SPX",
+            "auasx200" => "100.AS51",
+            "insensex" => "100.SENSEX",
+            _ => null,
+        };
+        if (indexSecId is not null) return indexSecId;
 
         if (symbol.StartsWith("hk", StringComparison.OrdinalIgnoreCase))
         {

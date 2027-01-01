@@ -1160,26 +1160,43 @@
                                     <ColumnDefinition Width="*" />
                                 </Grid.ColumnDefinitions>
                                 <StackPanel Grid.Column="0" VerticalAlignment="Center" Margin="0,0,10,0">
-                                    <TextBlock x:Name="ChartSymbolTitleText"
-                                               Text="Chart"
-                                               FontSize="15"
+                                    <StackPanel Orientation="Horizontal">
+                                        <TextBlock x:Name="ChartSymbolTitleText"
+                                                   Text="Chart"
+                                                   FontSize="15"
+                                                   FontWeight="SemiBold"
+                                                   Foreground="{DynamicResource TextBrush}"
+                                                   TextTrimming="CharacterEllipsis" />
+                                        <Border x:Name="MarketStatusBadge"
+                                                Background="{DynamicResource SuccessPillBrush}"
+                                                CornerRadius="6"
+                                                Padding="6,1"
+                                                Margin="6,0,0,0"
+                                                VerticalAlignment="Center"
+                                                Visibility="Collapsed">
+                                            <TextBlock x:Name="MarketStatusText"
+                                                       FontSize="9.5"
+                                                       Foreground="{DynamicResource SuccessBrush}" />
+                                        </Border>
+                                    </StackPanel>
+                                </StackPanel>
+                                <StackPanel Grid.Column="1"
+                                            Orientation="Horizontal"
+                                            HorizontalAlignment="Center"
+                                            VerticalAlignment="Center">
+                                    <TextBlock x:Name="ChartPriceText"
+                                               FontSize="18"
                                                FontWeight="SemiBold"
                                                Foreground="{DynamicResource TextBrush}"
-                                               TextTrimming="CharacterEllipsis" />
-                                    <TextBlock x:Name="ChartSymbolSubtitleText"
-                                               Text="Select a stock to load its chart."
-                                               FontSize="11"
-                                               Foreground="{DynamicResource LabelBrush}"
-                                               TextTrimming="CharacterEllipsis" />
+                                               VerticalAlignment="Center"
+                                               Margin="0" />
+                                    <TextBlock x:Name="ChartPriceChangeText"
+                                               FontSize="12"
+                                               FontWeight="SemiBold"
+                                               Foreground="{DynamicResource MutedBrush}"
+                                               VerticalAlignment="Center"
+                                               Margin="8,0,0,0" />
                                 </StackPanel>
-                                <TextBlock x:Name="ChartPriceText"
-                                           Grid.Column="1"
-                                           FontSize="18"
-                                           FontWeight="SemiBold"
-                                           Foreground="{DynamicResource TextBrush}"
-                                           HorizontalAlignment="Center"
-                                           VerticalAlignment="Center"
-                                           Margin="0" />
                                 <StackPanel Grid.Column="2" Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center">
                                     <!-- Shared indicator controls sit inline beside the price. -->
                                     <ToggleButton x:Name="GlobalMaToggle"
@@ -1317,12 +1334,73 @@
                                     <ColumnDefinition Width="*" />
                                     <ColumnDefinition Width="Auto" />
                                 </Grid.ColumnDefinitions>
-                                <StackPanel Grid.Column="0">
-                                    <TextBlock x:Name="IndexDrawerTitleText" Text="HSI heavyweights"
-                                               Style="{StaticResource SectionTitle}" Margin="0,0,0,2" />
-                                    <TextBlock x:Name="IndexDrawerSubtitle" Text="Change distribution of constituents"
-                                               Style="{StaticResource MutedText}" TextWrapping="Wrap" />
-                                </StackPanel>
+                                <Button x:Name="MarketIndexPickerButton"
+                                        Grid.Column="0"
+                                        Background="Transparent"
+                                        Foreground="{DynamicResource TextBrush}"
+                                        BorderThickness="0"
+                                        Padding="0"
+                                        MinHeight="0"
+                                        HorizontalContentAlignment="Left"
+                                        VerticalContentAlignment="Center"
+                                        Cursor="Hand"
+                                        Focusable="True"
+                                        IsTabStop="True"
+                                        Click="MarketIndexPickerButton_Click"
+                                        AutomationProperties.Name="Change market index">
+                                    <Button.ContextMenu>
+                                        <ContextMenu x:Name="MarketIndexMenu"
+                                                     Style="{StaticResource DropdownContextMenuStyle}"
+                                                     Placement="Bottom"
+                                                     StaysOpen="True"
+                                                     Opened="MarketIndexMenu_Opened"
+                                                     PreviewKeyDown="MarketIndexMenu_PreviewKeyDown" />
+                                    </Button.ContextMenu>
+                                    <Button.Template>
+                                        <ControlTemplate TargetType="Button">
+                                            <Grid Background="Transparent">
+                                                <Border x:Name="HoverBd"
+                                                        Background="{DynamicResource HoverOverlayBrush}"
+                                                        CornerRadius="8"
+                                                        Opacity="0"
+                                                        SnapsToDevicePixels="True" />
+                                                <Border x:Name="FocusBd"
+                                                        BorderBrush="{DynamicResource MutedBrush}"
+                                                        BorderThickness="1"
+                                                        CornerRadius="8"
+                                                        Opacity="0"
+                                                        SnapsToDevicePixels="True" />
+                                                <ContentPresenter Margin="{TemplateBinding Padding}"
+                                                                  HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}"
+                                                                  VerticalAlignment="Center" />
+                                            </Grid>
+                                            <ControlTemplate.Triggers>
+                                                <Trigger Property="IsMouseOver" Value="True">
+                                                    <Setter TargetName="HoverBd" Property="Opacity" Value="0.05" />
+                                                </Trigger>
+                                                <Trigger Property="IsPressed" Value="True">
+                                                    <Setter TargetName="HoverBd" Property="Opacity" Value="0.09" />
+                                                </Trigger>
+                                                <Trigger Property="IsKeyboardFocused" Value="True">
+                                                    <Setter TargetName="FocusBd" Property="Opacity" Value="1" />
+                                                </Trigger>
+                                                <Trigger Property="IsEnabled" Value="False">
+                                                    <Setter Property="Opacity" Value="0.4" />
+                                                </Trigger>
+                                            </ControlTemplate.Triggers>
+                                        </ControlTemplate>
+                                    </Button.Template>
+                                    <StackPanel>
+                                        <StackPanel Orientation="Horizontal">
+                                            <TextBlock x:Name="IndexDrawerTitleText" Text="HSI heavyweights"
+                                                       Style="{StaticResource SectionTitle}" Margin="0" VerticalAlignment="Center" />
+                                            <TextBlock Text="▾" Foreground="{DynamicResource MutedBrush}"
+                                                       FontSize="11" Margin="5,0,0,0" VerticalAlignment="Center" />
+                                        </StackPanel>
+                                        <TextBlock x:Name="IndexDrawerSubtitle" Text="Change distribution of constituents"
+                                                   Style="{StaticResource MutedText}" Margin="0,2,0,0" TextWrapping="Wrap" />
+                                    </StackPanel>
+                                </Button>
                                 <StackPanel x:Name="HeavyweightBreadthPanel" Grid.Column="1"
                                             Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center"
                                             Margin="10,0,0,0" Visibility="Collapsed">
@@ -1629,7 +1707,7 @@
                                 Margin="10,0,0,0"
                                 VerticalAlignment="Center">
                             <TextBlock x:Name="MenuVersionText"
-                                       Text="v1.0"
+                                       Text="v1.4"
                                        FontSize="10.5"
                                        Foreground="{DynamicResource MutedBrush}" />
                         </Border>
@@ -1723,14 +1801,8 @@
                             <StackPanel>
                                 <TextBlock Text="ANALYSIS" Style="{StaticResource SectionLabel}" Margin="0,0,0,10" />
 
-                                <TextBlock Text="Market index" Style="{StaticResource FieldLabel}" Margin="2,0,0,5" />
-                                <ComboBox x:Name="IndexComboBox" DisplayMemberPath="DisplayName"
-                                          TabIndex="0"
-                                          SelectionChanged="IndexComboBox_SelectionChanged"
-                                          AutomationProperties.Name="Market index" />
-
-                                <TextBlock Text="Analysis strategy" Style="{StaticResource FieldLabel}" Margin="2,10,0,5" />
-                                <ComboBox x:Name="StrategyComboBox" TabIndex="1">
+                                <TextBlock Text="Analysis strategy" Style="{StaticResource FieldLabel}" Margin="2,0,0,5" />
+                                <ComboBox x:Name="StrategyComboBox" TabIndex="0">
                                     <ComboBoxItem Content="Scalping (&lt;1 hour)" Tag="scalping" />
                                     <ComboBoxItem Content="Swing (&lt;1 day)" Tag="swing" />
                                     <ComboBoxItem Content="Investing (1 day+)" Tag="investing" />
@@ -1921,7 +1993,7 @@
                                 <TextBlock Text="CHART ANALYSIS AI" Style="{StaticResource SectionLabel}" Margin="0,0,0,10" />
                                 <StackPanel Orientation="Horizontal">
                                     <TextBlock Text="Version " Foreground="{DynamicResource LabelBrush}" />
-                                    <TextBlock x:Name="AboutVersionText" Text="v1.0" Foreground="{DynamicResource TextBrush}" />
+                                    <TextBlock x:Name="AboutVersionText" Text="v1.4" Foreground="{DynamicResource TextBrush}" />
                                 </StackPanel>
                                 <TextBlock Style="{StaticResource MutedText}" FontSize="11.5" LineHeight="18" Margin="0,8,0,0"
                                            Text="Chart Analysis AI analyzes a financial chart, sends it to your configured vision AI model, and turns it into a structured technical verdict - trend, reversal risk, probabilities, price ladder, key levels and market news context. Built for fast, repeatable chart review on Windows." />

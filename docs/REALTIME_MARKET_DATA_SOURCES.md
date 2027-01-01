@@ -84,7 +84,9 @@ All URLs below were tested on 2026-12-30 (HKT) and are keyless. They are full-lo
 
 ### Eastmoney `secid` map
 
-Catalog indices (all 12). Only `hkHSI` and `sh000001` have a non-empty `ChartQuoteSymbol` in `IndexCatalog` and are currently chartable quote symbols; the other 10 have `ChartQuoteSymbol = ""`, so `ChartSymbolResolver.Resolve` treats them as stocks and never resolves them.
+Catalog indices (all 12). Every index has a unique `ChartQuoteSymbol` (the table's quote symbol) and the secid below in `ChartSymbolResolver.ToEastmoneySymbol`, so `ChartSymbolResolver.Resolve` returns each index's Yahoo symbol, Tencent quote key and Eastmoney secid; the chart panes use Yahoo Finance history for all 12 (verified for daily, hourly and 5-minute) with Eastmoney as backup.
+
+Live quote coverage (Tencent `qt.gtimg.cn`): Hong Kong (`hkHSI`, `hkXXXXX`), US (`usDJI`, `usNDX`, `usINX`, `usXXXX`), mainland China (`sh000001`, `sh/szXXXXXX`), UK (`uk` + LSE ticker), Japan (`jp` + TSE code) and Korea (`kr` + KRX code) work. `CAC 40` (`fr`), `DAX` (`de`), `ASX 200` (`au`) and `Sensex` (`in`) are not covered by the Tencent quote feed (`MarketIndex.SupportsLiveQuotes = false`): their constituents get Day/Week/Month % from Yahoo daily history only. Six FTSE 100 symbols are also missing from Tencent (`ukBP`, `ukRR`, `ukBA`, `ukNG`, `ukAV`, `ukJD`): history still loads from Yahoo, live quotes do not. Delisted or Yahoo-missing constituents keep an empty `QuoteSymbol` and stay `-`: FTSE 100 `BEZ`, `SDR`; Nikkei 225 `5202`; ASX 200 `BKL`, `BLD`, `CIM`, `GUD`, `IFL`, `LNK`, `QUB`. UK quote mapping details: `BT.A` → `BT-A.L`, trailing-dot symbols (`SN.`, `TW.`, `UU.`) drop the dot, `FLTR` → `FLUT` and `CRH` → `CRH` (NYSE primary listings); `frMT` → `MT.AS`; `kr086520` → `086520.KQ`; Indian NSE tickers use `in` + NSE symbol (`inM_M` → `M&M.NS`, Tata Motors `inTMCV` → `TMCV.NS`).
 
 | Index / quote symbol | Eastmoney secid |
 | --- | --- |

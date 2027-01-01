@@ -62,4 +62,54 @@ public sealed class ChartViewMarketClosedTests
     {
         Assert.AreEqual(TimeSpan.FromDays(2), ChartView.MarketWakeDelay(Now, Now.AddDays(2)));
     }
+
+    [TestMethod]
+    public void ShouldShowLiveBadge_ClosedWithFreshBar_ReturnsFalse()
+    {
+        Assert.IsFalse(ChartView.ShouldShowLiveBadge(
+            isIntraday: true,
+            lastBarUtc: Now.AddMinutes(-1),
+            exchangeNow: Now,
+            marketClosed: true));
+    }
+
+    [TestMethod]
+    public void ShouldShowLiveBadge_OpenWithIntradayBarFiveMinutesOld_ReturnsTrue()
+    {
+        Assert.IsTrue(ChartView.ShouldShowLiveBadge(
+            isIntraday: true,
+            lastBarUtc: Now.AddMinutes(-5),
+            exchangeNow: Now,
+            marketClosed: false));
+    }
+
+    [TestMethod]
+    public void ShouldShowLiveBadge_OpenWithBarTwentyOneMinutesOld_ReturnsFalse()
+    {
+        Assert.IsFalse(ChartView.ShouldShowLiveBadge(
+            isIntraday: true,
+            lastBarUtc: Now.AddMinutes(-21),
+            exchangeNow: Now,
+            marketClosed: false));
+    }
+
+    [TestMethod]
+    public void ShouldShowLiveBadge_OpenNonIntraday_ReturnsFalse()
+    {
+        Assert.IsFalse(ChartView.ShouldShowLiveBadge(
+            isIntraday: false,
+            lastBarUtc: Now.AddMinutes(-1),
+            exchangeNow: Now,
+            marketClosed: false));
+    }
+
+    [TestMethod]
+    public void ShouldShowLiveBadge_OpenWithNullBar_ReturnsFalse()
+    {
+        Assert.IsFalse(ChartView.ShouldShowLiveBadge(
+            isIntraday: true,
+            lastBarUtc: null,
+            exchangeNow: Now,
+            marketClosed: false));
+    }
 }

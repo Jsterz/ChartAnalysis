@@ -384,9 +384,9 @@ public sealed class ChartViewLiveRefreshTests
     }
 
     [TestMethod]
-    public void AutoRetryDelay_IsThreeSeconds()
+    public void AutoRetryDelay_IsOneMinute()
     {
-        Assert.AreEqual(TimeSpan.FromSeconds(3), ChartView.AutoRetryDelay);
+        Assert.AreEqual(TimeSpan.FromMinutes(1), ChartView.AutoRetryDelay);
     }
 
     [TestMethod]
@@ -396,9 +396,9 @@ public sealed class ChartViewLiveRefreshTests
     }
 
     [TestMethod]
-    public void ShouldAutoRetryEmptyChart_MarketClosed_IsFalse()
+    public void ShouldAutoRetryEmptyChart_MarketClosed_IsTrue()
     {
-        Assert.IsFalse(ChartView.ShouldAutoRetryEmptyChart(marketOpen: false));
+        Assert.IsTrue(ChartView.ShouldAutoRetryEmptyChart(marketOpen: false));
     }
 
     [TestMethod]

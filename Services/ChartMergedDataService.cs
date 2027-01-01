@@ -119,7 +119,8 @@ public sealed class ChartMergedDataService
                 forceFullRefresh,
                 async ct => await _database.GetOrSyncAsync(
                     symbol, MarketDataStore.FiveMinute, market, forceFullRefresh, ct),
-                cancellationToken);
+                cancellationToken,
+                accept: frame => ChartFlatBarFilter.Sanitize(frame.Bars, market).Count > 0);
         }
 
         ChartSourceBars? realtime = null;
@@ -133,6 +134,7 @@ public sealed class ChartMergedDataService
                     await _dataService.GetSeriesAsync(symbol, ChartTimeframe.OneMinute, ct),
                     isRealtime: true),
                 cancellationToken,
+                accept: frame => ChartFlatBarFilter.Sanitize(frame.Bars, market).Count > 0,
                 allowStaleOnFailure: true);
         }
 
@@ -143,7 +145,7 @@ public sealed class ChartMergedDataService
             history = null;
         }
 
-        return ChartMergedSeriesBuilder.Build(
+        var series = ChartMergedSeriesBuilder.Build(
             symbol,
             timeframe,
             market,
@@ -151,6 +153,19 @@ public sealed class ChartMergedDataService
             realtime,
             useRealtime,
             DateTime.UtcNow);
+        if (series is null) return null;
+
+        if (series.IsIntraday)
+        {
+            var sanitized = ChartFlatBarFilter.Sanitize(series.Bars, market);
+            if (sanitized.Count == 0) return null;
+            if (!ReferenceEquals(sanitized, series.Bars))
+            {
+                series = series.WithBars(sanitized, series.PreviousClose);
+            }
+        }
+
+        return series;
     }
 
     internal static async Task<ChartSourceBars?> GetCachedAsync(
@@ -178,11 +193,14 @@ public sealed class ChartMergedDataService
             return value;
         }
 
-        if (allowStaleOnFailure && SeriesCache.TryGetValue(key, out var stale))
+        if (allowStaleOnFailure
+            && SeriesCache.TryGetValue(key, out var stale)
+            && (accept is null || accept(stale.Value)))
         {
             return stale.Value;
         }
 
-        return value;
+        // A frame rejected by accept never falls through as a usable value.
+        return null;
     }
 }

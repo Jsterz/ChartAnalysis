@@ -5,7 +5,7 @@ namespace ChartAnalysis
     /// </summary>
     public static class AppInfo
     {
-        private const string FallbackVersion = "v1.3";
+        private const string FallbackVersion = "v1.4";
 
         public const string AppName = "Chart Analysis AI";
         public const string Subtitle = "AI control panel";

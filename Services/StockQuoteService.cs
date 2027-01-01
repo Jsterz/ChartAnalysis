@@ -34,12 +34,125 @@ public sealed class QuoteSnapshot
 
 /// <summary>
 /// Fetches quotes and daily OHLC history for Hong Kong, US and mainland China
-/// listings from Tencent's public endpoints only (the <c>qt.gtimg.cn</c> batch quote
-/// feed and the <c>fqkline</c> daily history feed). No other provider is tried.
+/// listings. The batch quote feed is Tencent's <c>qt.gtimg.cn</c>; symbols it does
+/// not answer fall back to the per-symbol live quote route shared with the chart
+/// view (Eastmoney first, then Tencent). Daily history tries Tencent's
+/// <c>fqkline</c> first, then Eastmoney, Yahoo Finance and Stooq — the same backup
+/// sources the chart data uses — so a single provider outage (for example the
+/// Tencent history endpoint answering with a WAF page) no longer blanks every
+/// heavyweight row.
 /// </summary>
 public sealed class StockQuoteService
 {
     private static readonly HttpClient Http = CreateClient();
+
+    private readonly IReadOnlyList<(string Name, Func<string, int, CancellationToken, Task<IReadOnlyList<DailyPrice>>> Fetch)> _dailyHistorySources;
+    private readonly Func<string, CancellationToken, Task<ChartQuote?>> _liveQuoteFallback;
+    private readonly Func<IReadOnlyList<string>, CancellationToken, Task<QuoteSnapshot>> _batchQuotes;
+
+    public StockQuoteService()
+        : this(DefaultDailyHistorySources(), DefaultLiveQuoteFallback, FetchTencentQuotesAsync)
+    {
+    }
+
+    internal StockQuoteService(
+        IReadOnlyList<(string Name, Func<string, int, CancellationToken, Task<IReadOnlyList<DailyPrice>>> Fetch)> dailyHistorySources,
+        Func<string, CancellationToken, Task<ChartQuote?>> liveQuoteFallback,
+        Func<IReadOnlyList<string>, CancellationToken, Task<QuoteSnapshot>> batchQuotes)
+    {
+        _dailyHistorySources = dailyHistorySources ?? throw new ArgumentNullException(nameof(dailyHistorySources));
+        _liveQuoteFallback = liveQuoteFallback ?? throw new ArgumentNullException(nameof(liveQuoteFallback));
+        _batchQuotes = batchQuotes ?? throw new ArgumentNullException(nameof(batchQuotes));
+    }
+
+    private static IReadOnlyList<(string Name, Func<string, int, CancellationToken, Task<IReadOnlyList<DailyPrice>>> Fetch)> DefaultDailyHistorySources() =>
+        new (string Name, Func<string, int, CancellationToken, Task<IReadOnlyList<DailyPrice>>> Fetch)[]
+        {
+            ("Tencent", FetchTencentDailyHistoryAsync),
+            ("Eastmoney", FetchEastmoneyDailyHistoryAsync),
+            ("Yahoo Finance", FetchYahooDailyHistoryAsync),
+            ("Stooq", FetchStooqDailyHistoryAsync),
+        };
+
+    private static Task<ChartQuote?> DefaultLiveQuoteFallback(string quoteSymbol, CancellationToken cancellationToken) =>
+        new ChartDataService().GetLiveQuoteAsync(
+            ChartSymbolResolver.Resolve(quoteSymbol),
+            "",
+            cancellationToken);
+
+    private static async Task<IReadOnlyList<DailyPrice>> FetchEastmoneyDailyHistoryAsync(
+        string symbol,
+        int tradingDays,
+        CancellationToken cancellationToken)
+    {
+        var bars = await new EastmoneyHistoryService()
+            .GetDailyAsync(ChartSymbolResolver.Resolve(symbol), cancellationToken)
+            .ConfigureAwait(false);
+        return ToDailyPrices(bars?.Bars, tradingDays);
+    }
+
+    private static async Task<IReadOnlyList<DailyPrice>> FetchYahooDailyHistoryAsync(
+        string symbol,
+        int tradingDays,
+        CancellationToken cancellationToken)
+    {
+        var bars = await new ChartFreeSourceService()
+            .GetYahooDailyAsync(
+                ChartSymbolResolver.Resolve(symbol),
+                ChartTimeframe.SixMonths,
+                cancellationToken)
+            .ConfigureAwait(false);
+        return ToDailyPrices(bars?.Bars, tradingDays);
+    }
+
+    private static async Task<IReadOnlyList<DailyPrice>> FetchStooqDailyHistoryAsync(
+        string symbol,
+        int tradingDays,
+        CancellationToken cancellationToken)
+    {
+        var bars = await new ChartFreeSourceService()
+            .GetStooqDailyAsync(ChartSymbolResolver.Resolve(symbol), cancellationToken)
+            .ConfigureAwait(false);
+        return ToDailyPrices(bars?.Bars, tradingDays);
+    }
+
+    /// <summary>
+    /// Projects chart bars onto daily prices: finite closes only, ascending by
+    /// bar time, newest <paramref name="tradingDays"/> rows only.
+    /// </summary>
+    internal static IReadOnlyList<DailyPrice> ToDailyPrices(IReadOnlyList<PriceBar>? bars, int tradingDays)
+    {
+        if (bars is null || bars.Count == 0 || tradingDays <= 0)
+        {
+            return Array.Empty<DailyPrice>();
+        }
+
+        return bars
+            .Where(bar => double.IsFinite(bar.Close))
+            .OrderBy(bar => bar.Time)
+            .TakeLast(tradingDays)
+            .Select(bar => new DailyPrice(
+                DateTime.SpecifyKind(bar.Time.Date, DateTimeKind.Unspecified),
+                bar.Open,
+                bar.High,
+                bar.Low,
+                bar.Close,
+                bar.Volume))
+            .ToArray();
+    }
+
+    /// <summary>
+    /// Percentage change implied by a live quote (price against previous close),
+    /// or null when the quote or either value is unusable.
+    /// </summary>
+    internal static double? ComputeChangePercent(ChartQuote? quote)
+    {
+        if (quote is not { } value) return null;
+        if (!double.IsFinite(value.Price) || value.Price <= 0) return null;
+        if (value.PreviousClose is not { } previous || !double.IsFinite(previous) || previous <= 0) return null;
+
+        return (value.Price - previous) / previous * 100;
+    }
     private static readonly Regex QuoteLine =
         new(@"v_(?<symbol>[A-Za-z0-9._]+)=""(?<data>[^""]*)""", RegexOptions.Compiled);
     private static readonly Regex QuoteSymbolPattern =
@@ -72,17 +185,25 @@ public sealed class StockQuoteService
         }
 
         var errors = new List<string>();
+        var changes = new Dictionary<string, double>(StringComparer.OrdinalIgnoreCase);
+        DateTime? asOf = null;
 
-        // Tencent's public batch quote endpoint is the only quote source.
+        // Tencent's public batch quote endpoint is the fast path: one request for
+        // every symbol. Anything it does not answer (whole-feed outage or missing
+        // symbols) falls back below to the per-symbol live quote route.
         try
         {
-            var tencent = await FetchTencentQuotesAsync(symbols, cancellationToken);
-            if (tencent.ChangePercents.Count > 0)
+            var tencent = await _batchQuotes(symbols, cancellationToken);
+            asOf = tencent.AsOf;
+            foreach (var pair in tencent.ChangePercents)
             {
-                return tencent;
+                changes[pair.Key] = pair.Value;
             }
 
-            errors.AddRange(tencent.Errors);
+            if (changes.Count == 0)
+            {
+                errors.AddRange(tencent.Errors);
+            }
         }
         catch (OperationCanceledException)
         {
@@ -93,12 +214,67 @@ public sealed class StockQuoteService
             errors.Add("Tencent quotes: " + ex.Message);
         }
 
+        var missing = symbols.Where(symbol => !changes.ContainsKey(symbol)).ToList();
+        if (missing.Count > 0)
+        {
+            await FetchMissingViaLiveQuotesAsync(missing, changes, cancellationToken)
+                .ConfigureAwait(false);
+        }
+
+        if (changes.Count > 0)
+        {
+            return new QuoteSnapshot(changes, asOf, errors);
+        }
+
         return new QuoteSnapshot(
             new Dictionary<string, double>(StringComparer.OrdinalIgnoreCase),
             null,
             errors.Count > 0
                 ? errors
                 : new[] { "No quote provider returned data for the requested symbols." });
+    }
+
+    /// <summary>
+    /// Fills in any symbols the batch quote feed missed through the per-symbol
+    /// live quote route (Eastmoney, with Tencent fallback). Requests run a few at
+    /// a time so a full-list fallback stays bounded; per-symbol failures are
+    /// skipped, while caller cancellation propagates.
+    /// </summary>
+    private async Task FetchMissingViaLiveQuotesAsync(
+        IReadOnlyList<string> missing,
+        Dictionary<string, double> changes,
+        CancellationToken cancellationToken)
+    {
+        using var limiter = new SemaphoreSlim(8, 8);
+        var gate = new object();
+
+        await Task.WhenAll(missing.Select(async symbol =>
+        {
+            await limiter.WaitAsync(cancellationToken).ConfigureAwait(false);
+            try
+            {
+                var quote = await _liveQuoteFallback(symbol, cancellationToken).ConfigureAwait(false);
+                if (ComputeChangePercent(quote) is { } changePercent)
+                {
+                    lock (gate)
+                    {
+                        changes[symbol] = changePercent;
+                    }
+                }
+            }
+            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+            {
+                throw;
+            }
+            catch (Exception)
+            {
+                // One symbol's backup failure must not lose the others.
+            }
+            finally
+            {
+                limiter.Release();
+            }
+        })).ConfigureAwait(false);
     }
 
     private static async Task<QuoteSnapshot> FetchTencentQuotesAsync(
@@ -168,9 +344,12 @@ public sealed class StockQuoteService
     }
 
     /// <summary>
-    /// Loads daily OHLC history for one quote-feed symbol (HK, US or mainland China)
-    /// from Tencent's <c>fqkline</c> endpoint only. Returns an empty list when Tencent
-    /// yields nothing. The returned list is in ascending date order.
+    /// Loads daily OHLC history for one quote-feed symbol (HK, US or mainland China).
+    /// Sources are tried in order — Tencent, Eastmoney, Yahoo Finance, Stooq — and
+    /// the first to yield any rows wins, so one provider outage does not blank the
+    /// caller. Each source gets a bounded slice of the caller's overall budget so a
+    /// black-holed endpoint cannot consume the whole request. The returned list is
+    /// in ascending date order. Throws when every source failed with an error.
     /// </summary>
     public async Task<IReadOnlyList<DailyPrice>> GetDailyHistoryAsync(
         string quoteSymbol,
@@ -186,14 +365,16 @@ public sealed class StockQuoteService
         tradingDays = Math.Clamp(tradingDays, 30, 640);
         var errors = new List<string>();
 
-        // The source gets a bounded slice of the caller's overall budget so a
-        // black-holed endpoint cannot consume the whole request.
-        var best = await TryHistorySourceAsync(
-            "Tencent",
-            token => FetchTencentDailyHistoryAsync(symbol, tradingDays, token),
-            errors,
-            cancellationToken);
-        if (best.Count > 0) return best;
+        foreach (var (name, fetch) in _dailyHistorySources)
+        {
+            var prices = await TryHistorySourceAsync(
+                name,
+                token => fetch(symbol, tradingDays, token),
+                errors,
+                cancellationToken);
+            if (prices.Count > 0) return prices;
+        }
+
         if (errors.Count > 0)
         {
             throw new InvalidOperationException(
@@ -334,12 +515,23 @@ public sealed class StockQuoteService
         return prices;
     }
 
+    /// <summary>
+    /// Maps an app quote symbol to its Yahoo Finance ticker. The two-letter
+    /// prefix selects the exchange suffix/format: hk/sh/sz/us plus the global
+    /// markets used by the index constituents — uk (London, with the LSE's
+    /// dotted/renamed tickers mapped: BT.A -> BT-A.L, trailing-dot symbols drop
+    /// the dot, FLTR -> FLUT and CRH -> CRH after their NYSE primary listings),
+    /// de (Xetra), fr (Euronext Paris, MT -> MT.AS), jp (Tokyo), kr (KOSPI,
+    /// 086520 -> KOSDAQ .KQ), au (ASX) and in (NSE, '_' stands for '&').
+    /// Returns null when the prefix is unknown or the body is empty.
+    /// </summary>
     internal static string? ToYahooSymbol(string quoteSymbol)
     {
         var symbol = (quoteSymbol ?? string.Empty).Trim();
         if (symbol.Length < 3) return null;
         var prefix = symbol[..2].ToLowerInvariant();
         var body = symbol[2..];
+        if (body.Length == 0) return null;
 
         switch (prefix)
         {
@@ -348,13 +540,31 @@ public sealed class StockQuoteService
                 {
                     return hkCode.ToString("D4", CultureInfo.InvariantCulture) + ".HK";
                 }
-                return body.Length > 0 ? body + ".HK" : null;
+                return body + ".HK";
             case "us":
-                return body.Length > 0 ? body.ToUpperInvariant().Replace('.', '-') : null;
+                return body.ToUpperInvariant().Replace('.', '-');
             case "sh":
-                return body.Length > 0 ? body + ".SS" : null;
+                return body + ".SS";
             case "sz":
-                return body.Length > 0 ? body + ".SZ" : null;
+                return body + ".SZ";
+            case "uk":
+                if (body.Equals("BT.A", StringComparison.OrdinalIgnoreCase)) return "BT-A.L";
+                if (body.Equals("FLTR", StringComparison.OrdinalIgnoreCase)) return "FLUT";
+                if (body.Equals("CRH", StringComparison.OrdinalIgnoreCase)) return "CRH";
+                if (body.EndsWith('.')) return body.TrimEnd('.') + ".L";
+                return body + ".L";
+            case "de":
+                return body + ".DE";
+            case "fr":
+                return body.Equals("MT", StringComparison.OrdinalIgnoreCase) ? "MT.AS" : body + ".PA";
+            case "jp":
+                return body + ".T";
+            case "kr":
+                return body == "086520" ? "086520.KQ" : body + ".KS";
+            case "au":
+                return body + ".AX";
+            case "in":
+                return body.Replace('_', '&') + ".NS";
             default:
                 return null;
         }

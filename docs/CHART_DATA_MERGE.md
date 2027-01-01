@@ -44,6 +44,15 @@ The stored series is returned without a network fetch while `series_state.last_s
 
 `ChartMergedSeriesBuilder` normalizes history (daily bars to midnight; intraday bars filtered to sessions), aggregates real-time 1-minute bars per session, and overlays them with `ChartSessionAggregator.MergeOverlay` so a real-time bar replaces a historical bar at the same timestamp (the current partial bucket). For the daily pane (`targetMinutes == 0`) it uses `ChartSessionAggregator.MergeDailyOverlay` instead: a same-day realtime bar keeps the history open, takes the union of high/low, the realtime close and the larger volume, while realtime-only days are appended unchanged.
 
+## Out-of-session and flat-run bar filtering
+
+Intraday series (1m/5m/60m and the other intraday buckets) are filtered by `ChartFlatBarFilter.Sanitize(bars, market, flatRunThreshold: 3)` in `ChartMergedSeriesBuilder` before the pane series is returned; daily bars (`targetMinutes == 0`) are unaffected. Two rules apply, keeping input order:
+
+- **Out-of-session bars:** any bar whose exchange-local time is not inside an effective session for its own date, from the date-aware `MarketTimeService.SessionsForDate(market, date)`, is dropped — so on a half-day early close (e.g. HSI 2026-12-31, close 12:00 HKT) provider bars stamped after the early close are removed while the morning bars are kept.
+- **Flat runs:** a bar is flat when `High <= Low`; every maximal run of three or more consecutive flat bars at the same close (tolerance `1e-9`, e.g. after-close flat stamps) is dropped. Runs of one or two flat bars and all non-flat bars are kept, so a half-day session never shows a flat tail while occasional genuine zero-range bars inside a session survive.
+
+`ChartMergedSeriesBuilder.NormalizeHistory` also applies the same date-aware `SessionsForDate` check to intraday history bars, so history bars after a half-day close never enter the merge.
+
 ## Session-anchored bucket rules
 
 Buckets are anchored at each session's open, not at clock boundaries:
@@ -56,7 +65,7 @@ bucketStart = session.Open + floor((time - session.Open) / targetMinutes) * targ
 
 ## One-minute post-close grace
 
-`MarketTimeService.IsRealtimeWindow` is true on weekdays from the earliest session open up to (strictly before) the latest session close plus one minute, with lunch and other inter-session gaps included. The extra minute covers the post-close settlement grace. When not in the real-time window, the panes use history-only/cache behaviour; when a series has no history, real-time 1-minute bars are still used.
+`MarketTimeService.IsRealtimeWindow` is true on weekdays from the earliest session open up to (strictly before) the latest session close plus one minute, with lunch and other inter-session gaps included. The extra minute covers the post-close settlement grace. On a half-day early close (`MarketIndex.EarlyCloses`) the sessions in effect for that date are truncated to the early close: sessions opening at or after the close are dropped and the others end at the close, so the real-time window ends at the early close plus one minute (HSI half-days: Dec 24 and Dec 31 for 2024–2030 and Lunar New Year's Eve 2024–2030, close 12:00 HKT, window ends 12:01 HKT). `GetNextMarketOpenUtc` honours the same per-date sessions, so a session dropped by an early close is never returned. When not in the real-time window, the panes use history-only/cache behaviour; when a series has no history, real-time 1-minute bars are still used.
 
 ## 5min-from-1min rule
 
@@ -88,13 +97,14 @@ The image sent to the AI is rendered from the live pane snapshot (`ChartPaneSnap
 - `Services/ChartFreeSourceService.cs` — Yahoo Finance daily/hourly/5-minute and Stooq daily fetch.
 - `Services/ChartSharedPrice.cs` — shared current price across the three panes and the Chart header.
 - `Services/ChartMergedDataService.cs` — history/real-time fetch, live cache TTLs, real-time window check.
-- `Services/MarketTimeService.cs` — market open and real-time window (close + 1 minute grace).
+- `Services/MarketTimeService.cs` — market open, real-time window (close + 1 minute grace) and half-day early closes (`SessionsForDate`, `GetNextMarketOpenUtc`).
 - `Services/ChartSessionAggregator.cs` — session-anchored bucketing and overlay merge.
 - `Services/ChartMergedSeriesBuilder.cs` — pane series assembly and source resolution.
+- `Services/ChartFlatBarFilter.cs` — intraday out-of-session and flat-run bar filter (`Sanitize`).
 - `Services/ChartImageService.cs` — analyzed image rendering from live pane snapshots (`RenderSnapshotPng`, `RenderCombinedSnapshotPng`).
 
 ## Limitations
 
 - Yahoo Finance is rate-limited and can reject or throttle requests; the fallback order then applies.
 - Stooq has no intraday data and is used only as a mapped daily fallback.
-- Public holidays are not modelled: `MarketTimeService` uses weekdays and each index's regular sessions, so the real-time window can be open on a holiday.
+- Public holidays are not modelled: `MarketTimeService` uses weekdays, each index's regular sessions and its half-day early closes (HSI: Dec 24, Dec 31 and Lunar New Year's Eve at 12:00 HKT), so the real-time window can still be open on a public holiday.

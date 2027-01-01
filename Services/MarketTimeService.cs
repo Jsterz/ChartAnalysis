@@ -4,7 +4,8 @@ namespace ChartAnalysis.Services;
 
 /// <summary>
 /// Checks whether the cash market for a selected index is open. Public holidays
-/// are not modelled; only weekdays and each index's regular trading sessions.
+/// are not modelled; only weekdays, each index's regular trading sessions and its
+/// half-day early closes.
 /// </summary>
 public static class MarketTimeService
 {
@@ -30,15 +31,18 @@ public static class MarketTimeService
             return false;
         }
 
-        return index.Sessions.Any(session => session.Contains(localTime.TimeOfDay));
+        var sessions = SessionsForDate(index, DateOnly.FromDateTime(localTime));
+        return sessions.Any(session => session.Contains(localTime.TimeOfDay));
     }
 
     /// <summary>
     /// Returns true when <paramref name="utcNow"/> falls inside the index's real-time window:
     /// a weekday (exchange-local) at or after the earliest session open and strictly before
     /// the latest session close plus one minute. Lunch and other inter-session gaps are
-    /// included, and the extra minute covers the post-close settlement grace. Returns false
-    /// when the index has no sessions or the local day is Saturday or Sunday.
+    /// included, and the extra minute covers the post-close settlement grace. On a half-day
+    /// the sessions are truncated to the early close, so the window ends at close plus one
+    /// minute. Returns false when the index has no effective sessions for the local date or
+    /// the day is Saturday or Sunday.
     /// </summary>
     public static bool IsRealtimeWindow(MarketIndex index, DateTime utcNow)
     {
@@ -50,8 +54,11 @@ public static class MarketTimeService
             return false;
         }
 
-        var earliestOpen = index.Sessions.Min(session => session.Open);
-        var latestCloseWithGrace = index.Sessions.Max(session => session.Close) + TimeSpan.FromMinutes(1);
+        var sessions = SessionsForDate(index, DateOnly.FromDateTime(localTime));
+        if (sessions.Count == 0) return false;
+
+        var earliestOpen = sessions.Min(session => session.Open);
+        var latestCloseWithGrace = sessions.Max(session => session.Close) + TimeSpan.FromMinutes(1);
         return localTime.TimeOfDay >= earliestOpen && localTime.TimeOfDay < latestCloseWithGrace;
     }
 
@@ -59,6 +66,8 @@ public static class MarketTimeService
     /// Returns the UTC instant of the next cash-session opening strictly after
     /// <paramref name="utcNow"/>, or <c>null</c> when the index has no sessions.
     /// Public holidays are not modelled, so the next weekday session is used.
+    /// Half-day early closes are honoured per local date, so a session dropped by an
+    /// early close is never returned.
     /// </summary>
     public static DateTime? GetNextMarketOpenUtc(MarketIndex index, DateTime utcNow)
     {
@@ -74,7 +83,8 @@ public static class MarketTimeService
             var date = localNow.Date.AddDays(dayOffset);
             if (date.DayOfWeek is DayOfWeek.Saturday or DayOfWeek.Sunday) continue;
 
-            foreach (var session in index.Sessions.OrderBy(session => session.Open))
+            var sessions = SessionsForDate(index, DateOnly.FromDateTime(date));
+            foreach (var session in sessions.OrderBy(session => session.Open))
             {
                 var localOpen = date.Add(session.Open);
                 if (localOpen <= localNow || zone.IsInvalidTime(localOpen)) continue;
@@ -84,6 +94,38 @@ public static class MarketTimeService
                     zone);
                 if (utcOpen > utc) return utcOpen;
             }
+        }
+
+        return null;
+    }
+
+    /// <summary>
+    /// The sessions in effect on an exchange-local date: the index's regular sessions,
+    /// or — when <see cref="MarketIndex.EarlyCloses"/> has an entry for that date — only
+    /// the sessions opening before the early close, each truncated to it.
+    /// </summary>
+    internal static IReadOnlyList<MarketSession> SessionsForDate(MarketIndex index, DateOnly date)
+    {
+        var earlyClose = FindEarlyClose(index, date);
+        if (earlyClose is null) return index.Sessions;
+
+        var close = earlyClose.Value;
+        var effective = new List<MarketSession>(index.Sessions.Count);
+        foreach (var session in index.Sessions)
+        {
+            if (session.Open >= close) continue;
+
+            effective.Add(session.Close > close ? new MarketSession(session.Open, close) : session);
+        }
+
+        return effective;
+    }
+
+    private static TimeSpan? FindEarlyClose(MarketIndex index, DateOnly date)
+    {
+        foreach (var entry in index.EarlyCloses)
+        {
+            if (entry.Date == date) return entry.Close;
         }
 
         return null;
